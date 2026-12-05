@@ -161,13 +161,7 @@ func (s *SQLite) GetProposal(ctx context.Context, org, id string) (Proposal, err
 }
 
 func (s *SQLite) ListProposals(ctx context.Context, org string, q ProposalQuery) ([]Proposal, error) {
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 200
-	}
-	if limit > 1000 {
-		limit = 1000
-	}
+	limit := ClampLimit(q.Limit, 200, 1000)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+proposalCols+` FROM proposals
 		WHERE org_id=? AND (?='' OR status=?) AND (?='' OR agent_id=?) ORDER BY created_at DESC, id DESC LIMIT ?`,
 		org, string(q.Status), string(q.Status), q.AgentID, q.AgentID, limit)

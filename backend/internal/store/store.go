@@ -979,3 +979,16 @@ func (o Operator) ClientCAScope() CAScope {
 		return ClientCAScopeOrg
 	}
 }
+
+// ClampLimit is the number of rows a list reads when asked for n: def when n says nothing (zero or less), and never more than
+// max. An n over max is capped at max rather than treated as unset, so asking for more than a list allows still gets as many
+// rows as it allows instead of quietly getting the smaller default.
+func ClampLimit(n, def, max int) int {
+	switch {
+	case n <= 0:
+		return def
+	case n > max:
+		return max
+	}
+	return n
+}

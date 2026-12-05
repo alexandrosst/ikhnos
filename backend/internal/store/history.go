@@ -104,12 +104,7 @@ func (s *SQLite) AddEvents(ctx context.Context, org string, evs []Event) error {
 }
 
 func (s *SQLite) ListEvents(ctx context.Context, org string, q EventQuery) ([]Event, error) {
-	if q.Limit <= 0 {
-		q.Limit = 200
-	}
-	if q.Limit > 2000 {
-		q.Limit = 2000
-	}
+	q.Limit = ClampLimit(q.Limit, 200, 2000)
 	var where []string
 	args := []any{org}
 	where = append(where, "org_id=?")

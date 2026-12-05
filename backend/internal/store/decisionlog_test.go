@@ -100,8 +100,10 @@ func TestDecisionLogLimitIsBoundedAndDefaulted(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
+	// 250 rows: more than the default of 200, so that a limit over the maximum is seen to cap at the maximum rather than fall back
+	// to the default.
 	var rows []DecisionLog
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 250; i++ {
 		rows = append(rows, DecisionLog{
 			OrgID: "a", At: now.Add(time.Duration(i) * time.Second), DeciderID: "baseline", DeciderKind: "builtin",
 			ServiceID: "svc", ToCluster: "cl-cloud",
@@ -113,11 +115,23 @@ func TestDecisionLogLimitIsBoundedAndDefaulted(t *testing.T) {
 	if got, err := st.ListDecisions(ctx, "a", 2); err != nil || len(got) != 2 {
 		t.Fatalf("limit 2: got %d rows, err %v", len(got), err)
 	}
-	// Non-positive or absurd limits fall back to the default rather than erroring or returning nothing.
-	if got, err := st.ListDecisions(ctx, "a", 0); err != nil || len(got) != 5 {
+	// Non-positive limits fall back to the default rather than erroring or returning nothing.
+	if got, err := st.ListDecisions(ctx, "a", 0); err != nil || len(got) != 200 {
 		t.Fatalf("limit 0 (default): got %d rows, err %v", len(got), err)
 	}
-	if got, err := st.ListDecisions(ctx, "a", -1); err != nil || len(got) != 5 {
+	if got, err := st.ListDecisions(ctx, "a", -1); err != nil || len(got) != 200 {
 		t.Fatalf("negative limit: got %d rows, err %v", len(got), err)
+	}
+	// A limit over the maximum (1000) caps at it: here that is every row, never the smaller default.
+	if got, err := st.ListDecisions(ctx, "a", 1001); err != nil || len(got) != 250 {
+		t.Fatalf("limit over the maximum: got %d rows, err %v", len(got), err)
+	}
+}
+
+func TestClampLimitDefaultsTheUnsetAndCapsTheOverLarge(t *testing.T) {
+	for _, c := range []struct{ n, want int }{{-1, 20}, {0, 20}, {1, 1}, {50, 50}, {100, 100}, {101, 100}, {1 << 30, 100}} {
+		if got := ClampLimit(c.n, 20, 100); got != c.want {
+			t.Errorf("ClampLimit(%d, 20, 100) = %d, want %d", c.n, got, c.want)
+		}
 	}
 }

@@ -1338,9 +1338,7 @@ func (s *SQLite) DeleteTelemetryIntent(ctx context.Context, org, id string, opts
 // ---- audit ----
 
 func (s *SQLite) AuditSince(ctx context.Context, afterID int64, limit int) ([]AuditEvent, error) {
-	if limit <= 0 || limit > 5000 {
-		limit = 500
-	}
+	limit = ClampLimit(limit, 500, 5000)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, at, org_id, actor, action, target_kind, target_id, detail FROM audit WHERE id>? ORDER BY id LIMIT ?`, afterID, limit)
 	if err != nil {
@@ -1361,9 +1359,7 @@ func (s *SQLite) AuditSince(ctx context.Context, afterID int64, limit int) ([]Au
 }
 
 func (s *SQLite) ListAudit(ctx context.Context, org string, limit int) ([]AuditEvent, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
-	}
+	limit = ClampLimit(limit, 100, 500)
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, at, org_id, actor, action, target_kind, target_id, detail FROM audit WHERE org_id=? ORDER BY id DESC LIMIT ?`, org, limit)
 	if err != nil {

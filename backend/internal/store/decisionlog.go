@@ -52,9 +52,7 @@ func (s *SQLite) AddDecisions(ctx context.Context, ds []DecisionLog) error {
 
 // ListDecisions returns one organisation's decision log, newest first.
 func (s *SQLite) ListDecisions(ctx context.Context, org string, limit int) ([]DecisionLog, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 200
-	}
+	limit = ClampLimit(limit, 200, 1000)
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, org_id, at, recorded_by, decider_id, decider_name, decider_kind, schema_version, cluster_count, service_count, policy,
 		service_id, service_name, from_cluster, to_cluster, reason, benefit, confidence, verdict, before_cost, after_cost, migration_cost

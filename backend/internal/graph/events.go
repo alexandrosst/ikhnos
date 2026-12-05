@@ -36,13 +36,7 @@ CREATE (e:Event {org:$org, id: base + row.i, at: datetime(row.at), kind: row.kin
 
 // Events lists change events, newest first.
 func (d *DB) Events(ctx context.Context, org string, q store.EventQuery) ([]store.Event, error) {
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 200
-	}
-	if limit > 2000 {
-		limit = 2000
-	}
+	limit := store.ClampLimit(q.Limit, 200, 2000)
 	p := map[string]any{"limit": limit}
 	where := ""
 	and := func(c string) {
@@ -172,13 +166,7 @@ MERGE (e)-[:BY]->(a)`, map[string]any{"rows": rs}))
 
 // Audit searches one tenant's trail, newest first.
 func (d *DB) Audit(ctx context.Context, org string, q AuditQuery) ([]AuditRow, error) {
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 200
-	}
-	if limit > 1000 {
-		limit = 1000
-	}
+	limit := store.ClampLimit(q.Limit, 200, 1000)
 	p := map[string]any{"limit": limit}
 	where := ""
 	and := func(c string) {
