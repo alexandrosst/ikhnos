@@ -1004,12 +1004,19 @@ ca_file: {{ $c.tls.caFile | quote }}
   headers:
     {{ $c.auth.headerName }}: {{ printf "${env:%s}" .env | quote }}
 {{- end }}
-{{- include "agent.telemetryExporterResilienceYAML" .root | nindent 2 }}
+{{- include "agent.telemetryExporterResilienceYAML" . | nindent 2 }}
 {{- end -}}
 
 {{/* What every exporter does while its destination is unreachable, spelled out instead of left to the collector's
      defaults (which retry for 5 minutes and then drop): retry for telemetry.export.queue.retryMaxElapsedTime and
-     hold at most telemetry.export.queue.size requests meanwhile.
+     hold what waits in a bounded queue meanwhile.
+     The bound of a queue in memory is in BYTES (sizer: bytes, the serialized size of what waits), .queueBytes, which
+     agent.telemetryExporterYAML derives from the collector's memory limit (agent.telemetryQueueBytes). Counted in
+     requests it could never fill: 256 requests of up to 3 MiB per signal type is far beyond a collector's limit, so it
+     was memory_limiter that refused data first, and the queue's back-pressure below never came into play.
+     A queue on disk (telemetry.export.queue.persistent) is not held in memory, so it keeps its bound in requests,
+     telemetry.export.queue.size, against the emptyDir's sizeLimit (NOTES warns when the two do not fit). It also must:
+     the persistent queue waits forever for room for a request larger than its whole byte bound.
      block_on_overflow is what makes a full queue push back. Without it (the collector's default) a full queue REJECTS
      the batch and the batch processor in front of the exporter only logs "sending queue is full": the receiver has
      already answered its sender 200, so the data is lost and nobody upstream knows. With it, the batch processor
@@ -1020,9 +1027,10 @@ ca_file: {{ $c.tls.caFile | quote }}
      batch in ITEMS, and 4096 log records of 2 KiB are 8 MiB: past the 4 MiB the next hop accepts, so the whole batch
      was refused with a permanent error and dropped. 0 turns the cut off. With
      telemetry.export.queue.persistent.enabled the queue is also written to an emptyDir (file_storage/queue) and
-     survives a container restart. Emits at column 0; callers nindent it. */}}
+     survives a container restart. Takes the exporter block's dict (.root, .queueBytes). Emits at column 0; callers
+     nindent it. */}}
 {{- define "agent.telemetryExporterResilienceYAML" -}}
-{{- $q := .Values.telemetry.export.queue -}}
+{{- $q := .root.Values.telemetry.export.queue -}}
 retry_on_failure:
   enabled: true
   initial_interval: 5s
@@ -1030,7 +1038,12 @@ retry_on_failure:
   max_elapsed_time: {{ $q.retryMaxElapsedTime | quote }}
 sending_queue:
   enabled: true
+  {{- if $q.persistent.enabled }}
   queue_size: {{ $q.size }}
+  {{- else }}
+  sizer: bytes
+  queue_size: {{ .queueBytes }}
+  {{- end }}
   block_on_overflow: true
   {{- if $q.maxRequestBytes }}
   batch:
@@ -1042,6 +1055,27 @@ sending_queue:
   {{- if $q.persistent.enabled }}
   storage: file_storage/queue
   {{- end }}
+{{- end -}}
+
+{{/* The byte bound of each in-memory queue in one collector (.root, .scope "host" or "cluster", .queues the number of
+     queues it holds, one per signal type it carries): an eighth of its memory limit, shared by its queues, and never
+     under 16 MiB.
+     Why an eighth: memory_limiter refuses data at 60% of the limit (limitPercentage 80 minus spikeLimitPercentage 20), the
+     collector's own working set (the pod caches, the batches in flight) needs a good part of that, and a request held in
+     memory takes a few times its serialized size, which is what the bytes sizer counts. So full queues stay below the
+     refusal point and push back first. The floor: a request the batch processor hands over (up to sendBatchMaxSize
+     records) must fit in an empty queue, or the queue refuses it outright. Without a limit to read (none set, or a
+     quantity the chart cannot parse), 64 MiB each. */}}
+{{- define "agent.telemetryQueueBytes" -}}
+{{- $res := ternary (include "agent.telemetryHostCollectorResources" .root) (include "agent.telemetryClusterCollectorResources" .root) (eq .scope "host") | fromYaml -}}
+{{- $limits := get ($res | default dict) "limits" -}}
+{{- $limit := include "agent.quantityBytes" (ternary (get ($limits | default dict) "memory") "" (kindIs "map" $limits)) -}}
+{{- $floor := 16777216 -}}
+{{- if $limit -}}
+{{- max $floor (div (int64 $limit) (mul 8 (max 1 (int .queues)))) -}}
+{{- else -}}
+67108864
+{{- end -}}
 {{- end -}}
 
 {{/* The file_storage extension the exporter queues share when telemetry.export.queue.persistent.enabled: the
@@ -1177,13 +1211,16 @@ batch:
      nindents it into place. */}}
 {{- define "agent.telemetryExporterYAML" -}}
 {{- $root := .root -}}
+{{- /* One queue per signal type: the collector builds an exporter (and its queue) per signal type it is used for, so the
+       default destination carrying metrics, logs and traces holds three queues, exactly as three routes would. */ -}}
+{{- $qb := include "agent.telemetryQueueBytes" (dict "root" $root "scope" .scope "queues" (len (include "agent.telemetryModalities" . | fromJsonArray))) -}}
 {{- $blocks := list -}}
 {{- if include "agent.telemetryDefaultUsed" . -}}
-{{- $blocks = append $blocks (include "agent.telemetryExporterBlock" (dict "root" $root "key" (include "agent.telemetryExporterName" $root) "c" $root.Values.telemetry.export.otlp "env" "IKHNOS_TELEMETRY_AUTH" "mtls" "/export-mtls" "ca" "/export-ca")) -}}
+{{- $blocks = append $blocks (include "agent.telemetryExporterBlock" (dict "root" $root "queueBytes" $qb "key" (include "agent.telemetryExporterName" $root) "c" $root.Values.telemetry.export.otlp "env" "IKHNOS_TELEMETRY_AUTH" "mtls" "/export-mtls" "ca" "/export-ca")) -}}
 {{- end -}}
 {{- range (include "agent.telemetryModalities" . | fromJsonArray) -}}
 {{- if include "agent.telemetryHasRoute" (dict "root" $root "m" .) -}}
-{{- $blocks = append $blocks (include "agent.telemetryExporterBlock" (dict "root" $root "key" (include "agent.telemetryExporterFor" (dict "root" $root "m" .)) "c" (get $root.Values.telemetry.export.routes .) "m" . "env" (printf "IKHNOS_TELEMETRY_AUTH_%s" (upper .)) "mtls" (printf "/export-mtls-%s" .) "ca" (printf "/export-ca-%s" .))) -}}
+{{- $blocks = append $blocks (include "agent.telemetryExporterBlock" (dict "root" $root "queueBytes" $qb "key" (include "agent.telemetryExporterFor" (dict "root" $root "m" .)) "c" (get $root.Values.telemetry.export.routes .) "m" . "env" (printf "IKHNOS_TELEMETRY_AUTH_%s" (upper .)) "mtls" (printf "/export-mtls-%s" .) "ca" (printf "/export-ca-%s" .))) -}}
 {{- end -}}
 {{- end -}}
 {{- join "\n" $blocks -}}

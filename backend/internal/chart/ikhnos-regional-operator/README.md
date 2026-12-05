@@ -180,9 +180,10 @@ With `selfMetrics.enabled=false` only the log shows it.
 
 ### When the destination is down
 
-The operator retries for `export.queue.retryMaxElapsedTime` and holds up to `export.queue.size` requests: in memory
-(lost if the pod restarts), or, with `export.queue.persistent.enabled`, in memory and on an `emptyDir`, which survives a
-container restart but not a rescheduled pod. Once the queue is full it stops answering its senders, who keep their data
+The operator retries for `export.queue.retryMaxElapsedTime` and holds what waits: in memory, up to an eighth of
+`resources.limits.memory` shared by the three signal types (at least 16 MiB each, in serialized bytes, so full queues
+push back before `memory_limiter` refuses data; lost if the pod restarts), or, with `export.queue.persistent.enabled`, up
+to `export.queue.size` requests on an `emptyDir`, which survives a container restart but not a rescheduled pod. Once the queue is full it stops answering its senders, who keep their data
 and see the failure. What the destination refuses for good (a CA or token that does not match, the wrong protocol for the
 port) is dropped at once and logged at error level.
 

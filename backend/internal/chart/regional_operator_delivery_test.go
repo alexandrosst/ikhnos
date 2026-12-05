@@ -74,20 +74,28 @@ func TestRegionalOperatorExportersHaveABoundedQueueAndARetryWindow(t *testing.T)
 		if retry["enabled"] != true || retry["max_elapsed_time"] != "30m" {
 			t.Errorf("%s retry_on_failure = %v, want enabled with max_elapsed_time 30m", name, retry)
 		}
+		// In serialized bytes: an eighth of the 384Mi limit shared by the three signal types' queues. In requests (256 of
+		// up to 3 MiB each) it could never fill inside the limit, and memory_limiter refused data first.
 		q := sub(t, ex, "sending_queue")
-		if q["enabled"] != true || q["queue_size"] != float64(256) {
-			t.Errorf("%s sending_queue = %v, want enabled with queue_size 256", name, q)
+		if q["enabled"] != true || q["sizer"] != "bytes" || q["queue_size"] != float64(384<<20/8/3) || q["block_on_overflow"] != true {
+			t.Errorf("%s sending_queue = %v, want a blocking queue of %d bytes", name, q, 384<<20/8/3)
 		}
 		if _, ok := q["storage"]; ok {
 			t.Errorf("%s queue is persistent by default: %v", name, q)
 		}
 	}
-	cfg = operatorConfig(t, "--set", "export.queue.size=40", "--set", "export.queue.retryMaxElapsedTime=2h")
-	if q := sub(t, cfg, "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(40) {
-		t.Errorf("export.queue.size is not honoured: %v", q)
+	cfg = operatorConfig(t, "--set", "resources.limits.memory=3Gi", "--set", "export.queue.retryMaxElapsedTime=2h")
+	if q := sub(t, cfg, "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(3<<30/8/3) {
+		t.Errorf("the queue does not follow resources.limits.memory: %v", q)
 	}
 	if r := sub(t, cfg, "exporters", "otlp", "retry_on_failure"); r["max_elapsed_time"] != "2h" {
 		t.Errorf("export.queue.retryMaxElapsedTime is not honoured: %v", r)
+	}
+	// On disk the bound is export.queue.size requests: a persistent queue waits forever for room for a request larger
+	// than a byte bound, and it is not held in memory.
+	cfg = operatorConfig(t, "--set", "export.queue.persistent.enabled=true", "--set", "export.queue.size=40")
+	if q := sub(t, cfg, "exporters", "otlp", "sending_queue"); q["sizer"] != nil || q["queue_size"] != float64(40) {
+		t.Errorf("export.queue.size is not honoured by the persistent queue: %v", q)
 	}
 	// The heartbeat keeps its own short window: it must not queue stale "alive" messages.
 	cfg = operatorConfig(t, hbOn...)

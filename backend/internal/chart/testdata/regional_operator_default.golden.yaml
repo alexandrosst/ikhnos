@@ -85,7 +85,8 @@ data:
           max_elapsed_time: "30m"
         sending_queue:
           enabled: true
-          queue_size: 256
+          sizer: bytes
+          queue_size: 16777216
           block_on_overflow: true
           batch:
             sizer: bytes
@@ -167,7 +168,7 @@ spec:
         
       annotations:
         linkerd.io/inject: disabled
-        checksum/config: f0dfd6cedbaa167d555c1a7437cc29a4a8d71f4d479a917933c59fe6864a5589
+        checksum/config: a8da5806df37dbbf4bcd60122eece8102952c9d14fa75c08fc001c39dc3918fb
     spec:
       serviceAccountName: op-regional-operator
       automountServiceAccountToken: false

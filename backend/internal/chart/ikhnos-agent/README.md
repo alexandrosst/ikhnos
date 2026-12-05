@@ -243,8 +243,10 @@ stats, container/journal logs).
   [`client_ca_file_reload`](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configtls/README.md),
   which only exists for a server's client CA; this chart's regional operator turns it on).
 - **When the destination is down.** Each exporter retries for `telemetry.export.queue.retryMaxElapsedTime` (30m)
-  holding up to `telemetry.export.queue.size` requests in memory; `telemetry.export.queue.persistent.enabled` also keeps
-  them on an `emptyDir` across a container restart. When the queue is full the receivers wait instead of the collector
+  holding what waits in memory, up to an eighth of the collector's memory limit shared by its signal types (at least
+  16 MiB each, in serialized bytes), so full queues push back before `memory_limiter` refuses data;
+  `telemetry.export.queue.persistent.enabled` keeps them on an `emptyDir` instead, up to `telemetry.export.queue.size`
+  requests, across a container restart. When the queue is full the receivers wait instead of the collector
   discarding the batch (`block_on_overflow`). `telemetry.export.queue.maxRequestBytes` (3 MiB) cuts every request to what
   the next hop accepts, which `telemetry.processors.batch` cannot do: it counts items, and 4096 log records of 2 KiB are
   8 MiB. A destination that refuses for good (a rejected token, the wrong protocol for the port) is dropped at once and

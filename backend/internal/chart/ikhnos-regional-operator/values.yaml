@@ -206,7 +206,7 @@ export:
       secretName: ""
       secretKey: token
   # What every exporter (the default and each route) does while its destination is unreachable. Retrying for
-  # retryMaxElapsedTime and holding up to `size` requests meanwhile is what makes a short outage of the next hop
+  # retryMaxElapsedTime and holding what waits in a bounded queue meanwhile is what makes a short outage of the next hop
   # lossless. Once the queue is full the exporter makes the batch processor wait (block_on_overflow), so the
   # receiver stops answering and the senders keep their data in their own queues and see the failure themselves; the
   # collector's default would instead throw the batch away while the sender had already been told 200. After
@@ -218,12 +218,15 @@ export:
   # the 4 MiB a collector's OTLP receiver (and Loki, Tempo) accepts: such a batch is refused whole and dropped. Keep it
   # under the smallest limit on the way (3 MiB leaves room for the headers of every piece); 0 turns the cut off. One
   # record bigger than this cannot be cut and is refused by a destination with a smaller limit.
-  # A request is held in memory (so a full queue can hold size times maxRequestBytes per signal type: raise `size`
-  # together with resources.limits.memory, memory_limiter refuses data before the container is killed) or, with
-  # `persistent`, on an emptyDir as well, which survives a container restart (not a rescheduled pod) and counts against
-  # the node's ephemeral storage up to sizeLimit: a full queue of all three signal types is 3 x size x maxRequestBytes,
-  # so keep sizeLimit above what you expect to back up. Off by default: the volume is one more thing to size, and a
-  # memory queue is enough when the next hop is in the same network.
+  # A queue in memory holds up to an eighth of resources.limits.memory, shared by the three signal types' queues and at
+  # least 16 MiB each, counted in serialized bytes: full queues then stay under the point where memory_limiter refuses
+  # data (60% of the limit), so it is the queue that pushes back. Raise the memory limit to queue more. (Counted in
+  # requests, as before, 256 of up to 3 MiB per signal type could never fill inside the limit, and memory_limiter dropped
+  # data first.) With `persistent` the queue is on an emptyDir instead, which survives a container restart (not a
+  # rescheduled pod) and counts against the node's ephemeral storage up to sizeLimit; it holds up to `size` requests per
+  # signal type (a full queue of all three is 3 x size x maxRequestBytes, so keep sizeLimit above what you expect to back
+  # up); `size` means nothing else. Off by default: the volume is one more thing to size, and a memory queue is enough
+  # when the next hop is in the same network.
   queue:
     size: 256
     retryMaxElapsedTime: 30m

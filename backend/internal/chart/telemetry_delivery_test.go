@@ -81,25 +81,56 @@ func TestAgentExportersReloadTheirClientCertificate(t *testing.T) {
 	}
 }
 
+// A queue in memory is bounded in serialized bytes, an eighth of the collector's memory limit shared by the signal types it
+// carries (one queue each, whether they share a destination or not), never under 16 MiB. Counted in requests (256 of up
+// to 3 MiB each, per signal type) it could never fill inside the limit, so memory_limiter refused data before the queue's
+// back-pressure ever acted. On disk (persistent) the bound stays telemetry.export.queue.size requests: a persistent queue
+// would wait forever for room for a request larger than a byte bound, and it is not held in memory.
 func TestAgentExportersHaveABoundedQueueAndARetryWindow(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.kubernetesState.metrics.enabled=true",
+		"--set", "telemetry.systemLogs.logs.enabled=true", "--set", "telemetry.kubernetesEvents.logs.enabled=true",
 		"--set", "telemetry.export.routes.traces.endpoint=tempo.example:9411", "--set", "telemetry.export.routes.traces.protocol=zipkin",
 		"--set", "telemetry.traces.traces.enabled=true")...)
-	check := func(cm, name string, size float64, window string) {
+	check := func(r rendered, cm, name string, size float64, window string) {
+		t.Helper()
 		ex := sub(t, otelConfig(t, r.configmaps[cm].Data), "exporters", name)
 		if rt := sub(t, ex, "retry_on_failure"); rt["enabled"] != true || rt["max_elapsed_time"] != window {
 			t.Errorf("%s %s retry_on_failure = %v, want enabled, %s", cm, name, rt, window)
 		}
-		if q := sub(t, ex, "sending_queue"); q["enabled"] != true || q["queue_size"] != size || q["storage"] != nil {
-			t.Errorf("%s %s sending_queue = %v, want a memory queue of %v", cm, name, q, size)
+		q := sub(t, ex, "sending_queue")
+		if q["enabled"] != true || q["sizer"] != "bytes" || q["queue_size"] != size || q["block_on_overflow"] != true || q["storage"] != nil {
+			t.Errorf("%s %s sending_queue = %v, want a blocking memory queue of %v bytes", cm, name, q, size)
 		}
 	}
-	check("ikhnos-telemetry-host-config", "otlp", 256, "30m")
-	check("ikhnos-telemetry-cluster-config", "otlp", 256, "30m")
-	check("ikhnos-telemetry-cluster-config", "zipkin/traces", 256, "30m")
+	// Host: 512Mi, metrics and logs. Cluster: 1Gi, metrics, logs and traces (the zipkin route is one of the three).
+	check(r, "ikhnos-telemetry-host-config", "otlp", 512<<20/8/2, "30m")
+	check(r, "ikhnos-telemetry-cluster-config", "otlp", float64(int64(1<<30)/8/3), "30m")
+	check(r, "ikhnos-telemetry-cluster-config", "zipkin/traces", float64(int64(1<<30)/8/3), "30m")
 
-	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.queue.size=64", "--set", "telemetry.export.queue.retryMaxElapsedTime=10m")...)
-	check("ikhnos-telemetry-host-config", "otlp", 64, "10m")
+	// It follows the limit, never under 16 MiB, and without a limit it is 64 MiB.
+	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.hostCollector.resources.limits.memory=4Gi", "--set", "telemetry.export.queue.retryMaxElapsedTime=10m")...)
+	check(r, "ikhnos-telemetry-host-config", "otlp", 4<<30/8, "10m")
+	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.hostCollector.resources.limits.memory=64Mi")...)
+	check(r, "ikhnos-telemetry-host-config", "otlp", 16<<20, "30m")
+	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set-json", `telemetry.hostCollector.resources={"requests":{"memory":"64Mi"}}`, "--set-json", `telemetry.resources={"requests":{"memory":"64Mi"}}`)...)
+	check(r, "ikhnos-telemetry-host-config", "otlp", 64<<20, "30m")
+
+	// Full queues stay under memory_limiter's refusal point (60%) with room to spare, at the default limits.
+	for _, c := range []struct {
+		limit  float64
+		queues float64
+		each   float64
+	}{{512 << 20, 2, 512 << 20 / 16}, {1 << 30, 3, float64(int64(1<<30) / 24)}} {
+		if c.each*c.queues > c.limit/4 {
+			t.Errorf("queues of %v bytes x %v exceed a quarter of a %v limit", c.each, c.queues, c.limit)
+		}
+	}
+
+	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.queue.persistent.enabled=true", "--set", "telemetry.export.queue.size=64")...)
+	q := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp", "sending_queue")
+	if q["sizer"] != nil || q["queue_size"] != float64(64) || q["storage"] != "file_storage/queue" || q["block_on_overflow"] != true {
+		t.Errorf("persistent sending_queue = %v, want 64 requests on file_storage/queue", q)
+	}
 }
 
 func TestAgentPersistentQueueIsOptInAndUsesAnEmptyDirOnBothCollectors(t *testing.T) {
@@ -430,5 +461,17 @@ func TestAgentSchemaChecksTheDeliveryValues(t *testing.T) {
 		if out, err := helmTemplate(t, args...); err == nil {
 			t.Errorf("%v rendered, want a schema error\n%s", bad, out)
 		}
+	}
+}
+
+// A collector whose limits are set to null (only requests) has no memory limit to derive its queues from: 64 MiB each,
+// not a render error. The same in the regional operator.
+func TestQueueBoundWithoutALimitDoesNotFailTheRender(t *testing.T) {
+	r := render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.hostCollector.resources.requests.cpu=20m", "--set", "telemetry.hostCollector.resources.limits=null")...)
+	if q := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(64<<20) {
+		t.Errorf("host sending_queue with no limit = %v, want 64 MiB", q)
+	}
+	if q := sub(t, operatorConfig(t, "--set", "resources.limits=null"), "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(64<<20) {
+		t.Errorf("operator sending_queue with no limit = %v, want 64 MiB", q)
 	}
 }

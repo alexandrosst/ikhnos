@@ -249,8 +249,14 @@ ca_file: {{ $c.tls.caFile | quote }}
 {{- end -}}
 
 {{/* What every exporter does when its destination is down, spelled out instead of left to the collector's
-     defaults (which retry for 5 minutes and then drop): retry for export.queue.retryMaxElapsedTime, holding at
-     most export.queue.size requests in memory meanwhile.
+     defaults (which retry for 5 minutes and then drop): retry for export.queue.retryMaxElapsedTime, holding what waits
+     in a bounded queue meanwhile.
+     A queue in memory is bounded in BYTES (sizer: bytes, the serialized size of what waits): an eighth of
+     resources.limits.memory shared by the three signal types' queues, at least 16 MiB each (operator.queueBytes). In
+     requests (256 of up to 3 MiB each, per signal type) it could never fill inside the memory limit, so memory_limiter
+     refused data first and the queue's back-pressure never acted. A queue on disk (export.queue.persistent) is not held in
+     memory and keeps its bound in requests (export.queue.size) against the emptyDir: the persistent queue also waits
+     forever for room for a request larger than its whole byte bound.
      block_on_overflow is what makes a full queue push back. Without it (the collector's default) a full queue REJECTS
      the batch and the batch processor in front of the exporter only logs "sending queue is full": the receiver has
      already answered 200 to the sender, so the data is lost and nobody upstream knows (measured: 15 requests of 3000
@@ -272,7 +278,12 @@ retry_on_failure:
   max_elapsed_time: {{ $q.retryMaxElapsedTime | quote }}
 sending_queue:
   enabled: true
+  {{- if $q.persistent.enabled }}
   queue_size: {{ $q.size }}
+  {{- else }}
+  sizer: bytes
+  queue_size: {{ include "operator.queueBytes" . }}
+  {{- end }}
   block_on_overflow: true
   {{- if $q.maxRequestBytes }}
   batch:
@@ -284,6 +295,31 @@ sending_queue:
   {{- if $q.persistent.enabled }}
   storage: file_storage/queue
   {{- end }}
+{{- end -}}
+
+{{/* The byte bound of each in-memory queue: an eighth of resources.limits.memory, shared by the three signal types (the
+     collector builds an exporter, and a queue, per signal type it is used for, whether they share a destination or not),
+     never under 16 MiB. An eighth because memory_limiter refuses data at 60% of the limit, the collector needs part of
+     that for what is in flight, and a request held in memory takes a few times the serialized size the bytes sizer
+     counts; the floor so that a batch the batch processor hands over fits in an empty queue, which refuses outright a
+     request larger than itself. Without a limit the chart can read, 64 MiB each. Same rule as ikhnos-agent's
+     agent.telemetryQueueBytes. */}}
+{{- define "operator.queueBytes" -}}
+{{- $limits := get (.Values.resources | default dict) "limits" -}}
+{{- $raw := ternary (get ($limits | default dict) "memory") "" (kindIs "map" $limits) -}}
+{{- $limit := "" -}}
+{{- if and (kindIs "string" $raw) (regexMatch "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$" $raw) -}}
+{{- $scale := dict "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "k" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 -}}
+{{- $suf := regexFind "(Ki|Mi|Gi|Ti|k|M|G|T)$" $raw -}}
+{{- $limit = printf "%.0f" (mulf (float64 (regexFind "^[0-9]+(\\.[0-9]+)?" $raw)) (ternary (get $scale $suf) 1.0 (ne $suf ""))) -}}
+{{- else if and $raw (not (kindIs "string" $raw)) -}}
+{{- $limit = printf "%.0f" (float64 $raw) -}}
+{{- end -}}
+{{- if $limit -}}
+{{- max 16777216 (div (int64 $limit) (mul 8 (len (include "operator.modalities" . | fromJsonArray)))) -}}
+{{- else -}}
+67108864
+{{- end -}}
 {{- end -}}
 
 {{/* The one file_storage extension every exporter queue shares when export.queue.persistent.enabled. The root
