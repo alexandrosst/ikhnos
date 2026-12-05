@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	sigsyaml "sigs.k8s.io/yaml"
 )
 
 // pipelinesOf maps each pipeline of a collector config to its processors.
@@ -133,5 +135,52 @@ func TestAnEventNamesTheObjectItIsAboutOnItsResource(t *testing.T) {
 	pl, _ := pipelinesOf(t, r, "ikhnos-telemetry-cluster-config")
 	if !slices.Contains(pl["logs/infra"], "transform/k8s_events") || !slices.Contains(pl["logs/infra"], "transform/service_name") {
 		t.Fatalf("logs/infra = %v", pl["logs/infra"])
+	}
+}
+
+// transform/service_name follows the workload order of the OpenTelemetry semantic conventions: Deployment, StatefulSet,
+// DaemonSet, CronJob (over the Job it generated for one run), Job, then the pod's own name. Before, a CronJob's, a Job's
+// and a bare pod's records got no service name at all. Only a record with no service.name, or the SDK's
+// unknown_service placeholder, is named; a node's records name no pod and stay without one. Proven in the real collector.
+func TestServiceNameFollowsTheWorkloadOrderIncludingJobsAndBarePods(t *testing.T) {
+	r := render(t, withTel("--set", "telemetry.applicationLogs.logs.enabled=true")...)
+	raw := r.configmaps["ikhnos-telemetry-cluster-config"].Data["otel-collector-config.yaml"]
+	var cfg map[string]any
+	if err := sigsyaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["processors"] = map[string]any{"transform/service_name": cfg["processors"].(map[string]any)["transform/service_name"]}
+	cfg["service"].(map[string]any)["pipelines"] = map[string]any{"logs/app": map[string]any{"receivers": []any{"otlp"}, "processors": []any{"transform/service_name"}}}
+	b, _ := sigsyaml.Marshal(cfg)
+	cases := map[string]struct {
+		attrs map[string]string
+		want  string // "" for none
+	}{
+		"cronjob":     {map[string]string{"k8s.cronjob.name": "backup", "k8s.job.name": "backup-29000000", "k8s.pod.name": "backup-29000000-x1"}, "backup"},
+		"job":         {map[string]string{"k8s.job.name": "migrate", "k8s.pod.name": "migrate-x1"}, "migrate"},
+		"bare pod":    {map[string]string{"k8s.pod.name": "debug"}, "debug"},
+		"daemonset":   {map[string]string{"k8s.daemonset.name": "agent", "k8s.pod.name": "agent-x1"}, "agent"},
+		"sdk default": {map[string]string{"k8s.deployment.name": "web", "k8s.pod.name": "web-5d-x1", "service.name": "unknown_service:java"}, "web"},
+		"named":       {map[string]string{"k8s.deployment.name": "web", "k8s.pod.name": "web-5d-x1", "service.name": "storefront"}, "storefront"},
+		"node":        {map[string]string{"k8s.node.name": "node-1"}, ""},
+	}
+	var rl []string
+	for name, c := range cases {
+		attrs := []string{`{"key":"case","value":{"stringValue":"` + name + `"}}`}
+		for k, v := range c.attrs {
+			attrs = append(attrs, `{"key":"`+k+`","value":{"stringValue":"`+v+`"}}`)
+		}
+		rl = append(rl, `{"resource":{"attributes":[`+strings.Join(attrs, ",")+`]},"scopeLogs":[{"logRecords":[{"body":{"stringValue":"x"}}]}]}`)
+	}
+	res := otlpThroughCollector(t, string(b), []string{"logs/app"}, map[string]string{"logs": `{"resourceLogs":[` + strings.Join(rl, ",") + `]}`})
+	if len(res) != len(cases) {
+		t.Fatalf("got %d resources, want %d: %v", len(res), len(cases), res)
+	}
+	for _, m := range res {
+		name, _ := m["case"].(string)
+		got, _ := m["service.name"].(string)
+		if got != cases[name].want {
+			t.Errorf("%s: service.name = %q, want %q", name, got, cases[name].want)
+		}
 	}
 }

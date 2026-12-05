@@ -362,11 +362,19 @@
 {{- end -}}
 
 {{/* transform/service_name (telemetry.processors.serviceNameFromWorkload): a record from a pod whose service.name is unset, or
-     the SDK's placeholder "unknown_service...", takes the name of the pod's Deployment, StatefulSet or DaemonSet - the name the
-     server gives the service (agent/collect, interpret) - so FUSION can tie a pod's own metrics, its container logs and the
-     spans of an unnamed SDK to the service and its applications. A name the application set is never changed. Runs after
-     k8sattributes, which is what puts the workload names on the record, and after the scope filters, so it only names what is
-     kept; one definition serves the three signal types. */}}
+     the SDK's placeholder "unknown_service...", takes the name of the pod's workload - the name the server gives the service
+     (agent/collect, interpret) - so FUSION can tie a pod's own metrics, its container logs and the spans of an unnamed SDK to
+     the service and its applications. A name the application set is never changed. The first that the record has wins, in
+     the order the OpenTelemetry semantic conventions give for workloads (k8s-attributes, "How service.name should be
+     calculated"): Deployment, StatefulSet, DaemonSet, CronJob (whose name wins over the Job it generated for one run, a new
+     name every run), Job, and last the pod's own name, for a pod no workload of these kinds owns. The conventions put the
+     resource.opentelemetry.io/service.name annotation and the app.kubernetes.io/instance and /name labels first, and the
+     pinned collector's k8sattributes can compute that (extract.metadata service.name, otel_annotations) - it is not used:
+     app.kubernetes.io/instance is the Helm release, the same for every workload of a chart, so all of them would be one
+     service, unlike the server's; and otel_annotations turns every resource.opentelemetry.io/* annotation into an attribute
+     that wins over the extracted ones, k8s.namespace.name included, which would let a pod's own annotations choose its
+     namespace. Runs after k8sattributes, which is what puts the workload names on the record, and after the scope filters,
+     so it only names what is kept; one definition serves the three signal types. */}}
 {{- define "agent.telemetryServiceNameOn" -}}
 {{- if dig "processors" "serviceNameFromWorkload" "enabled" true (.Values.telemetry | default dict) }}true{{ end -}}
 {{- end -}}
@@ -378,7 +386,7 @@ transform/service_name:
   {{ $k }}:
     - context: resource
       statements:
-        {{- range $a := list "k8s.deployment.name" "k8s.statefulset.name" "k8s.daemonset.name" }}
+        {{- range $a := list "k8s.deployment.name" "k8s.statefulset.name" "k8s.daemonset.name" "k8s.cronjob.name" "k8s.job.name" "k8s.pod.name" }}
         - set(resource.attributes["service.name"], resource.attributes["{{ $a }}"]) where resource.attributes["{{ $a }}"] != nil and (resource.attributes["service.name"] == nil or IsMatch(resource.attributes["service.name"], "^unknown_service"))
         {{- end }}
   {{- end }}

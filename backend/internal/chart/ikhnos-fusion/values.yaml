@@ -147,9 +147,10 @@ prometheus:
   # span or a log line later (same cluster, namespace, pod). The rest are what tells apart the things one sender reports on:
   # a series is identified by its labels alone, so two resources that differ only in an attribute that is not listed here
   # become ONE series, and their samples overwrite each other (the container, the volume, the StatefulSet, DaemonSet, Job and
-  # ReplicaSet that kubelet and cluster-state metrics are about). An attribute not listed is not kept in target_info
-  # either: Prometheus writes that series only for a resource that has a service.name or service.instance.id, and the
-  # infrastructure metrics have neither. Add an attribute here before relying on it to separate or find anything.
+  # ReplicaSet that kubelet and cluster-state metrics are about). An attribute not listed is not kept reliably in target_info
+  # either: Prometheus writes that series only for a resource that has a service.name or service.instance.id, which a node's
+  # metrics lack (a pod's do have a service.name: the agent names it after the pod's workload). Add an attribute here before
+  # relying on it to separate or find anything.
   promoteResourceAttributes:
     - service.name
     - service.namespace

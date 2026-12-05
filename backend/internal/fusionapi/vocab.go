@@ -65,9 +65,11 @@ var (
 
 	lblService, lblNamespace, lblPod, lblNode, lblCluster = vocService.Name(), vocNamespace.Name(), vocPod.Name(), vocNode.Name(), vocCluster.Name()
 	lblVolumeClaim                                        = vocVolumeClaim.Name()
-	// lblWorkloads name the workload a pod belongs to. A pod's metrics carry no service name, only these (k8sattributes puts
-	// them on every pod's records: agent.telemetryK8sAttrsMetadata in the agent chart). A CronJob's pods carry both its own
-	// name (k8s_cronjob_name) and that of the Job it made for the run (k8s_job_name, a name generated anew each run).
+	// lblWorkloads name the workload a pod belongs to (k8sattributes puts them on every pod's records:
+	// agent.telemetryK8sAttrsMetadata in the agent chart). A pod's own metrics carry its workload's name as service_name too
+	// (the agent's transform/service_name) unless that is turned off or the data was stored before it; these labels are what
+	// such series are still matched by. A CronJob's pods carry both its own name (k8s_cronjob_name) and that of the Job it
+	// made for the run (k8s_job_name, a name generated anew each run).
 	lblWorkloads = []string{vocDeployment.Name(), vocStatefulSet.Name(), vocDaemonSet.Name(), vocJob.Name(),
 		vocCronJob.Name()}
 	// workloadLabel is the label that names a workload of this kind in the metrics the cluster's own objects report. A
