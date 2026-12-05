@@ -39,4 +39,12 @@ type MetricFilter struct {
 	Categories []string `json:"categories,omitempty"`
 	// NoPod keeps only series that name no pod: with Node, what was reported about the node itself.
 	NoPod bool `json:"noPod,omitempty"`
+	// PodOrNone keeps the series of this pod and those that name no pod at all. A service's own series (its app view) are
+	// mostly one per replica, each labelled with its pod; this holds the view to the pod a span ran in, while keeping the
+	// series a service reports without a pod label.
+	PodOrNone string `json:"podOrNone,omitempty"`
+	// NoBuckets leaves out the series named *_bucket when no name or name pattern is given. Prometheus sorts a range query's
+	// series by their labels, the metric name first, before it cuts them to the limit; one histogram's buckets (one series
+	// per le, per label set) would otherwise fill the whole limit and leave every other metric out.
+	NoBuckets bool `json:"noBuckets,omitempty"`
 }

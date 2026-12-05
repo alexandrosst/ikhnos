@@ -55,8 +55,9 @@ func replicas(n int) map[string]any {
 	return map[string]any{"trace": map[string]any{"resourceSpans": rss}}
 }
 
-// The replicas of a service share one app view and the pods of a node one node view: each is asked of Prometheus once (in
-// the one query of all the views), and every resource still carries the series.
+// The pods of a node share one node view: it is asked of Prometheus once (in the one query of all the views), and every
+// resource still carries the series. Each replica's app view is its own, held to its pod (see metricFilters), and a series of
+// the service that names no pod is in each of them.
 func TestReplicasShareTheirAppAndNodeMetricReads(t *testing.T) {
 	f := newFake(t)
 	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, replicas(3)) }
@@ -75,13 +76,13 @@ func TestReplicasShareTheirAppAndNodeMetricReads(t *testing.T) {
 		switch {
 		case strings.Contains(q, "k8s_node_name"):
 			node++
-		case strings.Contains(q, "k8s_pod_name"):
-			pod++
-		default:
+		case strings.Contains(q, "service_name"):
 			app++
+		default:
+			pod++
 		}
 	}
-	if app != 1 || node != 1 || pod != 3 {
+	if app != 3 || node != 1 || pod != 3 {
 		t.Fatalf("app %d, node %d, pod %d views: %v", app, node, pod, queries)
 	}
 	for _, r := range got.Resources {

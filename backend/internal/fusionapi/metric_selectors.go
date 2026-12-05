@@ -30,6 +30,9 @@ func (f MetricFilter) matchersIn(p placeSet) ([]string, error) {
 		m = append(m, lblName+"=~"+quote(f.NameRegex))
 	default:
 		m = append(m, lblName+`=~".+"`)
+		if f.NoBuckets {
+			m = append(m, lblName+`!~".+_bucket"`)
+		}
 	}
 	if cm := metricNameMatcher(f.Categories); cm != "" {
 		m = append(m, cm)
@@ -52,6 +55,13 @@ func (f MetricFilter) matchersIn(p placeSet) ([]string, error) {
 	m = append(m, eq...)
 	if f.NoPod {
 		m = append(m, lblPod+`=""`)
+	}
+	if f.PodOrNone != "" {
+		if err := checkValue("pod", f.PodOrNone); err != nil {
+			return nil, err
+		}
+		// (Prometheus anchors a regular expression, so this is exactly the pod or the empty value, which a missing label has.)
+		m = append(m, lblPod+"=~"+quote(regexp.QuoteMeta(f.PodOrNone)+"|"))
 	}
 	return append(m, p.cutConds(labelSyntax)...), nil
 }

@@ -238,7 +238,7 @@ func (c *Client) newFuseRun(ctx context.Context, s Scope, tr *Trace, opts FuseOp
 		f.join(SourceSystemLogs, JoinNodeWindow, "associated, not proven: lines of "+strings.Join(opts.SystemNamespaces, ", ")+" on the nodes the trace's pods ran on, in the trace's window (padded by pad)")
 	}
 	if opts.Metrics {
-		f.join(SignalMetrics, JoinResourceWindow, "associated, not proven: series saved for the same service, namespace and pod; each resource carries them over the trace's time and each span the points inside its own time (plus span_pad either side); a metric sample carries no trace id")
+		f.join(SignalMetrics, JoinResourceWindow, "associated, not proven: series saved for the same service, namespace and pod (the service's own series of that pod, or naming no pod); each resource carries them over the trace's time and each span the points inside its own time (plus span_pad either side); a metric sample carries no trace id")
 	}
 	if len(opts.PromQL) > 0 {
 		f.Sources[SourcePromQL] = SourceNotRequested

@@ -18,9 +18,9 @@ import (
 	"github.com/prometheus/prometheus/promql/parser"
 )
 
-// metricReads shares the range reads of one fused read. Resources that differ only in their pod (the replicas of a service)
-// ask for the same app view, and those on one node for the same node view; each question is asked once and every resource
-// that asked carries the answer. (The answer is read-only from then on, so they share its slices.)
+// metricReads shares the range reads of one fused read. Resources of one service that name no pod ask for the same app view,
+// and those on one node for the same node view; each question is asked once and every resource that asked carries the
+// answer. (The answer is read-only from then on, so they share its slices.)
 type metricReads struct {
 	c         *Client
 	s         Scope
@@ -53,17 +53,27 @@ func (m *metricReads) get(ctx context.Context, f MetricFilter) ([]MetricSeries, 
 
 // metricFilters are the views a resource's series are read by, as the options choose them: what the service reported
 // under its name and namespace, what was reported about its pod, and about its node.
+//
+// Without metric= every name is asked for, and the histograms' *_bucket series are left out (MetricFilter.NoBuckets): there
+// are many of them per histogram and, sorted first by name, they would take the whole max_series of a view. The _sum and
+// _count of the same histogram stay. A metric= that names buckets gets them.
+//
+// The app view of a resource that names its pod is held to that pod (MetricFilter.PodOrNone): the service's other replicas
+// report under the same service name, namespace and cluster, and their series are not about the pod the spans ran in. A
+// series of the service with no pod label at all is kept, since nothing ties it to another replica.
 func metricFilters(r *Resource, opts FuseOptions) []MetricFilter {
 	var filters []MetricFilter
 	views := opts.MetricViews.orDefault()
+	noBuckets := opts.MetricRegex == ""
 	if views.App && r.Service != "" {
-		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Service: r.Service, Namespace: r.Namespace, Cluster: r.Cluster})
+		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Service: r.Service, Namespace: r.Namespace, Cluster: r.Cluster,
+			PodOrNone: r.Pod, NoBuckets: noBuckets})
 	}
 	if views.Pod && r.Pod != "" {
-		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Pod: r.Pod, Namespace: r.Namespace, Cluster: r.Cluster})
+		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Pod: r.Pod, Namespace: r.Namespace, Cluster: r.Cluster, NoBuckets: noBuckets})
 	}
 	if views.Node && r.Node != "" {
-		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Node: r.Node, Cluster: r.Cluster, NoPod: true})
+		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Node: r.Node, Cluster: r.Cluster, NoPod: true, NoBuckets: noBuckets})
 	}
 	return filters
 }
