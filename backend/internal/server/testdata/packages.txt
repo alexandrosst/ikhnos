@@ -15,6 +15,7 @@ agent > agent/exporthealth
 agent > agentcaps
 agent > approval
 agent > certrenew
+agent > clip
 agent > flow
 agent > link
 agent > linkhub
@@ -22,7 +23,9 @@ agent > measure
 agent > pki
 agent > probe
 agent > relay
+agent/collect > clip
 agent/collect > facts
+agent/exporthealth > clip
 agents > accounts
 agents > agentcaps
 agents > approval
@@ -87,13 +90,14 @@ decisionloop > store
 decisionloop > twin
 decisionloop > wire
 destination > store
+facts > clip
 flow > agent/collect
 flow > flow/wire
 flow > link
 flow > probe
 flow/collector > flow/wire
 flow/collector > probe
-flow/wire > facts
+flow/wire > clip
 fusion > accounts
 fusion > fusionapi
 fusion > httpkit
@@ -111,6 +115,7 @@ fusionhttp > kernel
 fusionhttp > store
 fusionhttp > wire
 fusionpages > kernel
+geoip > clip
 graph > history
 graph > model
 graph > store
@@ -124,6 +129,7 @@ installcfg > install
 installcfg > kernel
 interpret > facts
 interpret > model
+kernel > clip
 kernel > link
 kernel > measure
 kernel > pki
@@ -154,6 +160,8 @@ landscape > store
 landscape > twin
 landscape > wire
 landscape > workspace
+link > clip
+link > pki
 link > probe
 linkhub > link
 linkhub > probe
