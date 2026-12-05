@@ -430,7 +430,7 @@ func TestRV2CEventsPipelineIsLeanAndDeliversEachEventOnce(t *testing.T) {
 	}
 	// The app pipelines keep it.
 	_, cfg = clusterCfg(t, "--set", "telemetry.applicationLogs.logs.enabled=true")
-	if procs := rv2CList(rv2CMap(rv2CMap(rv2CMap(cfg["service"])["pipelines"])["logs/app"])["processors"]); len(procs) < 2 || procs[1] != "k8sattributes" {
+	if procs := rv2CList(rv2CMap(rv2CMap(rv2CMap(cfg["service"])["pipelines"])["logs/app"])["processors"]); len(procs) < 3 || procs[2] != "k8sattributes" {
 		t.Errorf("logs/app processors = %v", procs)
 	}
 	// The same extension twice made the list invalid in a collector that checks.

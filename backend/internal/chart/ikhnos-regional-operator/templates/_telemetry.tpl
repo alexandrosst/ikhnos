@@ -32,22 +32,26 @@ redaction:
 
 {{/* The operator's own provenance on everything it forwards: ikhnos.operator.id / .name, then each label
      as its own attribute. All upsert, so they overwrite whatever an upstream agent or a user's own processor
-     set under the same key. Renders nothing when no `operator` value was given. */}}
+     set under the same key. Always rendered: an id or name this operator was not given is deleted instead, because
+     what arrives under those keys can only be a sender's claim (operators are never chained, and agents stamp no
+     ikhnos.operator.* of their own) and FUSION promotes both to labels. */}}
 {{- define "operator.resourceOperatorYAML" -}}
 {{- $op := .Values.operator }}
-{{- if or $op.id $op.name $op.labels }}
 resource/operator:
   attributes:
     {{- if $op.id }}
     - {key: ikhnos.operator.id, value: {{ $op.id | quote }}, action: upsert}
+    {{- else }}
+    - {key: ikhnos.operator.id, action: delete}
     {{- end }}
     {{- if $op.name }}
     - {key: ikhnos.operator.name, value: {{ $op.name | quote }}, action: upsert}
+    {{- else }}
+    - {key: ikhnos.operator.name, action: delete}
     {{- end }}
     {{- range $op.labels }}
     - {key: {{ .key | quote }}, value: {{ .value | quote }}, action: upsert}
     {{- end }}
-{{- end }}
 {{- end -}}
 
 {{- define "operator.probabilisticSamplerYAML" -}}

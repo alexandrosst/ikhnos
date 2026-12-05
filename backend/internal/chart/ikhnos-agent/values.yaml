@@ -743,6 +743,21 @@ telemetry:
       # same shape Kubernetes' own NetworkPolicy spec.ingress[].from uses, and the same "give the chart raw
       # YAML for this one case" pattern as networkPolicy.egress.extraEgress above.
       allowedIngress: []
+    # Who a record pushed over OTLP comes from. false (the default): the pod the connection comes from, nothing else. The
+    # Kubernetes identity a sender writes on its own resource (k8s.namespace.name, k8s.pod.name/uid/ip, k8s.node.name, the
+    # workload names) is deleted as it arrives and k8sattributes puts the connecting pod's back. Without that, any pod could
+    # write k8s.namespace.name=shop and be stored as shop: past telemetry.scope and into what a FUSION token limited to shop
+    # sees (k8sattributes never overwrites an attribute that is already set). A sidecar collector in the application's pod
+    # needs nothing here: it shares the pod's network, so its connection carries the pod's own address. What has no
+    # address of its own pod is left without a namespace (dropped by a namespace allow-list): a gateway collector that
+    # forwards for many pods, a NAT, a NodePort or LoadBalancer path, a hostNetwork pod, a mesh proxy injected into this
+    # collector's own pod (connections then come from 127.0.0.6 or localhost).
+    # true: a sender's Kubernetes identity is kept, and k8sattributes finds the pod by it (pod uid, then name and namespace,
+    # then pod IP) before the connection. Only for a receiver whose every sender may say which pod it speaks for, such as an
+    # in-cluster gateway collector that already runs k8sattributes itself: with it on, any client that reaches the receiver
+    # can claim any namespace, so restrict who can (receiver.tls.clientCAKey or receiver.auth, and receiver.networkPolicy).
+    # The ikhnos.* provenance attributes are deleted from what arrives either way: only this chart stamps them.
+    trustSenderIdentity: false
 
   # How the host collector reaches each node's kubelet (resourceUsage and nodeRuntime read kubelet_stats from it). It
   # dials the node's own IP (status.hostIP) on port 10250 with the pod's service account.

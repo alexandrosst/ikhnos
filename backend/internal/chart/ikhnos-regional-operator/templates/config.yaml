@@ -11,10 +11,9 @@
 
 {{- /* resource/operator stamps who this operator is and its labels. It goes after every user-supplied
      processor and right before batch, with action: upsert, so nothing a user's own extraProcessors set for
-     the same key can win - the same rule as ikhnos-agent's resource/ikhnos. Left out entirely when no
-     `operator` value is set, so an operator installed without one renders exactly what it always did. */ -}}
-{{- $stamp := list }}
-{{- if or .Values.operator.id .Values.operator.name .Values.operator.labels }}{{ $stamp = list "resource/operator" }}{{ end }}
+     the same key can win - the same rule as ikhnos-agent's resource/ikhnos. It is in every signal pipeline even
+     without an `operator` value, then only deleting the ikhnos.operator.* a sender wrote (see its definition). */ -}}
+{{- $stamp := list "resource/operator" }}
 
 {{- $procSignal := concat (list "memory_limiter") $commonMid $extraNames $stamp (list "batch") }}
 
@@ -104,9 +103,7 @@ data:
       {{- with .Values.processors.extraProcessors }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
-      {{- if $stamp }}
       {{- include "operator.resourceOperatorYAML" . | nindent 6 }}
-      {{- end }}
       {{- include "operator.batchYAML" . | nindent 6 }}
       {{- if .Values.heartbeat.enabled }}
       {{- include "operator.heartbeatProcessorYAML" . | nindent 6 }}

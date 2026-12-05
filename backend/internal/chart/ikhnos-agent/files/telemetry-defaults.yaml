@@ -377,6 +377,7 @@ telemetry:
     tls:
       clientCAKey: ''
       secretName: ''
+    trustSenderIdentity: false
   resource:
     attributes: []
     clusterId: ''

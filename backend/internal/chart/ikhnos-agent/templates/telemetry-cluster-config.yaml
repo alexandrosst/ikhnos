@@ -148,9 +148,12 @@
 {{- if $acc.enabled }}{{ $nodeJobs = append $nodeJobs $accJob }}{{ end }}
 {{- $procInfra = concat $procInfra $afterK8s $commonMid $extraNames (ternary (list "transform/node_series") (list) (not (empty $nodeJobs))) (list "transform/ikhnos_source_infra") $tail }}
 
-{{- $procApp := list "memory_limiter" "k8sattributes" }}
+{{- /* transform/otlp_identity: first in every pipeline fed by the OTLP receiver, ahead of k8sattributes - see its definition. */ -}}
+{{- $procScrape := list "memory_limiter" "k8sattributes" }}
+{{- if $amConditions }}{{ $procScrape = append $procScrape $amProcessor }}{{ end }}
+{{- $procScrape = concat $procScrape $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_scrape") $tail }}
+{{- $procApp := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
 {{- if $amConditions }}{{ $procApp = append $procApp $amProcessor }}{{ end }}
-{{- $procScrape := concat $procApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_scrape") $tail }}
 {{- $procApp = concat $procApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_app") $tail }}
 
 {{- /* An Event names what it is about only in its body (involvedObject). transform/k8s_events puts that on the resource - the pod,
@@ -164,11 +167,11 @@
 {{- if include "agent.telemetryShareWatches" . }}{{ $procLogsInfra = append $procLogsInfra "k8sattributes" }}{{ end }}
 {{- $procLogsInfra = concat $procLogsInfra $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_logs_infra") $tail }}
 
-{{- $procLogsApp := list "memory_limiter" "k8sattributes" }}
+{{- $procLogsApp := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
 {{- if $alConditions }}{{ $procLogsApp = append $procLogsApp $alProcessor }}{{ end }}
 {{- $procLogsApp = concat $procLogsApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_logs_app") $tail }}
 
-{{- $procTraces := list "memory_limiter" "k8sattributes" }}
+{{- $procTraces := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
 {{- if $trConditions }}{{ $procTraces = append $procTraces $trProcessor }}{{ end }}
 {{- $procTraces = concat $procTraces $afterK8s $commonMid }}
 {{- if lt (int .Values.telemetry.processors.tracesSampling.percentage) 100 }}{{ $procTraces = append $procTraces "probabilistic_sampler" }}{{ end }}
@@ -402,10 +405,11 @@ data:
 
     processors:
       {{- include "agent.telemetryMemoryLimiterYAML" . | nindent 6 }}
-      # Unlike the host collector, this one has a real inbound OTLP receiver apps connect to directly (the
-      # standard k8sattributes recipe for that is connection-based association), alongside receivers that
-      # already set their own k8s.pod.uid (kubeletstats-style attribution doesn't apply here, but Prometheus-
-      # scraped app targets get resource identity from k8sattributes rather than carrying their own).
+      # The pod a record is about. Records of the scrape and of the cluster-state receivers already name it (the Prometheus
+      # receiver puts the discovered pod's uid on the resource, k8s_cluster its object's), and k8sattributes adds the
+      # rest (workload names, node). What arrives over OTLP has gone through transform/otlp_identity first, which deletes
+      # whatever Kubernetes identity the sender wrote, so those records reach the last rule: the pod the connection
+      # comes from (unless telemetry.receiver.trustSenderIdentity keeps the sender's own, see there).
       k8sattributes:
         auth_type: serviceAccount
         passthrough: false
@@ -423,12 +427,14 @@ data:
         # arrives through the watch, so on a large cluster the resync is only CPU and allocation spikes (the processor's
         # README recommends 0s for large clusters).
         watch_sync_period: 0s
-        # In this order, the first that matches wins: the pod uid an exporter or the Prometheus scrape stamped on the data;
-        # the pod name and namespace an SDK reports about itself; its pod IP; and last the source address of the connection,
-        # which names the pod only where the address the collector sees is the pod's own: not behind a sidecar proxy (the
-        # connection then comes from the proxy), a NAT or a NodePort/LoadBalancer path (the node's or balancer's address), nor
-        # for a pod on the host network (the processor skips those on purpose, see "Host networking mode" in its README).
-        # Such data stays unattributed, and a namespace allow-list drops it (README: applications behind a service mesh).
+        # In this order, the first that matches wins: the pod uid the Prometheus receiver or k8s_cluster put on the data; the
+        # pod name and namespace, then the pod IP, which only a trusted forwarder's records still carry here (see above); and
+        # last the source address of the connection. That names the pod wherever the address the collector sees is the pod's
+        # own, which includes a sidecar in the sending pod (a mesh proxy or a sidecar collector shares the pod's network and
+        # its address). It does not for a gateway collector forwarding for other pods, a NAT or a NodePort/LoadBalancer path
+        # (the node's or balancer's address), a mesh proxy injected into THIS collector's pod (connections then come from
+        # 127.0.0.6 or localhost), nor a pod on the host network (the processor skips those on purpose, see "Host networking
+        # mode" in its README). Such data stays unattributed, and a namespace allow-list drops it.
         pod_association:
           - sources:
               - from: resource_attribute
@@ -445,6 +451,29 @@ data:
               - from: connection
         extract:
           metadata: {{ include "agent.telemetryK8sAttrsMetadata" . }}
+      {{- if has "transform/otlp_identity" $usedProcs }}
+      # What an OTLP sender writes on its own resource is its claim, not a fact. The ikhnos.* provenance (org, cluster,
+      # intent, scope, source, operator) is only ever this chart's or an operator's to stamp, and resource/ikhnos upserts
+      # only the keys this release has values for: a sender's ikhnos.scope or ikhnos.operator.id would otherwise reach the
+      # backend as if it were ours. And k8sattributes never overwrites an attribute that is already set, so a sender's
+      # k8s.namespace.name=shop would be stored as shop - past telemetry.scope and into what a FUSION token limited to shop
+      # may read. Both are deleted here, before k8sattributes, which then puts back the identity of the pod the connection
+      # comes from. k8s.container.name is kept: it only tells apart the containers of the pod the record is then given (an
+      # SDK knows which container it runs in; the collector cannot tell from the connection), and no scope or right reads it.
+      transform/otlp_identity:
+        error_mode: ignore
+        {{- range $k := list "metric_statements" "log_statements" "trace_statements" }}
+        {{ $k }}:
+          - context: resource
+            statements:
+              - delete_matching_keys(attributes, "^ikhnos\\.")
+              {{- if not $.Values.telemetry.receiver.trustSenderIdentity }}
+              {{- range $a := list "k8s.namespace.name" "k8s.pod.name" "k8s.pod.uid" "k8s.pod.ip" "k8s.node.name" "k8s.deployment.name" "k8s.replicaset.name" "k8s.statefulset.name" "k8s.daemonset.name" "k8s.job.name" "k8s.cronjob.name" }}
+              - delete_key(attributes, {{ $a | quote }})
+              {{- end }}
+              {{- end }}
+        {{- end }}
+      {{- end }}
       {{- if and .Values.telemetry.energy.metrics.enabled (eq .Values.telemetry.energy.metrics.source "bundle-kepler") }}
       # What the Prometheus receiver attaches to a pod it discovered is the SCRAPED pod's identity (k8s.namespace.name,
       # k8s.pod.name, k8s.pod.uid, k8s.container.name, k8s.node.name), here the Kepler exporter pod's own - not the

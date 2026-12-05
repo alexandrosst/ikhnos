@@ -55,18 +55,39 @@ func TestRegionalOperatorStampsItsIdentityAndLabelsLastBeforeBatch(t *testing.T)
 	}
 }
 
-// With no `operator` value there is no resource/operator anywhere: an operator installed before this existed
-// renders exactly what it always did.
-func TestRegionalOperatorWithoutIdentityRendersNoStampProcessor(t *testing.T) {
+// With no `operator` value the stamp has nothing to say about this operator, but it still runs: an ikhnos.operator.id or
+// .name on what arrives can only be a sender's claim (operators are never chained, agents stamp none), and FUSION promotes
+// both to labels, so they are deleted. The same holds for whichever of the two an operator was not given.
+func TestRegionalOperatorWithoutIdentityDeletesASendersOperatorClaims(t *testing.T) {
 	pipelines, processors := operatorPipelines(t)
-	if _, ok := processors["resource/operator"]; ok {
-		t.Fatalf("resource/operator rendered with no operator value: %+v", processors)
-	}
-	for sig, v := range pipelines {
-		p, _ := v.(map[string]any)
-		if strings.Contains(strings.Join(toStrings(p["processors"]), ","), "resource/operator") {
-			t.Fatalf("%s pipeline mentions resource/operator", sig)
+	for _, sig := range []string{"metrics", "logs", "traces"} {
+		p, _ := pipelines[sig].(map[string]any)
+		got := toStrings(p["processors"])
+		if n := len(got); n < 2 || got[n-2] != "resource/operator" {
+			t.Fatalf("%s processors = %v, want ... resource/operator, batch", sig, got)
 		}
+	}
+	deleted := func(processors map[string]any) map[string]bool {
+		out := map[string]bool{}
+		ro, _ := processors["resource/operator"].(map[string]any)
+		attrs, _ := ro["attributes"].([]any)
+		for _, a := range attrs {
+			m, _ := a.(map[string]any)
+			if m["action"] == "delete" {
+				out[m["key"].(string)] = true
+			}
+		}
+		return out
+	}
+	if d := deleted(processors); !d["ikhnos.operator.id"] || !d["ikhnos.operator.name"] {
+		t.Fatalf("resource/operator does not delete a sender's ikhnos.operator.*: %+v", processors["resource/operator"])
+	}
+	_, processors = operatorPipelines(t, "--set", "operator.name=Athens")
+	if d := deleted(processors); !d["ikhnos.operator.id"] || d["ikhnos.operator.name"] {
+		t.Fatalf("an operator with a name and no id: %+v", processors["resource/operator"])
+	}
+	if heartbeat, ok := pipelines["metrics/heartbeat"]; ok {
+		t.Fatalf("heartbeat pipeline rendered without heartbeat.enabled: %v", heartbeat)
 	}
 }
 

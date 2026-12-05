@@ -2120,6 +2120,7 @@
                 "clientCAKey": {"type": "string"}
               }
             },
+            "trustSenderIdentity": {"type": "boolean"},
             "networkPolicy": {
               "type": "object",
               "additionalProperties": false,

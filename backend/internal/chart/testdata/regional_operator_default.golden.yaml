@@ -58,6 +58,11 @@ data:
         blocked_key_patterns: [".*token.*",".*password.*",".*secret.*",".*api[_-]?key.*",".*authorization.*",".*cookie.*"]
         summary: info
       
+      
+      resource/operator:
+        attributes:
+          - {key: ikhnos.operator.id, action: delete}
+          - {key: ikhnos.operator.name, action: delete}
       batch:
         timeout: "5s"
         send_batch_size: 2048
@@ -103,15 +108,15 @@ data:
       pipelines:
         metrics:
           receivers: [otlp]
-          processors: ["memory_limiter","redaction","batch"]
+          processors: ["memory_limiter","redaction","resource/operator","batch"]
           exporters: [otlp]
         logs:
           receivers: [otlp]
-          processors: ["memory_limiter","redaction","batch"]
+          processors: ["memory_limiter","redaction","resource/operator","batch"]
           exporters: [otlp]
         traces:
           receivers: [otlp]
-          processors: ["memory_limiter","redaction","batch"]
+          processors: ["memory_limiter","redaction","resource/operator","batch"]
           exporters: [otlp]
 ---
 # Source: ikhnos-regional-operator/templates/service.yaml
@@ -163,7 +168,7 @@ spec:
         
       annotations:
         linkerd.io/inject: disabled
-        checksum/config: 919f5377d6353d55fc923ba77712c741e4c938fca5bcef41ff8fea7340c64691
+        checksum/config: 59a664073a9c2a0731f7be030ef4bae564e53ee10319197bf144acf4a1780581
     spec:
       serviceAccountName: op-regional-operator
       automountServiceAccountToken: false
