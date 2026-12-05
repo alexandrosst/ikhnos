@@ -49,7 +49,7 @@ func AutoPassphrase(dir string) ([]byte, error) {
 		return nil, err
 	}
 	passphrase := []byte(base64.RawURLEncoding.EncodeToString(raw))
-	if err := writeFile(path, passphrase, 0o600); err != nil {
+	if err := WriteFileAtomic(path, passphrase, 0o600); err != nil {
 		return nil, err
 	}
 	return passphrase, nil

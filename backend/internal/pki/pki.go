@@ -154,7 +154,7 @@ func LoadOrCreateWith(dir string, opts Options) (*CA, error) {
 	if len(opts.Passphrase) == 0 {
 		warnUnencrypted(log, keyPath)
 	}
-	if err := writeFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+	if err := WriteFileAtomic(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
 		return nil, err
 	}
 	cert, err := x509.ParseCertificate(der)
@@ -176,7 +176,7 @@ func writeKey(path string, key *ecdsa.PrivateKey, passphrase []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(path, data, 0o600)
+	return WriteFileAtomic(path, data, 0o600)
 }
 
 // sealKey is the PEM form a CA key is kept in: encrypted under the passphrase (and read back to prove it
@@ -266,37 +266,48 @@ func (ca *CA) reissueSelf(certPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+	if err := WriteFileAtomic(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
 		return err
 	}
 	ca.cert, ca.DER = cert, der
 	return nil
 }
 
-// writeFile writes atomically with the given mode: the data goes to a temporary file created with that
-// mode (never wider, whatever the umask), is flushed to disk, and only then replaces the target.
-func writeFile(path string, data []byte, mode os.FileMode) error {
+// WriteFileAtomic writes a file so that a reader (or the next start after a crash) sees either the old content or the new,
+// never a part of it, and never with a mode wider than asked: the data goes to path+".tmp" with that mode (set again with
+// Chmod, because a temporary file a crash left behind keeps the mode it was created with whatever the umask), is flushed to
+// disk, and only then renamed over the target; the directory is flushed last so the rename itself survives a crash. It is the
+// one way this repository writes a key or any other private file.
+func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
+	err = f.Chmod(mode)
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	if err := f.Chmod(mode); err != nil { // a leftover tmp file from a crash may have had other permissions
-		f.Close()
-		return err
+	// Flushing the directory is what makes the rename durable on Linux; a filesystem that cannot sync a directory is not a
+	// reason to fail a write that has otherwise happened.
+	if d, derr := os.Open(filepath.Dir(path)); derr == nil {
+		d.Sync()
+		d.Close()
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return nil
 }
 
 func newSerial() (*big.Int, error) {

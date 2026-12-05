@@ -323,14 +323,14 @@ func TestStoppingTheRunnerStopsIperfAndRemovesTheFiles(t *testing.T) {
 // A file a previous container of the pod left behind is not served from: the runner starts from nothing.
 func TestLeftoverFilesAreClearedAtStart(t *testing.T) {
 	rr := newRunnerRig(t)
-	for _, f := range []string{"private.pem", "users.csv", "private.pem.new"} {
+	for _, f := range []string{"private.pem", "users.csv", "private.pem.tmp"} {
 		os.WriteFile(filepath.Join(rr.dir, f), []byte("old"), 0o600)
 	}
 	rr.set(IperfServer{}, nil)
 	stop := rr.start(t)
 	rr.asks(t)
 	stop()
-	for _, f := range []string{"private.pem", "users.csv", "private.pem.new"} {
+	for _, f := range []string{"private.pem", "users.csv", "private.pem.tmp"} {
 		if _, err := os.Stat(filepath.Join(rr.dir, f)); err == nil {
 			t.Errorf("%s survived", f)
 		}

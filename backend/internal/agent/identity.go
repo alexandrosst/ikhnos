@@ -7,10 +7,14 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+
+	"ikhnos/internal/pki"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -102,10 +106,28 @@ func unmarshal(d map[string][]byte) (*Identity, error) {
 	return id, nil
 }
 
-// FileStore keeps the identity in a directory (development, or a host-installed agent).
+// FileStore keeps the identity in a directory (development, or a host-installed agent), as one file, identityFile, replaced in
+// one atomic write. One file because the entries belong together: written one by one, a crash between two of them could leave a
+// new key beside the certificate of the old one, and the agent could then never connect again until re-enrolled.
 type FileStore struct{ Dir string }
 
+// identityFile holds every entry of the identity (see stored) as one JSON object of base64 values.
+const identityFile = "identity.json"
+
 func (f FileStore) Load(context.Context) (*Identity, error) {
+	b, err := os.ReadFile(filepath.Join(f.Dir, identityFile))
+	if err == nil {
+		d := map[string][]byte{}
+		if err := json.Unmarshal(b, &d); err != nil {
+			return nil, fmt.Errorf("the stored identity %s is damaged: %w", identityFile, err)
+		}
+		return unmarshal(d)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	// No identity file yet: an agent upgraded in place still has the identity an older version wrote as one file per entry.
+	// It is read once here and replaced by identityFile at the next Save.
 	d := map[string][]byte{}
 	for _, n := range stored {
 		b, err := os.ReadFile(filepath.Join(f.Dir, n))
@@ -126,14 +148,17 @@ func (f FileStore) Save(_ context.Context, id *Identity) error {
 	if err != nil {
 		return err
 	}
-	for n, b := range d {
-		tmp := filepath.Join(f.Dir, n+".tmp")
-		if err := os.WriteFile(tmp, b, 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, filepath.Join(f.Dir, n)); err != nil {
-			return err
-		}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	if err := pki.WriteFileAtomic(filepath.Join(f.Dir, identityFile), b, 0o600); err != nil {
+		return err
+	}
+	// The files an older version wrote one per entry are no longer read (identityFile wins), and one of them is a private key:
+	// they are removed rather than left behind. Failing to is not a failed save.
+	for _, n := range stored {
+		_ = os.Remove(filepath.Join(f.Dir, n))
 	}
 	return nil
 }

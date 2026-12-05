@@ -241,3 +241,30 @@ func mustMatchKey(t *testing.T, cert *x509.Certificate, keyPEM []byte) {
 		t.Fatal("private key does not match the certificate's public key")
 	}
 }
+
+// A temporary file a crash left behind keeps the mode it was created with; WriteFileAtomic must not let that mode reach the
+// file it writes, and must replace the old content whole.
+func TestWriteFileAtomicNeverKeepsAStaleMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "secret")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".tmp", []byte("left by a crash"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(path+".tmp", 0o666)
+	if err := WriteFileAtomic(path, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, %v", st.Mode().Perm(), err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Fatalf("content %q", b)
+	}
+	if _, err := os.Stat(path + ".tmp"); err == nil {
+		t.Fatal("the temporary file survived")
+	}
+}

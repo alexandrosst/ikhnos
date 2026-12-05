@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"ikhnos/internal/pki"
 )
 
 // IperfServerRunner is the iperf3 server of one node when the ikhnos server issues the credentials. It replaces running iperf3
@@ -203,35 +205,15 @@ func (r *IperfServerRunner) writeFiles(c IperfServer) error {
 		return errors.New("the credentials directory is not usable")
 	}
 	for name, data := range map[string]string{privateKeyFile: c.PrivateKeyPEM.Reveal(), usersFile: c.UsersCSV.Reveal()} {
-		if err := writePrivate(filepath.Join(r.Dir, name), []byte(data)); err != nil {
+		if err := pki.WriteFileAtomic(filepath.Join(r.Dir, name), []byte(data), 0o600); err != nil {
 			return fmt.Errorf("writing %s failed", name)
 		}
 	}
 	return nil
 }
 
-// writePrivate writes a file nobody else can read, replacing any older one in one step.
-func writePrivate(path string, data []byte) error {
-	tmp := path + ".new"
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 func (r *IperfServerRunner) clearFiles() {
-	for _, n := range []string{privateKeyFile, usersFile, privateKeyFile + ".new", usersFile + ".new"} {
+	for _, n := range []string{privateKeyFile, usersFile, privateKeyFile + ".tmp", usersFile + ".tmp"} {
 		_ = os.Remove(filepath.Join(r.Dir, n))
 	}
 }
