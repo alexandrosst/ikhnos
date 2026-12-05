@@ -374,9 +374,6 @@ body {
 .pip-down { animation: pip-breathe 1.4s ease-in-out infinite, pip-blink 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .pip-down { animation: none; } }
 
-/* A table row lifts a little under the pointer and its status cell holds still. */
-.row-hover { transition: background-color var(--dur-fast) var(--ease-out); }
-
 @media (prefers-reduced-motion: reduce) {
   .tab-bar { transition: none; }
   .tab-panel, .rise-in, .drawer-in, .stagger > * { animation: none; }

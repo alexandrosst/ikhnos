@@ -12,7 +12,6 @@ import type { ClusterLink, ClusterPairConnectivity, DiscoveryAgent } from '@/lib
 import {
   DEFAULT_ORG,
   SCHEMA_VERSION,
-  type Agent,
   type Application,
   type AuditEvent,
   type Cluster,
@@ -22,12 +21,10 @@ import {
   type GroupingAlternative,
   type MachineNode,
   type Model,
-  type Namespace,
   type Provenance,
   type Service,
   type Site,
   type SavedView,
-  type SiteLink,
   type Suggestion,
   type TopologyFile,
 } from '@/lib/types'
@@ -52,26 +49,17 @@ interface Actions {
   confirmField: (kind: Layered, id: string, field: string, by: string) => void
   /** Raw upserts (used by importers / the future agent, which own the base values). */
   upsertCluster: (c: Cluster) => void
-  upsertNode: (n: MachineNode) => void
-  upsertService: (s: Service) => void
-  upsertDevice: (d: Device) => void
   deleteCluster: (id: string) => void
   deleteNode: (id: string) => void
   deleteService: (id: string) => void
   deleteDevice: (id: string) => void
-  upsertNamespace: (n: Namespace) => void
-  deleteNamespace: (id: string) => void
   upsertDependency: (d: Dependency) => void
   deleteDependency: (id: string) => void
   upsertApplication: (a: Application) => void
   deleteApplication: (id: string) => void
   upsertSite: (s: Site) => void
   deleteSite: (id: string) => void
-  upsertSiteLink: (l: SiteLink) => void
-  deleteSiteLink: (id: string) => void
   upsertExternalEndpoint: (e: ExternalEndpoint) => void
-  deleteExternalEndpoint: (id: string) => void
-  upsertAgent: (a: Agent) => void
   /** Accept (applies its action, if any) or dismiss a suggestion; both are audited. */
   decideSuggestion: (id: string, decision: 'accepted' | 'dismissed') => void
   /** Decide a suggestion that was worked out on the fly (not stored yet): the decision is what gets stored. */
@@ -88,7 +76,6 @@ interface Actions {
    * left to decide: this can be done any time, long after the application was created.
    */
   regroupApplication: (id: string, alt: GroupingAlternative) => void
-  addAudit: (e: Omit<AuditEvent, 'id' | 'orgId' | 'at'>) => void
   /** Save the given view options under a name; a view with the same name is replaced. */
   saveView: (name: string, params: string) => void
   deleteView: (id: string) => void
@@ -212,9 +199,6 @@ export const useRawTopology = create<RawState>()(
           }),
 
         upsertCluster: (c) => set((s) => ({ clusters: upsert(s.clusters, c) })),
-        upsertNode: (n) => set((s) => ({ nodes: upsert(s.nodes, n) })),
-        upsertService: (w) => set((s) => ({ services: upsert(s.services, w) })),
-        upsertDevice: (d) => set((s) => ({ devices: upsert(s.devices, d) })),
 
         deleteCluster: (id) =>
           set((s) => {
@@ -249,9 +233,6 @@ export const useRawTopology = create<RawState>()(
             return { devices, ...prune(s, { devices }) }
           }),
 
-        upsertNamespace: (n) => set((s) => ({ namespaces: upsert(s.namespaces, n) })),
-        deleteNamespace: (id) => set((s) => ({ namespaces: s.namespaces.filter((n) => n.id !== id) })),
-
         upsertDependency: (d) => set((s) => ({ dependencies: upsert(s.dependencies, d) })),
         deleteDependency: (id) => set((s) => ({ dependencies: s.dependencies.filter((d) => d.id !== id) })),
 
@@ -278,17 +259,8 @@ export const useRawTopology = create<RawState>()(
             clusters: s.clusters.map((c) => (c.siteId === id ? { ...c, siteId: undefined } : c)),
             devices: s.devices.map((d) => (d.siteId === id ? { ...d, siteId: undefined } : d)),
           })),
-        upsertSiteLink: (l) => set((s) => ({ siteLinks: upsert(s.siteLinks, l) })),
-        deleteSiteLink: (id) => set((s) => ({ siteLinks: s.siteLinks.filter((l) => l.id !== id) })),
 
         upsertExternalEndpoint: (e) => set((s) => ({ externalEndpoints: upsert(s.externalEndpoints, e) })),
-        deleteExternalEndpoint: (id) =>
-          set((s) => {
-            const externalEndpoints = s.externalEndpoints.filter((e) => e.id !== id)
-            return { externalEndpoints, ...prune(s, { externalEndpoints }) }
-          }),
-
-        upsertAgent: (a) => set((s) => ({ agents: upsert(s.agents, a) })),
         decideSuggestion: (id, decision) => set((s) => decide(s, s.suggestions.find((x) => x.id === id), decision)),
         decideDerived: (sug, decision) =>
           set((s) => {
@@ -328,7 +300,6 @@ export const useRawTopology = create<RawState>()(
               auditLog: audit(s, { actor: ACTOR, action: 'regroup', targetKind: 'application', targetId: id, detail: `${app.name} → ${alt.name} — ${alt.signal}` }),
             }
           }),
-        addAudit: (e) => set((s) => ({ auditLog: audit(s, e) })),
         saveView: (name, params) =>
           set((s) => {
             const n = name.trim()

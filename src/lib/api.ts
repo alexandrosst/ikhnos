@@ -199,8 +199,6 @@ export type WorkspaceMeta = Omit<W.WorkspaceDoc, 'data'>
 /** Where history is kept and whether that place is healthy. Only administrators receive `error` and `stats`. */
 export type StorageInfo = W.StorageDoc
 
-export type TimelineChange = W.Change
-
 /** One event connected to a version by the graph's own EXPLAINS edge: why it looks the way it does, as
  * opposed to Timeline.events, which is everything noticed about the record regardless of whether it
  * produced this particular version. */

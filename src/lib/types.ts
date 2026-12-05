@@ -1299,7 +1299,6 @@ export type AddressTest = W.AddressTestDoc
  *  itself, the one recorded for the operator, or - with none recorded - the operator's name inside its own cluster. `reach` is the last
  *  connection test of the address from the sending cluster, which the server repeats on its own; absent without a recent one. */
 export type OperatorSenderAddress = W.SenderAddressDoc
-export type OperatorSenderDelivery = W.SenderDeliveryDoc
 /** Where the fault is likely to be, from the evidence the server holds; `unclear` says the evidence does not settle it. */
 export type OperatorSenderDiagnosis = W.SenderDiagnosisDoc
 export type OperatorSender = W.SenderDoc

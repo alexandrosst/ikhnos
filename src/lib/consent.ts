@@ -6,15 +6,15 @@
  * namespaces left out). Widening is done by the cluster's owner with `helm upgrade`, and this file builds the exact command.
  * Everything here is pure so that it can be tested without a browser.
  */
-import { activeLanes, emptyExportTarget, cleanTags, emptyScopeOverride, emptyTelemetry, enabledModalities, isKept, keepAsInstalled, ROUTE_MODALITIES, SECRET_KEY, SECRET_NAME, scopeProblems, splitNames, telemetryActive, telemetryProblems, type KeptGroup, type Modality, type TelemetryInput, PICKABLE_SIGNALS, TELEMETRY_SIGNALS } from './install'
-// Re-exported for every existing `from '@/lib/consent'` import site - Modality/TELEMETRY_SIGNALS/
-// enabledModalities now live in install.ts (see its own comment on why), consent.ts just re-exports them.
+import { activeLanes, emptyExportTarget, cleanTags, emptyScopeOverride, emptyTelemetry, isKept, keepAsInstalled, ROUTE_MODALITIES, SECRET_KEY, SECRET_NAME, scopeProblems, splitNames, telemetryActive, telemetryProblems, type KeptGroup, type Modality, type TelemetryInput, PICKABLE_SIGNALS, TELEMETRY_SIGNALS } from './install'
+// Re-exported for every existing `from '@/lib/consent'` import site - Modality/TELEMETRY_SIGNALS now live
+// in install.ts (see its own comment on why), consent.ts just re-exports them.
 import { operatorReceiverEndpoint } from './operatorReceiver'
 import type * as W from './generated/wire'
 import type { TelemetryIntent } from './types'
 import { processorKey } from './processorCatalog'
 import { reportIsStale } from './status'
-export { enabledModalities, type Modality, PICKABLE_SIGNALS, TELEMETRY_SIGNALS }
+export { type Modality, PICKABLE_SIGNALS, TELEMETRY_SIGNALS }
 
 export type Severity = 'info' | 'warn' | 'error'
 

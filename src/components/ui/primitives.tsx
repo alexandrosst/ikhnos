@@ -969,15 +969,6 @@ export function Provenance({
   )
 }
 
-/** The mark on a row a person typed: nobody observes it, so there is no freshness to show. Says so instead of saying nothing. */
-export function DeclaredMark({ className }: { className?: string }) {
-  return (
-    <span title="Declared by a person. No agent observes it, so it has nothing to be stale about." data-declared className={clsx('text-[11px] font-medium uppercase tracking-wide text-nb-500', className)}>
-      declared
-    </span>
-  )
-}
-
 /** Which layers of a cluster are known: infrastructure, services, dependencies. */
 export function CompletenessBadge({ c, compact }: { c: CompletenessInfo; compact?: boolean }) {
   // A tick for what is known and a dash for what is not, so the column reads as a checklist.

@@ -29,8 +29,3 @@ export function clusterNets(links: ClusterLink[]): Map<string, ClusterNet[]> {
   for (const mine of nets.values()) mine.sort((a, b) => Number(a.kind === 'overlay') - Number(b.kind === 'overlay'))
   return nets
 }
-
-const names = (n: ClusterNet) => n.peers.map((p) => p.name).join(', ')
-
-/** The sentence behind an Inspector line: the network or tunnel by name, and who is on it. */
-export const netSentence = (n: ClusterNet) => `${n.kind === 'subnet' ? 'Network' : 'Tunnel'} ${n.via} — ${n.kind === 'subnet' ? 'shared with' : 'to'} ${names(n)}`
