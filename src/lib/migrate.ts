@@ -47,7 +47,6 @@ export function upgrade(input: unknown): Model {
     agents: arr(t.agents).map((e) => ({ orgId: DEFAULT_ORG, accessTier: 0, status: 'pending', modules: [], ...e })),
     suggestions: arr(t.suggestions).map((e) => ({ orgId: DEFAULT_ORG, status: 'open', ...e })),
     auditLog: arr(t.auditLog).map((e) => ({ orgId: DEFAULT_ORG, ...e })),
-    savedViews: arr(t.savedViews).filter((e) => typeof e.name === 'string' && typeof e.params === 'string').map((e) => ({ orgId: DEFAULT_ORG, createdAt: '', ...e })),
     refs: refsOf(t.refs),
   } as unknown as Model
 }
@@ -122,7 +121,6 @@ export function normalize(input: unknown): Model {
     agents,
     suggestions: t.suggestions,
     auditLog: t.auditLog,
-    savedViews: t.savedViews,
     refs: t.refs,
   }
 }

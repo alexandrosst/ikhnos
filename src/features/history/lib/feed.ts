@@ -14,7 +14,6 @@ const VERB: Record<string, string> = {
   delete: 'deleted',
   'accept-suggestion': 'accepted a suggestion',
   'dismiss-suggestion': 'dismissed a suggestion',
-  'save-view': 'saved a view',
 }
 
 /** "edited cluster", "accepted a suggestion": the action in words, naming what it touched only when the verb alone would not. */

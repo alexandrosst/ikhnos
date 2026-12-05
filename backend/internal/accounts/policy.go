@@ -34,7 +34,7 @@ type Action int
 
 const (
 	ActRead         Action = iota + 1 // see what the organisation holds: any role
-	ActEdit                           // change the human layer (workspace, saved views): an editor
+	ActEdit                           // change the human layer (the workspace): an editor
 	ActAdminister                     // manage agents, tokens, operators and settings, and read who did what: an administrator
 	ActOwn                            // owners-only matters
 	ActGrantRole                      // give or take away the role in Resource.Role: an owner any role, an administrator an editor or a viewer

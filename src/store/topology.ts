@@ -24,7 +24,6 @@ import {
   type Provenance,
   type Service,
   type Site,
-  type SavedView,
   type Suggestion,
   type TopologyFile,
 } from '@/lib/types'
@@ -77,8 +76,6 @@ interface Actions {
    */
   regroupApplication: (id: string, alt: GroupingAlternative) => void
   /** Save the given view options under a name; a view with the same name is replaced. */
-  saveView: (name: string, params: string) => void
-  deleteView: (id: string) => void
   /** Drop human overrides so an entity shows its detected values again. */
   resetOverrides: (kind: Layered, id: string) => void
   replaceAll: (t: Model) => void
@@ -105,7 +102,6 @@ const EMPTY: Model = {
   agents: [],
   suggestions: [],
   auditLog: [],
-  savedViews: [],
   refs: {},
 }
 
@@ -300,15 +296,6 @@ export const useRawTopology = create<RawState>()(
               auditLog: audit(s, { actor: ACTOR, action: 'regroup', targetKind: 'application', targetId: id, detail: `${app.name} → ${alt.name} — ${alt.signal}` }),
             }
           }),
-        saveView: (name, params) =>
-          set((s) => {
-            const n = name.trim()
-            if (!n) return {}
-            const same = s.savedViews.find((v) => v.name.toLowerCase() === n.toLowerCase())
-            const view: SavedView = { id: same?.id ?? uid('view'), orgId: DEFAULT_ORG, name: n, params, createdAt: same?.createdAt ?? new Date().toISOString() }
-            return { savedViews: upsert(s.savedViews, view), auditLog: audit(s, { actor: ACTOR, action: 'save-view', targetKind: 'view', targetId: view.id, detail: n }) }
-          }),
-        deleteView: (id) => set((s) => ({ savedViews: s.savedViews.filter((v) => v.id !== id) })),
 
         resetOverrides: (kind, id) =>
           set((s) => {
@@ -371,7 +358,6 @@ function computeEffective(
   agents: RawState['agents'],
   suggestions: RawState['suggestions'],
   auditLog: RawState['auditLog'],
-  savedViews: RawState['savedViews'],
   operators: RawState['operators'],
   refs: RawState['refs'],
   liveDeps: Dependency[],
@@ -379,7 +365,7 @@ function computeEffective(
   past: SnapshotTopology | null,
   pastAgents: HistoricAgent[],
 ): RawState {
-  const key = [clusters, nodes, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints, agents, suggestions, auditLog, savedViews, operators, refs, liveDeps, liveExt, past, pastAgents]
+  const key = [clusters, nodes, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints, agents, suggestions, auditLog, operators, refs, liveDeps, liveExt, past, pastAgents]
   if (lastKey && key.length === lastKey.length && key.every((v, i) => v === lastKey![i])) return lastEff!
   // Actions never change identity (zustand's `set` merges data fields; nothing here ever reassigns an
   // action), so they're safe to take from a plain, unsubscribed snapshot rather than a hook selector -
@@ -388,7 +374,7 @@ function computeEffective(
   const raw: RawState = {
     ...actionsSnapshot,
     clusters, nodes, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints,
-    agents, suggestions, auditLog, savedViews, operators, refs,
+    agents, suggestions, auditLog, operators, refs,
   }
   const model = past ? { ...raw, ...atSnapshot(raw, past) } : raw
   // Agents don't come back through atSnapshot: unlike the seven kinds it projects, a recorded agent
@@ -435,7 +421,6 @@ export function useTopology<T>(selector?: (s: RawState) => T) {
   const agents = useRawTopology((s) => s.agents)
   const suggestions = useRawTopology((s) => s.suggestions)
   const auditLog = useRawTopology((s) => s.auditLog)
-  const savedViews = useRawTopology((s) => s.savedViews)
   const operators = useRawTopology((s) => s.operators)
   const refs = useRawTopology((s) => s.refs)
   const liveDeps = useObserved((s) => s.dependencies)
@@ -445,7 +430,7 @@ export function useTopology<T>(selector?: (s: RawState) => T) {
   const eff = computeEffective(
     actionsSnapshot,
     clusters, nodes, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints, agents, suggestions, auditLog,
-    savedViews, operators, refs,
+    operators, refs,
     liveDeps, liveExt, past, pastAgents,
   )
   return selector ? selector(eff) : eff

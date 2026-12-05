@@ -39,8 +39,7 @@ func affected() string {
 	 },
 	 "services":[{"id":"sv-typed","source":"manual","name":"typed","clusterId":"c9","namespace":"shop","applicationId":"app-ns-c3"}],
 	 "devices":[{"id":"dev-1","source":"manual","name":"cam","applicationId":"app-ns-c2"}],
-	 "savedViews":[{"id":"v1","name":"shop only","params":"apps=app-ns-c3,app-pay&view=application"}],
-	 "suggestions":[{"id":"sg-app-app-ns-c1-c1","status":"accepted"}]
+	 	 "suggestions":[{"id":"sg-app-app-ns-c1-c1","status":"accepted"}]
 	}`
 }
 
@@ -76,9 +75,6 @@ func TestRepairMakesTheCopiesOfAnApplicationOne(t *testing.T) {
 	}
 	if !strings.Contains(string(d["services"]), `"applicationId":"app-ns-c1"`) || !strings.Contains(string(d["devices"]), `"applicationId":"app-ns-c1"`) {
 		t.Errorf("records a person typed follow: %s %s", d["services"], d["devices"])
-	}
-	if !strings.Contains(string(d["savedViews"]), `apps=app-ns-c1%2Capp-pay`) {
-		t.Errorf("a view narrowed to a copy follows: %s", d["savedViews"])
 	}
 
 	// Every service that was in a copy is in the one application; nothing is lost.

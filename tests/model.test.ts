@@ -11,7 +11,6 @@ import { EXONYMS } from '../src/data/exonyms'
 import { buildSearchIndex, parseSel, searchItems } from '../src/lib/search'
 import { filterSummary } from '../src/features/topology/lib/filter'
 import { narrowFitZoom } from '../src/features/topology/lib/fit'
-import { activeView, describeView, viewParams } from '../src/features/topology/lib/views'
 import { emptyScope, scopeProblems, splitNames } from '../src/lib/install'
 import { anyMesh, connectionVerdict } from '../src/features/topology/lib/mesh'
 import { ago, bytesPerSec, bytesTotal, isObserved, trafficSummary, withObserved } from '../src/lib/observed'
@@ -827,34 +826,15 @@ test('map: only public addresses are shown as a site\'s exit IP', () => {
   assert.deepEqual(ms.find((m) => m.site.id === 'site-pat')?.exitIps, ['203.0.113.24'])
 })
 
-/* ---------- saved views and search ---------- */
+/* ---------- search ---------- */
 
-test('views: options are canonical, defaults are dropped, unknown options are ignored', () => {
-  assert.equal(viewParams('view=application&group=cluster&links=1'), '')
-  assert.equal(viewParams('group=tier&view=infrastructure'), 'group=tier&view=infrastructure')
-  assert.equal(viewParams('view=infrastructure&sel=cluster:x&junk=1'), 'view=infrastructure')
-  assert.equal(describeView('view=infrastructure&group=tier&services=1'), 'Infrastructure, grouped by tier, services on nodes')
-  assert.equal(describeView('view=map&group=tier'), 'Map')
-  assert.equal(describeView(''), 'Application')
+test('a workspace written when saved views existed still loads, and the views are dropped', () => {
+  const old = normalize({ ...seed, savedViews: [{ id: 'v', orgId: DEFAULT_ORG, name: 'A', params: 'view=map', createdAt: SEEN }], schemaVersion: SCHEMA_VERSION } as never)
+  assert.equal(old.clusters.length, seed.clusters.length)
+  assert.equal('savedViews' in old, false)
 })
 
-test('views: the active saved view is the one matching the URL', () => {
-  const views = seed.savedViews
-  assert.equal(activeView(views, new URLSearchParams('view=map'))?.id, 'view-where')
-  assert.equal(activeView(views, new URLSearchParams('group=tier&view=infrastructure&sel=node:x'))?.id, 'view-tiers')
-  assert.equal(activeView(views, new URLSearchParams('view=infrastructure')), undefined)
-})
-
-test('views: save replaces a view of the same name, delete removes it, and they survive normalize', () => {
-  const n = normalize({ ...seed, schemaVersion: SCHEMA_VERSION })
-  assert.equal(n.savedViews.length, 2)
-  const old = normalize({ ...seed, savedViews: undefined, schemaVersion: SCHEMA_VERSION })
-  assert.deepEqual(old.savedViews, []) // a file from before views existed
-  const junk = normalize({ ...seed, savedViews: [{ id: 'x' }, { id: 'ok', name: 'A', params: 'view=map' }], schemaVersion: SCHEMA_VERSION })
-  assert.deepEqual(junk.savedViews.map((v) => v.id), ['ok'])
-})
-
-const idx = buildSearchIndex({ ...seed, savedViews: seed.savedViews })
+const idx = buildSearchIndex(seed)
 
 test('search: finds things by name, word start and small print, best match first', () => {
   const r = searchItems(idx, 'kafka')
@@ -867,11 +847,11 @@ test('search: finds things by name, word start and small print, best match first
   assert.equal(searchItems(idx, 'zzzzqqq').length, 0)
 })
 
-test('search: every word must match; nothing typed offers pages and views', () => {
+test('search: every word must match; nothing typed offers the pages', () => {
   assert.ok(searchItems(idx, 'kafka ingest').every((i) => /kafka|ingest/i.test(`${i.title} ${i.subtitle} ${i.keywords}`)))
   assert.equal(searchItems(idx, 'kafka zzzz').length, 0)
   const start = searchItems(idx, '')
-  assert.ok(start.length > 0 && start.every((i) => i.kind === 'page' || i.kind === 'view'))
+  assert.ok(start.length > 0 && start.every((i) => i.kind === 'page'))
   assert.equal(searchItems(idx, 'ZÜRICH'.toLowerCase()).length, 0)
   assert.ok(searchItems(idx, 'topolo')[0].to === '/topology')
 })
@@ -1724,13 +1704,10 @@ test('applyGraphUpdate and resyncNodes keep the very same nodes when the fresh l
   assert.equal(sameLayout(onCanvas, [same[0], node('c:b', { position: { x: 60, y: 5 }, parentId: 'g:cl-b' })]), false, 'a box under another parent')
 })
 
-test('mesh: anyMesh looks at live clusters only, and the saved-view URL keeps the option', () => {
+test('mesh: anyMesh looks at live clusters only', () => {
   assert.equal(anyMesh(seed.clusters), false)
   assert.equal(anyMesh([withMesh(meshOf())]), true)
   assert.equal(anyMesh([{ ...withMesh(meshOf()), deletedAt: SEEN }]), false)
-  assert.equal(viewParams('mesh=1'), 'mesh=1')
-  assert.equal(viewParams('mesh=0'), '')
-  assert.match(describeView('mesh=1'), /service mesh/)
 })
 
 test('scope: names are split and checked, and a selector must be on a label the agent reads', () => {

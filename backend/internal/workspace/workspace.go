@@ -160,6 +160,9 @@ type rec = map[string]json.RawMessage
 // records a person accepted (an application, an external endpoint, a device) so the workspace never carries them.
 var observedMeta = []string{"lastSeen", "detectedAt", "revision", "stale", "evidence", "agentId"}
 
+// retiredSections are top-level keys an older client may still send (saved Topology views), dropped on save.
+var retiredSections = []string{"savedViews"}
+
 // Declare turns any supported document into the current, declared-only format. It refuses a newer version.
 func Declare(data []byte) ([]byte, Report, error) {
 	var doc map[string]json.RawMessage
@@ -311,6 +314,11 @@ func Declare(data []byte) ([]byte, Report, error) {
 			}
 		}
 		doc["auditLog"] = mustJSON(kept)
+	}
+
+	// Sections earlier clients wrote that nothing reads any more.
+	for _, k := range retiredSections {
+		delete(doc, k)
 	}
 
 	// Copies of one application, accepted once per cluster before discovery asked once per name, become one.

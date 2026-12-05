@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"sort"
 	"strings"
 )
@@ -227,42 +226,10 @@ func repairApplications(doc map[string]json.RawMessage, refs map[string]Ref) ([]
 		}
 		doc[key] = mustJSON(list)
 	}
-	// A saved view narrowed to a copy is narrowed to the application that stays.
-	if list := records(doc["savedViews"]); list != nil {
-		for _, r := range list {
-			if p := remapViewApps(str(r["params"]), remap); p != str(r["params"]) {
-				r["params"] = mustJSON(p)
-			}
-		}
-		doc["savedViews"] = mustJSON(list)
-	}
 	for i := range merges {
 		merges[i].Moved = moved[merges[i].Into]
 	}
 	return merges, true
-}
-
-// remapViewApps rewrites the "apps" option of a saved view's query string through remap, leaving it alone otherwise.
-func remapViewApps(params string, remap map[string]string) string {
-	q, err := url.ParseQuery(params)
-	if err != nil || q.Get("apps") == "" {
-		return params
-	}
-	var out []string
-	for _, id := range strings.Split(q.Get("apps"), ",") {
-		if to, ok := remap[id]; ok {
-			id = to
-		}
-		if !contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	joined := strings.Join(out, ",")
-	if joined == q.Get("apps") {
-		return params
-	}
-	q.Set("apps", joined)
-	return q.Encode()
 }
 
 func contains(list []string, v string) bool {

@@ -1472,23 +1472,8 @@ export interface Control {
   auditLog: AuditEvent[]
 }
 
-/**
- * A named set of Topology view options (which view, how it is grouped, what is shown), so a way of looking at
- * the system can be reopened in one click and shared with the workspace. It holds view options only:
- * no selection and no data, so it can never go stale.
- */
-export interface SavedView {
-  id: string
-  orgId: string
-  name: string
-  /** URL search string of the view options, e.g. "view=infrastructure&group=tier". */
-  params: string
-  createdAt: string
-}
-
 /** Everything the app stores and exports. */
 export interface Model extends Topology, Control {
-  savedViews: SavedView[]
   /**
    * What people said about discovered records that are not (or not yet) known to this browser. Records that are
    * known carry their own overrides; a ref moves onto the record when discovery reports it.

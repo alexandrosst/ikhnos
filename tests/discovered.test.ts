@@ -26,7 +26,7 @@ const doc = (over: Partial<ServerState> = {}): ServerState =>
 const model = (over: Partial<Model> = {}): Model =>
   ({
     clusters: [], nodes: [], namespaces: [], services: [], devices: [], dependencies: [], applications: [], sites: [], siteLinks: [],
-    externalEndpoints: [], agents: [], suggestions: [], auditLog: [], savedViews: [], refs: {}, ...over,
+    externalEndpoints: [], agents: [], suggestions: [], auditLog: [], refs: {}, ...over,
   }) as unknown as Model
 
 test('a cluster the server reports back unchanged keeps its old object identity', () => {

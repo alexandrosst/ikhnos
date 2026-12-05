@@ -5,13 +5,13 @@ import { buildSearchIndex, KIND_LABEL, searchItems } from '@/lib/search'
 import { useTopology } from '@/store/topology'
 import { ICON_MD } from '@/components/ui/primitives'
 
-/** Cmd-K / Ctrl-K: jump to any cluster, node, service, device, site, application, page or saved view. */
+/** Cmd-K / Ctrl-K: jump to any cluster, node, service, device, site, application or page. */
 export default function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   return open ? <Dialog onClose={onClose} /> : null
 }
 
 function Dialog({ onClose }: { onClose: () => void }) {
-  const { clusters, nodes, services, devices, applications, sites, externalEndpoints, savedViews } = useTopology()
+  const { clusters, nodes, services, devices, applications, sites, externalEndpoints } = useTopology()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -20,8 +20,8 @@ function Dialog({ onClose }: { onClose: () => void }) {
   // Read while rendering: by the time an effect runs, the input's autoFocus has already moved focus off the opener.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
   const index = useMemo(
-    () => buildSearchIndex({ clusters, nodes, services, devices, applications, sites, externalEndpoints, savedViews }),
-    [clusters, nodes, services, devices, applications, sites, externalEndpoints, savedViews],
+    () => buildSearchIndex({ clusters, nodes, services, devices, applications, sites, externalEndpoints }),
+    [clusters, nodes, services, devices, applications, sites, externalEndpoints],
   )
   const results = useMemo(() => searchItems(index, q), [index, q])
   const at = Math.min(cursor, Math.max(0, results.length - 1))

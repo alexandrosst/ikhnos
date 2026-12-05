@@ -1,8 +1,8 @@
 // The command palette's index and ranking. Pure: it takes the model and returns things you can go to.
-import type { Model, SavedView } from './types'
+import type { Model } from './types'
 import { placeLabel } from './present'
 
-export type SearchKind = 'page' | 'view' | 'cluster' | 'node' | 'service' | 'device' | 'site' | 'application' | 'external'
+export type SearchKind = 'page' | 'cluster' | 'node' | 'service' | 'device' | 'site' | 'application' | 'external'
 
 export interface SearchItem {
   id: string
@@ -16,10 +16,10 @@ export interface SearchItem {
 }
 
 export const KIND_LABEL: Record<SearchKind, string> = {
-  page: 'Page', view: 'View', cluster: 'Cluster', node: 'Node', service: 'Service', device: 'Device', site: 'Site', application: 'Application', external: 'External',
+  page: 'Page', cluster: 'Cluster', node: 'Node', service: 'Service', device: 'Device', site: 'Site', application: 'Application', external: 'External',
 }
 
-const KIND_ORDER: SearchKind[] = ['page', 'view', 'cluster', 'service', 'application', 'node', 'device', 'site', 'external']
+const KIND_ORDER: SearchKind[] = ['page', 'cluster', 'service', 'application', 'node', 'device', 'site', 'external']
 
 export const PAGES: { to: string; label: string; keywords: string }[] = [
   { to: '/topology', label: 'Topology', keywords: 'graph canvas map' },
@@ -42,14 +42,13 @@ export const PAGES: { to: string; label: string; keywords: string }[] = [
 
 const topo = (params: Record<string, string>) => `/topology?${new URLSearchParams(params).toString()}`
 
-type Searchable = Pick<Model, 'clusters' | 'nodes' | 'services' | 'devices' | 'applications' | 'sites' | 'externalEndpoints'> & { savedViews?: SavedView[] }
+type Searchable = Pick<Model, 'clusters' | 'nodes' | 'services' | 'devices' | 'applications' | 'sites' | 'externalEndpoints'>
 
 export function buildSearchIndex(m: Searchable): SearchItem[] {
   const alive = <T extends { deletedAt?: string }>(xs: T[]) => xs.filter((x) => !x.deletedAt)
   const cname = new Map(m.clusters.map((c) => [c.id, c.name]))
   const items: SearchItem[] = []
   for (const p of PAGES) items.push({ id: `page:${p.to}`, kind: 'page', title: p.label, subtitle: 'Go to', keywords: p.keywords, to: p.to })
-  for (const v of m.savedViews ?? []) items.push({ id: `view:${v.id}`, kind: 'view', title: v.name, subtitle: 'Saved topology view', keywords: v.params, to: `/topology${v.params ? `?${v.params}` : ''}` })
   for (const c of alive(m.clusters)) items.push({ id: `cluster:${c.id}`, kind: 'cluster', title: c.name, subtitle: [c.distribution, c.provider, c.region].filter(Boolean).join(' · '), keywords: `${c.tier} ${c.version}`, to: topo({ sel: `cluster:${c.id}` }) })
   for (const n of alive(m.nodes)) items.push({ id: `node:${n.id}`, kind: 'node', title: n.name, subtitle: [cname.get(n.clusterId), n.ip].filter(Boolean).join(' · '), keywords: `${n.role} ${n.kind} ${n.hardwareModel ?? ''} ${n.instanceType ?? ''} ${n.ip}`, to: topo({ view: 'infrastructure', sel: `node:${n.id}` }) })
   for (const w of alive(m.services)) items.push({ id: `service:${w.id}`, kind: 'service', title: w.name, subtitle: [w.namespace, cname.get(w.clusterId)].filter(Boolean).join(' · '), keywords: `${w.image} ${w.kind}`, to: topo({ sel: `service:${w.id}` }) })
@@ -71,10 +70,10 @@ function scoreToken(title: string, rest: string, token: string): number {
   return 0
 }
 
-/** Items matching every word typed, best first. With nothing typed, the pages and saved views. */
+/** Items matching every word typed, best first. With nothing typed, the pages. */
 export function searchItems(items: SearchItem[], query: string, limit = 40): SearchItem[] {
   const tokens = fold(query).split(/\s+/).filter(Boolean)
-  if (tokens.length === 0) return items.filter((i) => i.kind === 'page' || i.kind === 'view').slice(0, limit)
+  if (tokens.length === 0) return items.filter((i) => i.kind === 'page').slice(0, limit)
   const scored: { item: SearchItem; score: number }[] = []
   for (const item of items) {
     const title = fold(item.title)

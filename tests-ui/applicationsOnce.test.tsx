@@ -15,7 +15,7 @@ import { useRawTopology } from '@/store/topology'
 // (mergeDiscovered), every open suggestion is accepted through the store, the workspace is saved (toDeclared) and
 // loaded again (normalize + rehydrate), and what the pages show is read back.
 
-const empty = { clusters: [], nodes: [], namespaces: [], services: [], devices: [], dependencies: [], applications: [], sites: [], siteLinks: [], externalEndpoints: [], agents: [], suggestions: [], auditLog: [], savedViews: [], refs: {} } as unknown as Model
+const empty = { clusters: [], nodes: [], namespaces: [], services: [], devices: [], dependencies: [], applications: [], sites: [], siteLinks: [], externalEndpoints: [], agents: [], suggestions: [], auditLog: [], refs: {} } as unknown as Model
 const CLUSTERS = ['c1', 'c2', 'c3']
 const SHOP = 'app-shop' // the id discovery gives "shop" in this organisation (one per name)
 

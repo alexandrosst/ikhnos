@@ -1590,22 +1590,6 @@
       "detail": "Fingerprint confirmed, tier 2"
     }
   ],
-  "savedViews": [
-    {
-      "id": "view-where",
-      "orgId": "default",
-      "name": "Where everything is",
-      "params": "view=map",
-      "createdAt": "2026-09-19T08:00:00.000Z"
-    },
-    {
-      "id": "view-tiers",
-      "orgId": "default",
-      "name": "Machines by tier",
-      "params": "view=infrastructure&group=tier",
-      "createdAt": "2026-09-19T08:00:00.000Z"
-    }
-  ],
   "refs": {},
   "schemaVersion": 4
 }

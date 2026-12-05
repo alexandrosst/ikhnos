@@ -10,7 +10,7 @@ import (
 	"ikhnos/internal/workspace"
 )
 
-// The human layer's document (saved views, declared applications): what may be stored, and what a save does besides storing it.
+// The human layer's document (declared records and applications): what may be stored, and what a save does besides storing it.
 // It sat in auth.go among the accounts, which it has nothing to do with, and called into the applications graph from there.
 
 // MaxWorkspaceBytes bounds the stored document.

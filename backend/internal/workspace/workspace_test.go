@@ -132,6 +132,9 @@ func TestDeclareStripsDiscoveredAndKeepsWhatPeopleSaid(t *testing.T) {
 	if got := ids(t, d["auditLog"]); len(got) != 1 || got[0] != "ev-1" {
 		t.Errorf("auditLog: %v", got)
 	}
+	if _, ok := d["savedViews"]; ok {
+		t.Errorf("the saved views an older client wrote are dropped: %s", d["savedViews"])
+	}
 	if !rep.Changed() || rep.From != 3 || rep.Stripped["cluster"] != 2 || rep.Stripped["node"] != 1 || rep.Stripped["service"] != 2 || rep.Refs != 3 {
 		t.Errorf("report = %+v", rep)
 	}

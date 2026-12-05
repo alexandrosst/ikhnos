@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { applyFilter, hopNeighborhood, isFreshApplicationView, knownOnly, NO_APP, parseFilter, encodeList } from '../src/features/topology/lib/filter'
 import { clusterLoad, hasRoundTrip, lossBand, pathQuality, qualityLabel } from '../src/lib/metrics'
 import { siteConnections } from '../src/features/topology/lib/geo'
-import { describeView, viewParams } from '../src/features/topology/lib/views'
 import { seedTopology } from '../src/lib/seed'
 import { DEFAULT_ORG, type Dependency, type Path } from '../src/lib/types'
 
@@ -110,23 +109,6 @@ test('filter round-trips through the URL, commas and all', () => {
   sp.set('clusters', encodeList(ids)!)
   assert.deepEqual(parseFilter(new URLSearchParams(sp.toString())).clusters, ids)
   assert.equal(encodeList([]), null)
-})
-
-test('saved views keep the filter and describe it', () => {
-  assert.equal(viewParams('view=map&clusters=a,b'), 'clusters=a%2Cb&view=map')
-  assert.match(describeView('view=infrastructure&clusters=a,b&apps=x'), /2 clusters only.*1 application only/)
-  assert.equal(viewParams('view=application&clusters='), '')
-})
-
-test('saved views also keep the workload-kind filter, and the namespace sub-boxes / chain layout toggles', () => {
-  assert.equal(viewParams('view=application&kinds=Deployment'), 'kinds=Deployment')
-  assert.match(describeView('view=application&kinds=Deployment,Job'), /2 kinds only/)
-  assert.equal(viewParams('view=application&namespaces=1'), 'namespaces=1')
-  assert.match(describeView('view=application&namespaces=1'), /namespace sub-boxes/)
-  assert.equal(viewParams('view=application&chain=1'), 'chain=1')
-  assert.match(describeView('view=application&chain=1'), /chain layout/)
-  // Defaults for all three still drop out of the canonical form, same as every other option.
-  assert.equal(viewParams('view=application&kinds=&namespaces=0&chain=0'), '')
 })
 
 test('clusterLoad: percentages from what nodes report, nothing for what they do not', () => {
@@ -237,12 +219,6 @@ test('hopNeighborhood: keeps walking transitively, and narrows every collection 
   assert.ok(two.clusters.every((c) => keptClusterIds.has(c.id)))
   const keptNodeIds = new Set(two.services.flatMap((s) => s.nodeIds))
   assert.ok(two.nodes.every((n) => keptNodeIds.has(n.id)))
-})
-
-test('a saved view that still carries detail= or minimap= opens, and the two are neither described nor written back', () => {
-  assert.equal(viewParams('view=application&detail=full&minimap=1'), '')
-  assert.equal(viewParams('view=infrastructure&detail=calm&clusters=a'), 'clusters=a&view=infrastructure')
-  assert.doesNotMatch(describeView('view=application&detail=full&minimap=1'), /detail|minimap/i)
 })
 
 if (failed) {

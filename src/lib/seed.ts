@@ -394,10 +394,6 @@ export function seedTopology(): Model {
     agents,
     suggestions,
     auditLog,
-    savedViews: [
-      { id: 'view-where', orgId: DEFAULT_ORG, name: 'Where everything is', params: 'view=map', createdAt: SEEN },
-      { id: 'view-tiers', orgId: DEFAULT_ORG, name: 'Machines by tier', params: 'view=infrastructure&group=tier', createdAt: SEEN },
-    ],
     refs: {},
   }
 }

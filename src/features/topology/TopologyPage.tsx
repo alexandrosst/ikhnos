@@ -97,10 +97,10 @@ type FormState =
   | { type: 'device'; id?: string }
   | null
 
-/** The toolbar's popovers (filter, saved views, options, add) all hang off the same row: at most one may be
+/** The toolbar's popovers (filter, options, add) all hang off the same row: at most one may be
  * open at a time, so opening one always closes any other that was already open, instead of both fighting over
  * their own click-outside backdrop. */
-type MenuKey = 'filter' | 'views' | 'options' | 'add' | 'more'
+type MenuKey = 'filter' | 'options' | 'add' | 'more'
 
 function Canvas() {
   const topology = useTopology()
