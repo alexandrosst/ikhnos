@@ -90,9 +90,24 @@ type Fused struct {
 	// JoinedBy says the same as Joins, source by source, in the words of a closed list (the Join* constants), so a program
 	// can tell an exact join from an associated one without reading the prose. It has the same keys as Joins.
 	JoinedBy map[string]string `json:"joinedBy,omitempty"`
+	// Window is the time the logs and metrics were read over: the trace's time padded by pad (cut to its newest 30 days).
+	// Absent when the trace has no span with a start time, and so no window. MetricsStepSeconds is the metrics' step, when
+	// they were read.
+	Window             *ReadWindow `json:"window,omitempty"`
+	MetricsStepSeconds float64     `json:"metricsStepSeconds,omitempty"`
+	// PromQLWindow and PromQLStepSeconds are what the caller's queries were evaluated over (promql_pad, promql_step), when
+	// there were any.
+	PromQLWindow      *ReadWindow `json:"promqlWindow,omitempty"`
+	PromQLStepSeconds float64     `json:"promqlStepSeconds,omitempty"`
 	// Context names the organisation, the clusters and the applications the trace is part of, where ikhnos knows them.
 	Context  *FusedContext `json:"context,omitempty"`
 	Warnings []string      `json:"warnings,omitempty"`
+}
+
+// ReadWindow is a time range a fused read read over.
+type ReadWindow struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
 }
 
 // How a part of a fused read is tied to the trace (Fused.JoinedBy). Only the first is exact; the rest are associated, not
@@ -297,6 +312,15 @@ func (c *Client) newFuseRun(ctx context.Context, s Scope, tr *Trace, opts FuseOp
 			run.qstep = chosen
 		}
 	}
+	if !tr.Start.IsZero() {
+		// What was read over, so that a reader can tell an empty answer from one read in another window than it thought. (A
+		// trace with no start time has no window: nothing is read in one, see FuseTrace.)
+		f.Window = &ReadWindow{From: run.window.From, To: run.window.To}
+		f.MetricsStepSeconds = run.step.Seconds()
+		if run.qstep > 0 {
+			f.PromQLWindow, f.PromQLStepSeconds = &ReadWindow{From: run.qwin.From, To: run.qwin.To}, run.qstep.Seconds()
+		}
+	}
 	run.chooseResources()
 	return run, nil
 }
@@ -339,6 +363,18 @@ func (r *fuseRun) chooseResources() {
 		looked = mostTelling(looked, tr.Spans, opts.Spans, maxFusedResources)
 	}
 	r.looked = looked
+	if opts.Metrics || opts.ContextLogs || len(opts.PromQL) > 0 || opts.Topology || opts.Changes {
+		// Each resource says whether it was looked up, so that one left out (by the cap, the span_* filters, application=, or
+		// for naming neither a service nor a pod) is not taken for one that was searched and had nothing.
+		in := make(map[*Resource]bool, len(looked))
+		for _, res := range looked {
+			in[res] = true
+		}
+		for _, res := range tr.Resources {
+			was := in[res]
+			res.Looked = &was
+		}
+	}
 	if opts.Metrics || opts.ContextLogs {
 		// A resource that does not say which cluster (or namespace) it is from cannot be pinned to one: the series and lines of the
 		// same service or pod in every cluster (or namespace) are read for it - a pod called web-0 exists in each - and the answer

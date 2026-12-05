@@ -386,3 +386,61 @@ func TestASeriesSaysItsKindUnitAndIncrease(t *testing.T) {
 		t.Fatalf("cut %+v", cut)
 	}
 }
+
+// The fused object says what it read over: the window and step of the metrics, and those of the queries when there are any.
+func TestAFusedReadSaysWhatItReadOver(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tempoTrace()) }
+	f.prom = densePromQL(1)
+	qs, err := ParsePromQueries([]string{`g=sum(up)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex,
+		FuseOptions{Metrics: true, PromQL: qs, PromQLPad: 10 * time.Minute, PromQLStep: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Window == nil || !got.Window.From.Equal(got.Start.Add(-defaultPad)) || !got.Window.To.Equal(got.End.Add(defaultPad)) ||
+		got.MetricsStepSeconds <= 0 {
+		t.Fatalf("window %+v, step %v", got.Window, got.MetricsStepSeconds)
+	}
+	if got.PromQLWindow == nil || !got.PromQLWindow.From.Equal(got.Start.Add(-10*time.Minute)) || got.PromQLStepSeconds != 5 {
+		t.Fatalf("promql window %+v, step %v", got.PromQLWindow, got.PromQLStepSeconds)
+	}
+	got, err = f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Logs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Window == nil || got.MetricsStepSeconds != 0 || got.PromQLWindow != nil {
+		t.Fatalf("without metrics or queries: window %+v, step %v, promql %+v", got.Window, got.MetricsStepSeconds, got.PromQLWindow)
+	}
+}
+
+// A resource that was not looked up says so, apart from one that was searched and had nothing; a read that joins nothing to
+// the resources says neither.
+func TestAResourceSaysWhetherItWasLookedUp(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tempoTrace()) }
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{}}})
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Metrics: true, Spans: SpanFilter{Service: "cart"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range got.Resources {
+		if res.Looked == nil || *res.Looked != (res.Service == "cart") {
+			t.Fatalf("%s: looked %v", res.Service, res.Looked)
+		}
+	}
+	got, err = f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Logs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range got.Resources {
+		if res.Looked != nil {
+			t.Fatalf("%s says looked %v in a read that joins nothing to the resources", res.Service, *res.Looked)
+		}
+	}
+}

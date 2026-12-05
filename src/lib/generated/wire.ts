@@ -1248,6 +1248,10 @@ export interface Fused {
   sources: Record<string, string>
   joins?: Record<string, string>
   joinedBy?: Record<string, string>
+  window?: ReadWindow
+  metricsStepSeconds?: number
+  promqlWindow?: ReadWindow
+  promqlStepSeconds?: number
   context?: FusedContext
   warnings?: string[]
 }
@@ -2284,6 +2288,11 @@ export interface Reached {
   hops: number
 }
 
+export interface ReadWindow {
+  from: string
+  to: string
+}
+
 export interface ReasonRequest {
   reason: string
 }
@@ -2386,6 +2395,7 @@ export interface Resource {
   queries?: QueryResult[]
   topology?: ResourceTopology
   applications?: AppRef[]
+  looked?: boolean
   errors?: Record<string, string>
 }
 

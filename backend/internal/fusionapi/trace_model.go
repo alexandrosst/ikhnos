@@ -65,6 +65,11 @@ type Resource struct {
 	Topology *ResourceTopology `json:"topology,omitempty"`
 	// Applications are the ikhnos applications the resource is part of (fused reads; see focus.go).
 	Applications []AppRef `json:"applications,omitempty"`
+	// Looked says, in a fused read that joins anything to the resources (metrics, context_logs, promql, topology, changes),
+	// whether this resource was among those looked up. A resource that was not - past the most a read looks up, none of its
+	// spans kept by the span_* filters, not part of application=, or naming neither a service nor a pod - has nothing joined
+	// because nothing was read for it, not because nothing was found.
+	Looked *bool `json:"looked,omitempty"`
 	// Errors says, by part (metrics, contextLogs), why this resource's own read of it failed, so that a resource whose read
 	// failed is not taken for one that had nothing to read (a fused read; the warnings name the resources too).
 	Errors map[string]string `json:"errors,omitempty"`
