@@ -202,7 +202,10 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 	}
 	run.failureWarnings()
 	f := run.f
-	cuts := spanCuts{metrics: opts.Metrics, queries: len(opts.PromQL) > 0 && opts.PromQLSpans, metricsPad: opts.SpanPad, queriesPad: opts.SpanPad}
+	// A span is cut with at least one step either side: the samples of a long trace are a step apart, and a span shorter than
+	// that, widened by span_pad alone, would often fall between two of them and get none of the points that cover its time.
+	cuts := spanCuts{metrics: opts.Metrics, queries: len(opts.PromQL) > 0 && opts.PromQLSpans,
+		metricsPad: max(opts.SpanPad, run.step), queriesPad: max(opts.SpanPad, run.qstep)}
 	if f.SpanMetricsOmitted = attachToSpans(f, opts, cuts); f.SpanMetricsOmitted > 0 {
 		f.Warnings = append(f.Warnings, fmt.Sprintf("spans: the spans carry at most %d metric and query points between them; %d later spans (in start order) "+
 			"carry none (spanMetricsOmitted), though their resources carry the series over the whole trace", maxSpanPoints, f.SpanMetricsOmitted))
@@ -269,7 +272,7 @@ func (c *Client) newFuseRun(ctx context.Context, s Scope, tr *Trace, opts FuseOp
 		f.join(SourceSystemLogs, JoinNodeWindow, "associated, not proven: lines of "+strings.Join(opts.SystemNamespaces, ", ")+" on the nodes the trace's pods ran on, in the trace's window (padded by pad)")
 	}
 	if opts.Metrics {
-		f.join(SignalMetrics, JoinResourceWindow, "associated, not proven: series saved for the same service, namespace and pod (the service's own series of that pod, or naming no pod); each resource carries them over the trace's time and each span the points inside its own time (plus span_pad either side); a metric sample carries no trace id")
+		f.join(SignalMetrics, JoinResourceWindow, "associated, not proven: series saved for the same service, namespace and pod (the service's own series of that pod, or naming no pod); each resource carries them over the trace's time and each span the points inside its own time (plus span_pad, or the step when it is longer, either side); a metric sample carries no trace id")
 	}
 	if len(opts.PromQL) > 0 {
 		f.Sources[SourcePromQL] = SourceNotRequested

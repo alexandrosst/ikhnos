@@ -174,7 +174,7 @@
     "status": {"type": "string", "enum": ["unset", "ok", "error"]}, "statusMessage": {"type": "string"}, "depth": {"type": "integer", "description": "0 for a root."},
     "attributes": {"type": "object"}, "events": {"type": "array", "items": {"$ref": "#/components/schemas/SpanEvent"}},
     "logs": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "Fused: the lines written under this span's id (exact)."},
-    "metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricSeries"}, "description": "Fused: the points of the resource's series inside this span's own time, widened by span_pad (associated, not proven)."},
+    "metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricSeries"}, "description": "Fused: the points of the resource's series inside this span's own time, widened by span_pad, or by the series' step when that is longer (associated, not proven)."},
     "queries": {"type": "array", "items": {"$ref": "#/components/schemas/QueryResult"}, "description": "Fused with promql_spans: your per-resource queries cut to this span's time."}}},
   "Resource": {"type": "object", "properties": {
     "key": {"type": "string", "description": "r1, r2 ... numbered in the order of service, namespace, pod, instance and cluster, so the same trace has the same keys on every read."}, "service": {"type": "string"}, "namespace": {"type": "string"}, "pod": {"type": "string"}, "node": {"type": "string"}, "cluster": {"type": "string"},

@@ -444,3 +444,37 @@ func TestAResourceSaysWhetherItWasLookedUp(t *testing.T) {
 		}
 	}
 }
+
+// A short span of a long trace is cut with at least one step either side, so that it gets the point that covers its time:
+// with a step of two minutes, a margin of a second (span_pad) would leave it none.
+func TestAShortSpanOfALongTraceGetsThePointsThatCoverIt(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, bigTrace(1)) }
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		start, _ := strconv.ParseFloat(formOf(r).Get("start"), 64)
+		end, _ := strconv.ParseFloat(formOf(r).Get("end"), 64)
+		step, _ := strconv.ParseFloat(formOf(r).Get("step"), 64)
+		var vals [][]any
+		for t := start; t <= end; t += step {
+			vals = append(vals, []any{t, "1"})
+		}
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{
+			map[string]any{"metric": map[string]string{"__name__": "up", "service_name": "web", "k8s_namespace_name": "shop",
+				"ikhnos_cluster_id": "cl-1"}, "values": vals}}}})
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Metrics: true, SpanPad: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := got.Spans[0]
+	if short.Name != "short" || len(short.Metrics) != 1 || len(short.Metrics[0].Points) == 0 {
+		t.Fatalf("the short span (step %vs) carries %+v", got.MetricsStepSeconds, short.Metrics)
+	}
+	for _, p := range short.Metrics[0].Points {
+		at := time.Unix(0, int64(p[0]*1e9))
+		if at.Before(short.Start.Add(-time.Duration(got.MetricsStepSeconds*float64(time.Second)))) ||
+			at.After(short.End.Add(time.Duration(got.MetricsStepSeconds*float64(time.Second)))) {
+			t.Fatalf("a point at %v is more than a step from the span", at)
+		}
+	}
+}

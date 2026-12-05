@@ -17,8 +17,9 @@ type FuseOptions struct {
 	MaxSeries int
 	// Points is the target number of samples per series (default 60).
 	Points int
-	// SpanPad widens each span's own time when its metrics are cut out of its resource's series (default 30 seconds).
-	// Samples arrive every 30 to 60 seconds, so a span that lasts milliseconds would otherwise often have none.
+	// SpanPad widens each span's own time when its metrics are cut out of its resource's series (default 30 seconds), or
+	// the step of the series when that is longer. Samples arrive every 30 to 60 seconds, and a long trace's series are a
+	// step apart, so a span that lasts milliseconds would otherwise often have none.
 	SpanPad time.Duration
 
 	// ContextLogs also reads, for each resource, the lines it wrote around the trace that carry no trace id (the
