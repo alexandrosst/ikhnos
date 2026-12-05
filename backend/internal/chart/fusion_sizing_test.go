@@ -162,12 +162,12 @@ func TestFusionCentralExportersHoldDataWhileAStoreIsDown(t *testing.T) {
 		if rt := sub(t, ex, "retry_on_failure"); rt["enabled"] != true || rt["max_elapsed_time"] != "30m" {
 			t.Errorf("%s retry_on_failure = %v", name, rt)
 		}
-		if q := sub(t, ex, "sending_queue"); q["enabled"] != true || q["queue_size"] != float64(64) || q["storage"] != nil {
+		if q := sub(t, ex, "sending_queue"); q["enabled"] != true || q["sizer"] != "bytes" || q["queue_size"] != float64(64<<20) || q["storage"] != nil {
 			t.Errorf("%s sending_queue = %v", name, q)
 		}
 	}
 	cfg = centralConfig(t, "--set", "central.queue.size=32", "--set", "central.queue.retryMaxElapsedTime=1h")
-	if q := sub(t, cfg, "exporters", "otlp/traces", "sending_queue"); q["queue_size"] != float64(32) {
+	if q := sub(t, cfg, "exporters", "otlp/traces", "sending_queue"); q["queue_size"] != float64(32<<20) {
 		t.Errorf("central.queue.size not honoured: %v", q)
 	}
 	if rt := sub(t, cfg, "exporters", "otlphttp/logs", "retry_on_failure"); rt["max_elapsed_time"] != "1h" {
@@ -262,15 +262,27 @@ func TestFusionSchemaChecksTheSizingValues(t *testing.T) {
 }
 
 // The memory limiter is one for the whole gateway: past its soft limit it refuses metrics, logs and traces alike. A single
-// stalled store must therefore fill its own queue, and block its senders, before it can push the process that far.
+// stalled store must therefore fill its own queue, and block its senders, before it can push the process that far. That
+// bound is only real when the queue counts bytes: counted in requests (the collector's default sizer), each entry is a whole
+// batch as the batch processor made it (up to send_batch_max_size items, of any size), since the queue sits in front of the
+// byte cut (sending_queue.batch). The queue's bytes are serialized ones, and decoded data takes more room, hence the margin.
 func TestFusionCentralOneStalledStoreCannotTripTheMemoryLimiter(t *testing.T) {
 	r := fusionRender(t, "f")
 	limit := r.deploys["f-fusion-central"].Spec.Template.Spec.Containers[0].Resources.Limits.Memory().Value()
-	lim := sub(t, centralConfig(t), "processors", "memory_limiter")
+	cfg := centralConfig(t)
+	lim := sub(t, cfg, "processors", "memory_limiter")
 	soft := float64(limit) * (lim["limit_percentage"].(float64) - lim["spike_limit_percentage"].(float64)) / 100
-	q := sub(t, centralConfig(t), "exporters", "otlp/traces", "sending_queue")
-	worst := q["queue_size"].(float64) * sub(t, q, "batch")["max_size"].(float64)
-	if worst >= soft {
-		t.Errorf("one full queue holds up to %.0f MiB, past the limiter's soft limit of %.0f MiB", worst/(1<<20), soft/(1<<20))
+	for _, name := range []string{"otlphttp/metrics", "otlphttp/logs", "otlp/traces"} {
+		q := sub(t, cfg, "exporters", name, "sending_queue")
+		if q["sizer"] != "bytes" {
+			t.Errorf("%s queue sizer = %v: a queue counted in requests holds whole batches of no bounded size", name, q["sizer"])
+			continue
+		}
+		if b := sub(t, q, "batch"); b["sizer"] != "bytes" {
+			t.Errorf("%s batch sizer = %v, want bytes (the cut is what keeps a request under the stores' 4 MiB)", name, b["sizer"])
+		}
+		if worst := q["queue_size"].(float64); worst*3 >= soft {
+			t.Errorf("%s: one full queue holds %.0f MiB serialized, too close to the limiter's soft limit of %.0f MiB once decoded", name, worst/(1<<20), soft/(1<<20))
+		}
 	}
 }

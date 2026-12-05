@@ -22,7 +22,7 @@
 #   Tempo       about 400 bytes per span on disk. 100 spans a second is about 3.5 GB a day, so the 72 hour default needs
 #               about 10 GB: the default 10Gi suits up to roughly 80 spans a second.
 #   central     the gateway holds its sending queue and one batch per signal, nothing else: raise its memory limit
-#               together with central.queue.size.
+#               together with central.queue.size (MiB per store).
 #
 # SECURITY: none of the three stores authenticates anything. They are ClusterIP only and meant to be reached from
 # inside the cluster. Turn on networkPolicy to limit who inside the cluster can write to or read from them.
@@ -74,10 +74,11 @@ central:
     annotations: {}
     loadBalancerSourceRanges: []   # LoadBalancer only
   # What each exporter does while its store is unreachable (Prometheus, Loki or Tempo restarting, a volume not yet
-  # bound): retry for retryMaxElapsedTime, holding up to `size` requests meanwhile. A full queue blocks the batch
+  # bound): retry for retryMaxElapsedTime, holding up to `size` MiB of data meanwhile. A full queue blocks the batch
   # processor (block_on_overflow), memory_limiter then refuses at the receiver and the backpressure reaches the senders,
-  # whose own queues hold the data, so nothing here is dropped silently and nothing grows without bound. One entry is
-  # one request of at most maxRequestBytes: raise `size` together with the memory limit.
+  # whose own queues hold the data, so nothing here is dropped silently and nothing grows without bound. `size` is in
+  # MiB of serialized data (the queue counts bytes, not requests: a request is a whole batch of up to sendBatchMaxSize
+  # items, of no fixed size): raise it together with the memory limit.
   # maxRequestBytes cuts a request into pieces of at most that many serialized bytes, because the batch processor only
   # counts items and 4096 log records of 2 KiB are 8 MiB, past the 4 MiB Loki and Tempo accept (such a batch is refused
   # whole and dropped). 0 turns the cut off.
@@ -85,9 +86,11 @@ central:
   # counts against the node's ephemeral storage up to sizeLimit). Off by default, and only worth it once the gateway
   # is the thing whose restart you cannot afford to lose a minute of data across.
   queue:
-    # 64 requests of at most 3 MiB are 192 MiB: one stalled store fills its queue without taking the gateway past the memory
-    # limiter's soft limit (60% of the 384Mi limit, about 230 MiB), at which it would refuse ALL three signals, not just the
-    # stalled one. A full queue only pushes back on the senders, whose own queues hold the data.
+    # 64 MiB per store. One stalled store fills its own queue and no more, and the gateway must stay below the memory
+    # limiter's soft limit (60% of the 384Mi limit, about 230 MiB), at which it would refuse ALL three signals, not just
+    # the stalled one's. The data takes more memory decoded than serialized (a few times as much), so 64 MiB is about as
+    # much as that limit leaves room for: raise the two together. A full queue only pushes back on the senders, whose own
+    # queues hold the data.
     size: 64
     retryMaxElapsedTime: 30m
     maxRequestBytes: 3145728

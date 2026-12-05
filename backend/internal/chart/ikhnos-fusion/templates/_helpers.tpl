@@ -163,8 +163,14 @@ affinity: {{- toYaml . | nindent 2 }}
 {{- end -}}
 
 {{/* What each of the gateway's exporters does while its store is down (a restart of Prometheus, Loki or Tempo, a
-     volume that is not yet bound): retry for central.queue.retryMaxElapsedTime and hold up to central.queue.size
-     requests meanwhile, instead of the collector's defaults (retry for 5 minutes, then drop).
+     volume that is not yet bound): retry for central.queue.retryMaxElapsedTime and hold up to central.queue.size MiB
+     meanwhile, instead of the collector's defaults (retry for 5 minutes, then drop).
+     The queue is measured in bytes (sizer: bytes), not in requests (the collector's default sizer). The queue sits in
+     front of sending_queue.batch, so what it holds are the requests as the batch processor made them: up to
+     send_batch_max_size items each, with no limit on their bytes (4096 log records of 2 KiB are 8 MiB). Counted in
+     requests, 64 of those could be half a gigabyte, so one stalled store would take the gateway past the memory limiter,
+     which then refuses all three signals. Counted in bytes, the bound is what it says. It is the serialized (protobuf)
+     size; decoded in memory the same data takes a few times more, which the default leaves room for.
      block_on_overflow is what makes a full queue push back. Without it (the collector's default) a full queue REJECTS
      the batch and the batch processor in front of the exporter only logs "sending queue is full": the receiver has
      already answered 200 to the sender, so the data is lost and nobody upstream knows. With it the batch processor
@@ -172,8 +178,9 @@ affinity: {{- toYaml . | nindent 2 }}
      sending_queue.batch cuts a request into pieces of at most central.queue.maxRequestBytes serialized bytes (min_size
      1: nothing is held back, that is the batch processor's job): the batch processor only counts items, and 4096 log
      records of 2 KiB are 8 MiB, past the 4 MiB Loki and Tempo accept, so the whole batch would be refused for good
-     and dropped. 0 turns the cut off. With central.queue.persistent.enabled the queue is also on an emptyDir
-     (file_storage/queue), which survives a container restart but not a rescheduled pod. Emits at column 0. */}}
+     and dropped. 0 turns the cut off. Its sizer is named, not inherited from the queue's. With
+     central.queue.persistent.enabled the queue is also on an emptyDir (file_storage/queue), which survives a container
+     restart but not a rescheduled pod. Emits at column 0. */}}
 {{- define "fusion.centralExporterResilience" -}}
 {{- $q := .Values.central.queue -}}
 retry_on_failure:
@@ -183,7 +190,8 @@ retry_on_failure:
   max_elapsed_time: {{ $q.retryMaxElapsedTime | quote }}
 sending_queue:
   enabled: true
-  queue_size: {{ $q.size }}
+  sizer: bytes
+  queue_size: {{ mul (int $q.size) 1048576 }}
   block_on_overflow: true
   {{- if $q.maxRequestBytes }}
   batch:
