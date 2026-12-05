@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -81,18 +82,28 @@ func TestEveryPipelineThatFindsThePodNamesItsServiceFromTheWorkload(t *testing.T
 	}
 }
 
-// A scraped series is told from a pushed one by the receiver that produced it: before, the job name was quoted twice in
-// the condition and never matched, so every scraped series was labelled otlp.
-func TestAScrapedSeriesIsLabelledByItsReceiverNotByItsName(t *testing.T) {
+// A scraped series is told from a pushed one by the pipeline it went through, which is the receiver's: before, it was the
+// instrumentation scope's name, which an OTLP sender writes itself and so could make a pushed series claim to be a scrape.
+func TestAScrapedSeriesIsLabelledByItsPipelineNotByWhatTheSenderWrote(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.applicationMetrics.metrics.enabled=true",
 		"--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].jobName=web", "--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].namespace=shop",
 		"--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].podLabelSelector=app=web", "--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].port=8080")...)
-	cfg := r.configmaps["ikhnos-telemetry-cluster-config"].Data["otel-collector-config.yaml"]
-	if !strings.Contains(cfg, `set(resource.attributes["ikhnos.source"], "prometheus-scrape") where IsMatch(scope.name, "prometheusreceiver")`) {
-		t.Fatalf("no scope-based prometheus-scrape rule:\n%s", cfg)
+	raw := r.configmaps["ikhnos-telemetry-cluster-config"].Data["otel-collector-config.yaml"]
+	if strings.Contains(raw, "scope.name") {
+		t.Fatalf("ikhnos.source still reads the instrumentation scope:\n%s", raw)
 	}
-	if strings.Contains(cfg, `== "\"web\""`) {
-		t.Fatal("the job name is quoted twice")
+	pl, procs := pipelinesOf(t, r, "ikhnos-telemetry-cluster-config")
+	for pipe, want := range map[string]string{"metrics/app": "otlp", "metrics/scrape": "prometheus-scrape"} {
+		var src string
+		for _, p := range pl[pipe] {
+			if strings.HasPrefix(p, "transform/ikhnos_source") {
+				src = p
+			}
+		}
+		stmts := fmt.Sprint(procs[src])
+		if src == "" || !strings.Contains(stmts, `set(resource.attributes["ikhnos.source"], "`+want+`")`) || strings.Contains(stmts, " where ") {
+			t.Errorf("%s: %s does not set ikhnos.source to %s unconditionally: %s", pipe, src, want, stmts)
+		}
 	}
 }
 

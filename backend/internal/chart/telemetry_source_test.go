@@ -83,7 +83,7 @@ func TestEveryPipelineStampsItsSourceAfterThePersonsProcessors(t *testing.T) {
 	cm := render(t, withTel(cluster...)...).configmaps[rv2CCluster+"-config"]
 	cfg := otelConfig(t, cm.Data)
 	requireSourceBeforeTail(t, "cluster", pipelineProcessors(t, cfg), map[string]string{
-		"metrics/infra": "transform/ikhnos_source_infra", "metrics/app": "transform/ikhnos_source_app",
+		"metrics/infra": "transform/ikhnos_source_infra", "metrics/app": "transform/ikhnos_source_app", "metrics/scrape": "transform/ikhnos_source_scrape",
 		"logs/infra": "transform/ikhnos_source_logs_infra", "logs/app": "transform/ikhnos_source_logs_app",
 		"traces": "transform/ikhnos_source_traces",
 	})

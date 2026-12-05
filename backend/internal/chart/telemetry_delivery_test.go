@@ -336,49 +336,53 @@ func TestAgentSystemLogsFollowTheScope(t *testing.T) {
 	}
 }
 
-// Scraped application data carries none of the pod's identity as resource attributes. The relabelling keeps it as
-// labels and the transform promotes it, ahead of k8sattributes and the scope filter that both need it.
-func TestAgentScrapedMetricsCarryTheirPodIdentity(t *testing.T) {
+// Scraped application data has its own pipeline, apart from what applications push over OTLP: the Prometheus receiver puts
+// the discovered pod's identity (namespace, name, uid, node) on the resource itself, which k8sattributes looks the pod up by
+// and the scope filter reads, while an OTLP resource says only what the sender chose. No relabelling copies that identity
+// onto the data points (it would be a second, data-point-level copy of the same labels) and no transform promotes labels
+// from data points to the resource, which in a pipeline shared with OTLP would let a sender name any namespace it liked
+// through a k8s_namespace_name data-point attribute.
+func TestAgentScrapedMetricsHaveTheirOwnPipelineAndTheReceiversPodIdentity(t *testing.T) {
 	target := []string{"--set", "telemetry.applicationMetrics.metrics.enabled=true",
 		"--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].jobName=shop", "--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].namespace=shop",
 		"--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].podLabelSelector=app=shop", "--set", "telemetry.applicationMetrics.metrics.scrapeTargets[0].port=9102"}
 	cfg := clusterConfig(t, withTel(append(target, "--set-json", `telemetry.scope.namespaces=["shop"]`)...)...)
 	scrape := fmt.Sprint(sub(t, cfg, "receivers", "prometheus/app"))
-	for _, label := range []string{"__meta_kubernetes_namespace", "__meta_kubernetes_pod_name", "__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_node_name"} {
-		if !strings.Contains(scrape, label) {
-			t.Errorf("prometheus/app does not keep %s", label)
-		}
+	if strings.Contains(scrape, "target_label:k8s_") {
+		t.Errorf("prometheus/app copies the pod's identity onto the data points: %s", scrape)
 	}
 	if !strings.Contains(scrape, "$${1}:9102") {
 		t.Errorf("the address relabel lost its escape: %s", scrape)
 	}
-	stmts := fmt.Sprint(sub(t, cfg, "processors", "transform/scrape_k8s"))
-	for _, attr := range []string{"k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.node.name"} {
-		if !strings.Contains(stmts, `resource.attributes["`+attr+`"]`) {
-			t.Errorf("transform/scrape_k8s does not set %s", attr)
-		}
+	if _, ok := sub(t, cfg, "processors")["transform/scrape_k8s"]; ok {
+		t.Error("transform/scrape_k8s is still defined")
 	}
-	procs := stringsOf(t, sub(t, cfg, "service", "pipelines", "metrics/app")["processors"])
-	ti, ki, fi := indexOf(procs, "transform/scrape_k8s"), indexOf(procs, "k8sattributes"), indexOf(procs, "filter/scope")
-	if procs[0] != "memory_limiter" || ti != 1 || ki != 2 || fi < ki {
-		t.Errorf("metrics/app processors = %v, want memory_limiter, transform/scrape_k8s, k8sattributes ... filter/scope", procs)
+	pipes := sub(t, cfg, "service", "pipelines")
+	sp := pipes["metrics/scrape"].(map[string]any)
+	if r := stringsOf(t, sp["receivers"]); len(r) != 1 || r[0] != "prometheus/app" {
+		t.Errorf("metrics/scrape receivers = %v, want the scrape alone", r)
 	}
-	// k8sattributes' first association rule is the pod uid, which is what the transform just set.
+	procs := stringsOf(t, sp["processors"])
+	ki, fi := indexOf(procs, "k8sattributes"), indexOf(procs, "filter/scope")
+	if procs[0] != "memory_limiter" || ki != 1 || fi < ki {
+		t.Errorf("metrics/scrape processors = %v, want memory_limiter, k8sattributes ... filter/scope", procs)
+	}
+	if r := stringsOf(t, pipes["metrics/app"].(map[string]any)["receivers"]); len(r) != 1 || r[0] != "otlp" {
+		t.Errorf("metrics/app receivers = %v, want OTLP alone", r)
+	}
+	// k8sattributes' first association rule is the pod uid, which the receiver put on the resource.
 	assoc := fmt.Sprint(sub(t, cfg, "processors", "k8sattributes")["pod_association"])
 	if !strings.Contains(assoc, "k8s.pod.uid") {
 		t.Errorf("k8sattributes does not associate on k8s.pod.uid: %s", assoc)
 	}
 
-	// No scrape targets: no receiver, and nothing of the above either (the transform has nothing to promote).
+	// No scrape targets: no receiver and no scrape pipeline.
 	none := clusterConfig(t, withTel("--set", "telemetry.applicationMetrics.metrics.enabled=true")...)
 	if _, ok := sub(t, none, "receivers")["prometheus/app"]; ok {
 		t.Errorf("prometheus/app with no scrape targets")
 	}
-	if _, ok := sub(t, none, "processors")["transform/scrape_k8s"]; ok {
-		t.Errorf("transform/scrape_k8s with no scrape targets")
-	}
-	if p := stringsOf(t, sub(t, none, "service", "pipelines", "metrics/app")["processors"]); indexOf(p, "transform/scrape_k8s") >= 0 {
-		t.Errorf("metrics/app names transform/scrape_k8s with no scrape targets: %v", p)
+	if _, ok := sub(t, none, "service", "pipelines")["metrics/scrape"]; ok {
+		t.Errorf("metrics/scrape with no scrape targets")
 	}
 }
 

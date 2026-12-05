@@ -9,12 +9,16 @@
 {{- if .Values.telemetry.kubernetesEvents.logs.enabled }}{{ $cLogsInfra = append $cLogsInfra "k8sobjects" }}{{ end }}
 
 {{/* App pipelines: whatever applications push over OTLP or expose for this collector to scrape - the data
-     telemetry.scope's namespace filtering (and any per-kind override below) applies to. */}}
+     telemetry.scope's namespace filtering (and any per-kind override below) applies to. What applications push (metrics/app)
+     and what this collector scrapes from them (metrics/scrape) are two pipelines, because only one of them can be believed
+     about where it comes from: a scrape's resource is built by the Prometheus receiver from the discovered pod (its
+     namespace, name, uid, container, node and controller), while anything on an OTLP resource is whatever the sender chose
+     to write. Kept apart, the OTLP pipeline can throw the sender's claims away without touching the scrape's, and each
+     pipeline knows which receiver its records came from without reading anything a sender could forge. */}}
 {{- $cMetricsApp := list }}
-{{- if and .Values.telemetry.applicationMetrics.metrics.enabled .Values.telemetry.applicationMetrics.metrics.scrapeTargets }}{{ $cMetricsApp = append $cMetricsApp "prometheus/app" }}{{ end }}
 {{- if .Values.telemetry.applicationMetrics.metrics.enabled }}{{ $cMetricsApp = append $cMetricsApp "otlp" }}{{ end }}
-{{- /* A Prometheus scrape carries none of the scraped pod's identity as resource attributes. With scrape targets set it is promoted from labels the relabel_configs below keep, by transform/scrape_k8s, ahead of k8sattributes. */ -}}
-{{- $scrapeK8s := and .Values.telemetry.applicationMetrics.metrics.enabled .Values.telemetry.applicationMetrics.metrics.scrapeTargets }}
+{{- $cMetricsScrape := list }}
+{{- if and .Values.telemetry.applicationMetrics.metrics.enabled .Values.telemetry.applicationMetrics.metrics.scrapeTargets }}{{ $cMetricsScrape = append $cMetricsScrape "prometheus/app" }}{{ end }}
 {{- $cLogsApp := list }}
 {{- if .Values.telemetry.applicationLogs.logs.enabled }}{{ $cLogsApp = append $cLogsApp "otlp" }}{{ end }}
 
@@ -144,8 +148,9 @@
 {{- if $acc.enabled }}{{ $nodeJobs = append $nodeJobs $accJob }}{{ end }}
 {{- $procInfra = concat $procInfra $afterK8s $commonMid $extraNames (ternary (list "transform/node_series") (list) (not (empty $nodeJobs))) (list "transform/ikhnos_source_infra") $tail }}
 
-{{- $procApp := concat (list "memory_limiter") (ternary (list "transform/scrape_k8s") (list) (not (empty $scrapeK8s))) (list "k8sattributes") }}
+{{- $procApp := list "memory_limiter" "k8sattributes" }}
 {{- if $amConditions }}{{ $procApp = append $procApp $amProcessor }}{{ end }}
+{{- $procScrape := concat $procApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_scrape") $tail }}
 {{- $procApp = concat $procApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_app") $tail }}
 
 {{- /* An Event names what it is about only in its body (involvedObject). transform/k8s_events puts that on the resource - the pod,
@@ -174,6 +179,7 @@
 {{- $usedProcs := list }}
 {{- if $cMetricsInfra }}{{ $usedProcs = concat $usedProcs $procInfra }}{{ end }}
 {{- if $cMetricsApp }}{{ $usedProcs = concat $usedProcs $procApp }}{{ end }}
+{{- if $cMetricsScrape }}{{ $usedProcs = concat $usedProcs $procScrape }}{{ end }}
 {{- if $cLogsInfra }}{{ $usedProcs = concat $usedProcs $procLogsInfra }}{{ end }}
 {{- if $cLogsApp }}{{ $usedProcs = concat $usedProcs $procLogsApp }}{{ end }}
 {{- if .Values.telemetry.traces.traces.enabled }}{{ $usedProcs = concat $usedProcs $procTraces }}{{ end }}
@@ -379,12 +385,9 @@ data:
                 # The port to scrape is the entry's, on the pod's IP. Starting from the discovered address would give one
                 # target per declared container port (the same pod scraped on every port, duplicate series).
                 - {source_labels: ["__meta_kubernetes_pod_ip"], target_label: "__address__", regex: "([^:]+)", replacement: "$${1}:{{ $t.port }}"}
-                # The pod's identity, kept as labels for transform/scrape_k8s to promote. Without it k8sattributes
-                # has nothing to look the pod up by, and the namespace scope would see no namespace on this data.
-                - {source_labels: ["__meta_kubernetes_namespace"], target_label: k8s_namespace_name}
-                - {source_labels: ["__meta_kubernetes_pod_name"], target_label: k8s_pod_name}
-                - {source_labels: ["__meta_kubernetes_pod_uid"], target_label: k8s_pod_uid}
-                - {source_labels: ["__meta_kubernetes_pod_node_name"], target_label: k8s_node_name}
+                # No relabelling of the pod's identity is needed: the receiver puts the discovered pod's namespace, name,
+                # uid, container, node and controller on the resource of everything scraped from it, which is what
+                # k8sattributes looks the pod up by and what the namespace scope reads.
               {{- $path := $t.path | default "/metrics" }}
               metrics_path: {{ ternary $path (printf "/%s" $path) (hasPrefix "/" $path) | quote }}
               {{- if eq ($t.scheme | default "http") "https" }}
@@ -485,27 +488,8 @@ data:
             statements:
               - set(resource.attributes["k8s.node.name"], datapoint.attributes["node"]) where resource.attributes["service.name"] == "dcgm-exporter" and datapoint.attributes["node"] != nil
       {{- end }}
-      {{- if $scrapeK8s }}
-      # Only with scrapeTargets set. Turns the labels prometheus/app's relabel_configs keep into the semconv
-      # k8s.* resource attributes, then removes them from the datapoint (they would only duplicate the resource).
-      # k8s.pod.uid is what k8sattributes' first pod_association rule matches, so the rest of the pod's metadata
-      # (deployment, ...) follows; k8s.namespace.name is what the scope filter reads.
-      transform/scrape_k8s:
-        error_mode: ignore
-        metric_statements:
-          - context: datapoint
-            statements:
-              - set(resource.attributes["k8s.namespace.name"], datapoint.attributes["k8s_namespace_name"]) where datapoint.attributes["k8s_namespace_name"] != nil
-              - set(resource.attributes["k8s.pod.name"], datapoint.attributes["k8s_pod_name"]) where datapoint.attributes["k8s_pod_name"] != nil
-              - set(resource.attributes["k8s.pod.uid"], datapoint.attributes["k8s_pod_uid"]) where datapoint.attributes["k8s_pod_uid"] != nil
-              - set(resource.attributes["k8s.node.name"], datapoint.attributes["k8s_node_name"]) where datapoint.attributes["k8s_node_name"] != nil
-              - delete_key(datapoint.attributes, "k8s_namespace_name")
-              - delete_key(datapoint.attributes, "k8s_pod_name")
-              - delete_key(datapoint.attributes, "k8s_pod_uid")
-              - delete_key(datapoint.attributes, "k8s_node_name")
-      {{- end }}
       {{- if and $scopeConditions (has "filter/scope" $usedProcs) }}
-      # The shared scope filter: applied to whichever of the app pipelines below (metrics/app, logs/app,
+      # The shared scope filter: applied to whichever of the app pipelines below (metrics/app, metrics/scrape, logs/app,
       # traces) hasn't been given its own per-kind override (see applicationMetrics/applicationLogs/traces
       # .scope in values.yaml) - never to the infra pipelines, which have no k8s.namespace.name to begin
       # with. May be defined but unreferenced by any pipeline if every app-domain kind has its own override
@@ -517,8 +501,8 @@ data:
         trace_conditions: {{ $scopeConditions | toJson }}
       {{- end }}
       {{- if and (eq $amProcessor "filter/scope_applicationMetrics") $amConditions (has "filter/scope_applicationMetrics" $usedProcs) }}
-      # applicationMetrics' own scope override - governs metrics/app in place of the shared filter/scope
-      # above.
+      # applicationMetrics' own scope override - governs metrics/app and metrics/scrape in place of the shared
+      # filter/scope above.
       filter/scope_applicationMetrics:
         error_mode: ignore
         metric_conditions: {{ $amConditions | toJson }}
@@ -619,18 +603,23 @@ data:
               - set(resource.attributes["ikhnos.source"], "dcgm-exporter") where resource.attributes["service.name"] == "dcgm-exporter"
               - set(resource.attributes["ikhnos.source"], "accelerators-existing") where resource.attributes["service.name"] == "accelerators-existing"
       {{- end }}
+      {{- /* By the pipeline, which is by the receiver: neither service.name (a scrape target's job name is also what an application
+             pushing OTLP may call itself) nor the instrumentation scope's name (an OTLP sender writes its own) says it. */}}
       {{- if has "transform/ikhnos_source_app" $usedProcs }}
       transform/ikhnos_source_app:
         error_mode: ignore
         metric_statements:
-          {{- /* By the receiver that produced the record (its scope), not by service.name: a scrape target's job name is also what
-                 an application pushing OTLP may call itself, and transform/service_name gives unnamed pods their workload's name. */}}
-          - context: metric
+          - context: resource
             statements:
               - set(resource.attributes["ikhnos.source"], "otlp")
-              {{- if .Values.telemetry.applicationMetrics.metrics.scrapeTargets }}
-              - set(resource.attributes["ikhnos.source"], "prometheus-scrape") where IsMatch(scope.name, "prometheusreceiver")
-              {{- end }}
+      {{- end }}
+      {{- if has "transform/ikhnos_source_scrape" $usedProcs }}
+      transform/ikhnos_source_scrape:
+        error_mode: ignore
+        metric_statements:
+          - context: resource
+            statements:
+              - set(resource.attributes["ikhnos.source"], "prometheus-scrape")
       {{- end }}
       {{- if has "transform/k8s_events" $usedProcs }}
       # What an Event is about, from its body, on the resource: its namespace, and the pod, node or workload it names, under the
@@ -719,6 +708,12 @@ data:
         metrics/app:
           receivers: {{ $cMetricsApp | toJson }}
           processors: {{ $procApp | toJson }}
+          exporters: {{ include "agent.telemetryExporterList" (dict "root" . "m" "metrics") }}
+        {{- end }}
+        {{- if $cMetricsScrape }}
+        metrics/scrape:
+          receivers: {{ $cMetricsScrape | toJson }}
+          processors: {{ $procScrape | toJson }}
           exporters: {{ include "agent.telemetryExporterList" (dict "root" . "m" "metrics") }}
         {{- end }}
         {{- if $cLogsInfra }}
