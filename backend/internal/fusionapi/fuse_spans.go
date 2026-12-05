@@ -94,6 +94,11 @@ func attachToSpans(f *Fused, opts FuseOptions, metrics, queries bool) (metricsHi
 		if r == nil || (opts.Spans.active() && !opts.Spans.keeps(sp)) {
 			continue
 		}
+		if sp.Start.IsZero() {
+			// A span that does not say when it started has no time of its own to cut its resource's series to: from the year 1
+			// it would be all of them, and the window, taken in unix nanoseconds, would not even fit.
+			continue
+		}
 		from, to := float64(sp.Start.Add(-opts.SpanPad).UnixNano())/1e9, float64(sp.End.Add(opts.SpanPad).UnixNano())/1e9
 		if metrics {
 			for _, m := range r.Metrics {

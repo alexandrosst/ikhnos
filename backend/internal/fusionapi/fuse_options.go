@@ -94,6 +94,8 @@ type SpanFilter struct {
 
 func (f SpanFilter) active() bool { return f.Service != "" || f.Status != "" || f.MinDuration > 0 }
 
+// keeps says whether the filter keeps a span. A span with no start time has no duration (DurationMs 0, see buildTrace), so a
+// minimum duration leaves it out: it cannot be shown to be as slow as asked.
 func (f SpanFilter) keeps(sp *Span) bool {
 	return (f.Service == "" || sp.Service == f.Service) && (f.Status == "" || sp.Status == f.Status) &&
 		sp.DurationMs >= float64(f.MinDuration)/float64(time.Millisecond)

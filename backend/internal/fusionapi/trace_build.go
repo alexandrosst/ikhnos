@@ -46,10 +46,17 @@ func buildTrace(id string, rss []otlpResourceSpans, s Scope) *Trace {
 			if end.Before(start) {
 				end = start
 			}
+			// A span with an end but no start (a sender that left it out) has no length that can be told: measured from the
+			// year 1 it would be the longest duration there is. It is given none, so that it neither reads as the slowest span
+			// of the trace nor passes span_min_duration.
+			duration := float64(end.Sub(start)) / float64(time.Millisecond)
+			if start.IsZero() {
+				duration = 0
+			}
 			out := &Span{
 				SpanID: normID(sp.SpanID, 16), ParentSpanID: normID(sp.ParentSpanID, 16), Name: sp.Name, Kind: spanKind(sp.Kind),
 				Service: res.Service, Namespace: res.Namespace, Pod: res.Pod, Node: res.Node, Cluster: res.Cluster, Resource: res.Key,
-				Start: start, End: end, DurationMs: float64(end.Sub(start)) / float64(time.Millisecond),
+				Start: start, End: end, DurationMs: duration,
 				Status: spanStatus(sp.Status.Code), StatusMessage: sp.Status.Message, Attributes: kvMap(sp.Attributes),
 			}
 			for _, ev := range sp.Events {

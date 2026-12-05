@@ -234,7 +234,7 @@ var ParamDefs = map[string]Param{
 	fusionapi.ParamShape:            {Type: "string", Enum: []string{fusionapi.ShapeFull, fusionapi.ShapeCompact}, Default: fusionapi.ShapeFull, Desc: "`compact` leaves `service`, `namespace`, `pod`, `node` and `cluster` out of each span: the span's `resource` key names the entry of `resources` that gives them once, for all of its spans. `full` gives each span its own copy, as a plain trace read does. For a trace of many spans the compact shape is much smaller. For the plain trace in this shape, ask for `include=none&shape=compact`."},
 	fusionapi.ParamSpanService:      {Type: "string", Desc: "Return only the spans of this service. The trace's totals (`spanCount`, `errorCount`) stay those of the whole trace and `spansOmitted` says how many were left out."},
 	fusionapi.ParamSpanStatus:       {Type: "string", Enum: []string{"error", "ok", "unset"}, Desc: "Return only the spans with this status."},
-	fusionapi.ParamSpanMinDuration:  {Type: "string", Example: "100ms", Desc: "Return only the spans at least this long."},
+	fusionapi.ParamSpanMinDuration:  {Type: "string", Example: "100ms", Desc: "Return only the spans at least this long. A span with no start time has no duration (`durationMs` 0), so it is left out."},
 
 	// the backends' own parameters, for the native mirror (what each means is in that backend's HTTP API documentation)
 	"match[]":     {Type: "string", Multi: true, Example: `{service_name="checkout"}`, Desc: "A series selector; repeat it (one per line here) for several. Only series that match any of them are considered."},

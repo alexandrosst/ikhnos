@@ -315,3 +315,50 @@ func TestAPlaceWithNoNameIsNoPlace(t *testing.T) {
 		t.Fatalf("places = %+v", p)
 	}
 }
+
+// A span with an end but no start time has no length that can be told: it is not the longest span there is (the year 1 to
+// its end), it does not pass span_min_duration, and it gets no metric points, since it has no time of its own to cut its
+// resource's series to.
+func TestASpanWithAnEndButNoStartHasNoDuration(t *testing.T) {
+	f := newFake(t)
+	tt := tempoTrace()
+	base := time.Date(2026, 10, 5, 11, 30, 0, 0, time.UTC).UnixNano()
+	scope := tt["trace"].(map[string]any)["resourceSpans"].([]any)[0].(map[string]any)["scopeSpans"].([]any)[0].(map[string]any)
+	scope["spans"] = append(scope["spans"].([]any), map[string]any{"traceId": traceHex, "spanId": "00000000000000bb",
+		"parentSpanId": "00f067aa0ba902b7", "name": "no start", "startTimeUnixNano": json.Number("0"), "endTimeUnixNano": json.Number(itoa(base + 50e6))})
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tt) }
+	tr, err := f.client().Trace(context.Background(), AllSignals(), traceHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var odd *Span
+	for _, sp := range tr.Spans {
+		if sp.Name == "no start" {
+			odd = sp
+		}
+	}
+	if odd == nil || odd.DurationMs != 0 || tr.DurationMs != 90 {
+		t.Fatalf("span %+v, trace %v ms", odd, tr.DurationMs)
+	}
+	if (SpanFilter{MinDuration: time.Millisecond}).keeps(odd) {
+		t.Fatal("a span of no known length passed span_min_duration")
+	}
+
+	// Its resource's series are cut to the spans that have a time of their own; this one gets none.
+	at := float64(base)/1e9 + 0.02
+	cart := tr.Resources[0]
+	cart.Metrics = []MetricSeries{{Name: "up", Points: []Point{{at, 1}, {float64(base)/1e9 - 1e6, 1}}}}
+	fz := &Fused{Trace: tr}
+	attachToSpans(fz, FuseOptions{SpanPad: time.Second}, true, false)
+	for _, sp := range tr.Spans {
+		if sp.Resource != cart.Key {
+			continue
+		}
+		if sp == odd && len(sp.Metrics) != 0 {
+			t.Errorf("the span with no start carries %+v", sp.Metrics)
+		}
+		if sp != odd && (len(sp.Metrics) != 1 || len(sp.Metrics[0].Points) != 1) {
+			t.Errorf("%s carries %+v", sp.Name, sp.Metrics)
+		}
+	}
+}
