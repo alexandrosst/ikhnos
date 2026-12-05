@@ -83,7 +83,7 @@ spec:
             - name: GOMEMLIMIT
               value: {{ $gml | quote }}
             {{- end }}
-            # The organisation stamped on everything the gateway takes in (transform/provenance). Managed by the server, it is
+            # The organisation stamped on everything the gateway takes in (transform/org). Managed by the server, it is
             # in the settings it writes when FUSION is turned on, and read when the gateway starts; empty stamps nothing.
             - name: IKHNOS_ORG_ID
               {{- if .Values.switch.managed }}
