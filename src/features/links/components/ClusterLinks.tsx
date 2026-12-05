@@ -28,6 +28,15 @@ const LATEST_EVERY_MS = 60_000
 function useLatest(conn: Conn, enabled: boolean, pairsKey: string) {
   const [latest, setLatest] = useState<LinksLatest | null>(null)
   const [failed, setFailed] = useState(false)
+  const connKey = `${conn.url}|${conn.org ?? ''}`
+  const [readFor, setReadFor] = useState(connKey)
+  if (readFor !== connKey) {
+    // Adjusting state while rendering, the documented way to follow a prop: the figures belong to the organisation they were read for,
+    // so after a switch none are shown until the new one's arrive, rather than the last one's under the same cluster names.
+    setReadFor(connKey)
+    setLatest(null)
+    setFailed(false)
+  }
   useEffect(() => {
     if (!enabled) return
     let stopped = false

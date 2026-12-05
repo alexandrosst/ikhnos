@@ -29,6 +29,9 @@ interface HistoryView {
 }
 
 let ticket = 0
+// The list of recorded moments belongs to one organisation: live() (also run on a switch of organisation and on sign-out) drops it and
+// takes a new number, so a list still being read for the organisation left cannot arrive after it and be stepped through in the next one.
+let pointsTicket = 0
 
 export const useHistoryView = create<HistoryView>((set) => ({
   at: null,
@@ -39,8 +42,11 @@ export const useHistoryView = create<HistoryView>((set) => ({
   refusedAt: 0,
 
   loadPoints: async (c) => {
+    const mine = pointsTicket
     try {
-      set({ points: (await api.history(c)).points })
+      const { points } = await api.history(c)
+      if (mine !== pointsTicket) return
+      set({ points })
     } catch {
       /* stepping is a convenience; the banner works without it */
     }
@@ -63,7 +69,10 @@ export const useHistoryView = create<HistoryView>((set) => ({
 
   live: () => {
     ticket++
-    set({ at: null, snapshot: null, agents: [], loading: false, error: undefined })
+    pointsTicket++
+    // The banner reads the list again the next time a moment is chosen (it does so whenever it holds none), so it is never another
+    // organisation's, nor one that stopped growing an hour ago.
+    set({ at: null, snapshot: null, agents: [], loading: false, error: undefined, points: [] })
   },
 }))
 

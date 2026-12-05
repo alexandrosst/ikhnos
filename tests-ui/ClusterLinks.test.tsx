@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ClusterLinks from '@/features/links/components/ClusterLinks'
 import { api } from '@/lib/api'
@@ -753,5 +753,16 @@ describe('ClusterLinks', () => {
       pick('Second cluster', 'cloud-us')
       expect(screen.queryByTestId('pair-overlay')).toBeNull()
     })
+  })
+
+  it('after a switch of organisation the previous one\'s figures are not shown under the same cluster names', async () => {
+    seed('admin', [{ a: 'c-eu', b: 'c-us' }])
+    const spy = vi.spyOn(api, 'linksLatest').mockResolvedValue(answer({ pairs: [{ a: 'c-eu', b: 'c-us', rttSeconds: 0.012, lossAToB: 0, probedAt: NOW }] }))
+    render(<ClusterLinks />)
+    expect(await within(await screen.findByTestId('pair-row')).findByTestId('latest')).toHaveTextContent('round trip 12 ms')
+    // The other organisation's answer has not come back yet: until it does, nothing is known about its pairs.
+    spy.mockImplementation(() => new Promise(() => {}))
+    act(() => useServer.setState({ orgId: 'org2', orgs: [{ id: 'org2', name: 'Other', role: 'admin' }] } as never))
+    expect(screen.queryByText(/round trip 12 ms/)).toBeNull()
   })
 })

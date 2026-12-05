@@ -14,12 +14,14 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, selfTelemetry: (...a: unknown[]) => selfTelemetry(...(a as [])) } }
 })
+// The organisation in use: a test switches it to check that nothing read for the previous one stays on screen.
+let org = 'o'
 vi.mock('@/store/server', () => ({
   useServer: (selector?: (s: { status: string; isAdmin: () => boolean }) => unknown) => {
     const state = { status: 'connected', isAdmin: () => true }
     return selector ? selector(state) : state
   },
-  useConn: () => ({ url: '', org: 'o' }),
+  useConn: () => ({ url: '', org }),
 }))
 
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString()
@@ -171,6 +173,37 @@ describe('SystemHealthPage - full data', () => {
   })
 })
 
+describe('SystemHealthPage - switching organisation', () => {
+  beforeEach(() => {
+    selfTelemetry.mockReset()
+    org = 'o'
+  })
+
+  test('the previous organisation\'s figures leave at once, and a slow answer for it never comes back over the new one\'s', async () => {
+    selfTelemetry.mockResolvedValueOnce([fullAgent])
+    const { rerender } = renderPage()
+    expect(await screen.findByText('edge-cluster')).toBeInTheDocument()
+
+    // Another organisation, whose read is slow: nothing of the first one is shown meanwhile.
+    org = 'p'
+    let finishP!: (rows: SelfTelemetryEntity[]) => void
+    selfTelemetry.mockImplementationOnce(() => new Promise((r) => (finishP = r)))
+    rerender(<SystemHealthPage />)
+    expect(screen.queryByText('edge-cluster')).toBeNull()
+
+    // A third one before that read came back, whose read answers first: the slower one, for the organisation left, must not land.
+    org = 'q'
+    let finishQ!: (rows: SelfTelemetryEntity[]) => void
+    selfTelemetry.mockImplementationOnce(() => new Promise((r) => (finishQ = r)))
+    rerender(<SystemHealthPage />)
+    await act(async () => finishQ([bareAgent]))
+    expect(await screen.findByText('bare-metal')).toBeInTheDocument()
+    await act(async () => finishP([fullAgent]))
+    expect(screen.queryByText('edge-cluster')).toBeNull()
+    expect(screen.getByText('bare-metal')).toBeInTheDocument()
+  })
+})
+
 describe('SystemHealthPage - polling', () => {
   beforeEach(() => {
     selfTelemetry.mockReset()
@@ -208,6 +241,19 @@ describe('SystemHealthPage - polling', () => {
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
     await tick(15_000)
     expect(selfTelemetry).toHaveBeenCalledTimes(2)
+  })
+
+  test('a slow poll that answers after a later one does not bring back its older figures', async () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    let finishSlow!: (rows: SelfTelemetryEntity[]) => void
+    selfTelemetry.mockReset()
+    selfTelemetry.mockImplementationOnce(() => new Promise((r) => (finishSlow = r))).mockResolvedValueOnce([bareAgent])
+    renderPage()
+    await tick(15_000) // the next poll leaves, and answers, while the first is still out
+    expect(await screen.findByText('bare-metal')).toBeInTheDocument()
+    await act(async () => finishSlow([fullAgent]))
+    expect(screen.queryByText('edge-cluster')).toBeNull()
+    expect(screen.getByText('bare-metal')).toBeInTheDocument()
   })
 
   test('stops polling once the page unmounts', async () => {

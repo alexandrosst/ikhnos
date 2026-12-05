@@ -1,5 +1,5 @@
 import { ChartLine, ExternalLink } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import EntityHealthCard from '@/features/health/components/EntityHealthCard'
 import { buttonClass } from '@/components/ui/buttonClass'
@@ -73,7 +73,8 @@ export default function SystemHealthPage() {
       </>
     )
   }
-  return <Connected conn={conn} />
+  // Keyed by the organisation: what was read for the one left must not stay on screen, under the new one's name, until its first answer.
+  return <Connected key={conn.org ?? ''} conn={conn} />
 }
 
 function entityOrder(a: SelfTelemetryEntity, b: SelfTelemetryEntity): number {
@@ -84,13 +85,19 @@ function entityOrder(a: SelfTelemetryEntity, b: SelfTelemetryEntity): number {
 function Connected({ conn }: { conn: Conn }) {
   const [entities, setEntities] = useState<SelfTelemetryEntity[] | null>(null)
   const [error, setError] = useState<string>()
+  // Only the newest read may write its answer, and none after the page is gone: a slow poll that left before a quicker one must not
+  // land after it and bring back older figures.
+  const newest = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++newest.current
     try {
       const rows = await api.selfTelemetry(conn)
+      if (mine !== newest.current) return
       setEntities(rows)
       setError(undefined)
     } catch (e) {
+      if (mine !== newest.current) return
       // The copy already held stays visible; the next poll tries again - the same convention
       // store/server.ts's own refresh() uses for a transient hiccup, rather than yanking a working
       // dashboard blank over one missed poll.
@@ -99,9 +106,13 @@ function Connected({ conn }: { conn: Conn }) {
   }, [conn])
 
   useEffect(() => {
+    const reads = newest
     void load()
     const id = setInterval(() => document.visibilityState === 'visible' && void load(), POLL_MS)
-    return () => clearInterval(id)
+    return () => {
+      clearInterval(id)
+      reads.current++ // a read still out when the page goes (or the connection changes) is no longer the newest
+    }
   }, [load])
 
   return (
