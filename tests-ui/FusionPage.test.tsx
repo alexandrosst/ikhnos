@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -88,6 +89,21 @@ describe('FusionPage', () => {
     ])
     expect(within(nav).getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByTestId('fusion-access')).toBeInTheDocument()
+  })
+
+  // jsdom lays nothing out, so this checks the rules that keep the row from scrolling up and down: a box that scrolls sideways scrolls
+  // the other way too unless told not to, and an underline drawn below its edge (over a border) made it one pixel too tall.
+  test('the row of sections scrolls only sideways: it never shows a vertical scrollbar', async () => {
+    renderAt('/fusion')
+    const nav = await screen.findByTestId('fusion-sections')
+    expect(nav).toHaveClass('tab-links')
+    expect(nav.className).not.toMatch(/\b(border-b|overflow-x-auto|overflow-auto|h-\d+)\b/)
+    const css = readFileSync('src/index.css', 'utf8')
+    const rule = (sel: string) => css.split('\n').find((l) => l.startsWith(`${sel} {`)) ?? ''
+    expect(rule('.tab-links')).toMatch(/overflow-x: auto;/)
+    expect(rule('.tab-links')).toMatch(/overflow-y: hidden;/)
+    expect(rule('.tab-links')).not.toMatch(/border/)
+    expect(rule('.tab-link::after')).toMatch(/bottom: 0;/)
   })
 
   test('the status beside the tabs is the word, and when data last arrived; the live region carries only the word', async () => {

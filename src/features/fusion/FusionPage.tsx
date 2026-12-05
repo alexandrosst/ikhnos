@@ -28,7 +28,7 @@ const TABS = [
  *  address says which is open and Back goes to the one before. */
 function SectionTabs() {
   return (
-    <nav className="flex w-fit max-w-full overflow-x-auto border-b border-nb-850" aria-label="FUSION sections">
+    <nav className="tab-links flex w-fit max-w-full" aria-label="FUSION sections" data-testid="fusion-sections">
       {TABS.map(({ to, end, label, icon: Icon }) => (
         <NavLink key={to} to={to} end={end} className={({ isActive }) => clsx('tab-link', tabClass(isActive))}>
           <Icon size={ICON_SM} className="hidden sm:block" aria-hidden /> {label}
