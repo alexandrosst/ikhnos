@@ -16,26 +16,6 @@ type Install struct {
 	TelemetryExport bool
 }
 
-// SetInstall records what the chart switched on.
-func (m *Meter) SetInstall(i Install) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	m.install = i
-	m.mu.Unlock()
-}
-
-// Install is what SetInstall recorded; the zero value for a nil meter (Cluster links is off).
-func (m *Meter) Install() Install {
-	if m == nil {
-		return Install{}
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.install
-}
-
 // noteProberSeen records that the prober just made a valid request for the peers.
 func (m *Meter) noteProberSeen() {
 	now := m.now()

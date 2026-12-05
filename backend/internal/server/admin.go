@@ -526,7 +526,7 @@ func (a *Admin) info(w http.ResponseWriter, r *http.Request) {
 		// (empty when the command names a chart elsewhere) and where the image comes from (this organisation's
 		// Settings → Installation, else the server's flags; empty registry: the chart's built-in names).
 		// chartVersion is the version a `--version` flag must say - the one the release pipeline published this build's
-		// chart under (agentChartVersion), NOT chart.Version(): the browser builds several commands itself from this
+		// chart under (agentChartVersion), NOT chart.Agent.Version(): the browser builds several commands itself from this
 		// field, and the bundled Chart.yaml literal can name an old chart whose values schema rejects what this build
 		// sends (helm: "Additional property ... is not allowed").
 		Install: infoInstallDoc{ChartFile: a.AgentChartFile(), ChartRef: a.AgentRef(img), ChartVersion: a.AgentVersion(), ImagesConfigured: img.Configured(), ImageRegistry: img.Registry, ImageTag: img.Tag, ImageDigest: img.Digest}})
@@ -548,13 +548,6 @@ func (a *Admin) CheckInstallConfig() error {
 		return fmt.Errorf("the regional operator's install command cannot be written (check --chart-ref and the chart version): %w", err)
 	}
 	return nil
-}
-
-// installConfigError is a command this server cannot write, because of how it was set up: logged, and told without the setting.
-func (a *Admin) installConfigError(err error) error { return installcfg.ConfigError(a.C.Log, err) }
-
-func (a *Admin) reasoned(w http.ResponseWriter, r *http.Request, do func(reason string) error) {
-	httpkit.Reasoned(w, r, a.C.Log, do)
 }
 
 // ---- static UI with SPA fallback ----

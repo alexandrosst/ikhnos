@@ -905,11 +905,6 @@ func TestWellKnownPort(t *testing.T) {
 	if name, isDB := wellKnownPort(54321); name != "" || isDB {
 		t.Errorf("an unlisted port must guess nothing: %q %v", name, isDB)
 	}
-	// dbPort is kept only as the narrower, pre-existing "is this a database port" question ExternalEndpoint.Kind
-	// still asks; it must agree with wellKnownPort's own isDatabase bit rather than drifting into its own list.
-	if !dbPort(6379) || dbPort(80) {
-		t.Error("dbPort must track wellKnownPorts' isDatabase bit")
-	}
 }
 
 func TestExternalKnownRangeSetsIdentityAndAggregates(t *testing.T) {

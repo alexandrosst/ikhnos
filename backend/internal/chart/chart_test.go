@@ -39,11 +39,11 @@ func unpack(t *testing.T, b []byte, to string) []string {
 }
 
 func TestPackageIsAChartHelmAccepts(t *testing.T) {
-	b, err := Package()
+	b, err := Agent.Package()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b2, _ := Package()
+	b2, _ := Agent.Package()
 	if !bytes.Equal(b, b2) {
 		t.Fatal("packaging must give the same bytes every time")
 	}
@@ -63,8 +63,8 @@ func TestPackageIsAChartHelmAccepts(t *testing.T) {
 			t.Fatalf("%s is missing from the package", n)
 		}
 	}
-	if Filename() != "ikhnos-agent-"+Version()+".tgz" || Version() == "0.0.0" {
-		t.Fatalf("filename/version wrong: %s %s", Filename(), Version())
+	if Filename() != "ikhnos-agent-"+Agent.Version()+".tgz" || Agent.Version() == "0.0.0" {
+		t.Fatalf("filename/version wrong: %s %s", Filename(), Agent.Version())
 	}
 	// When helm is on the machine, let it judge the archive itself.
 	if h, err := exec.LookPath("helm"); err == nil {

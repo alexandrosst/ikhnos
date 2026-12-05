@@ -32,7 +32,6 @@
 #
 # A file added to the package must be added here, in the same change: a test fails otherwise.
 admin.go                        shell
-admin_agents.go shell
 admin_fusion_proxy.go shell
 admin_images.go                 shell
 docs.go shell
@@ -45,7 +44,6 @@ fusion_extras_topology.go shell
 fusion_guard.go shell
 fusion_selfmetrics.go shell
 fusion_ui_access.go shell
-graph_api.go shell
 kernel_bridge.go                kernel
 links_wire.go shell
 metrics.go                      shell

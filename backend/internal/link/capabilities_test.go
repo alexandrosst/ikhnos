@@ -59,19 +59,9 @@ func TestTheMeterNoticesTheProberOnlyForAValidRequest(t *testing.T) {
 	}
 }
 
-func TestWhatTheInstallCanDoIsKeptAndANilMeterIsOff(t *testing.T) {
+func TestANilMeterIsOff(t *testing.T) {
 	var none *Meter
-	none.SetInstall(Install{Probe: true})
-	if none.Install() != (Install{}) || !none.ProberSeen().IsZero() {
+	if !none.ProberSeen().IsZero() {
 		t.Fatal("a nil meter reports something")
-	}
-	m := NewMeter(NewPeers())
-	if m.Install() != (Install{}) {
-		t.Fatal("the zero install is nothing on")
-	}
-	want := Install{Probe: true, Capacity: true, TelemetryExport: true}
-	m.SetInstall(want)
-	if m.Install() != want {
-		t.Fatalf("%+v", m.Install())
 	}
 }

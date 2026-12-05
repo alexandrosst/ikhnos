@@ -11,7 +11,6 @@ import (
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
 	"ikhnos/internal/facts"
 	"ikhnos/internal/install"
-	"ikhnos/internal/operators"
 	"ikhnos/internal/store"
 )
 
@@ -204,12 +203,6 @@ type HostAddr struct {
 
 // hubHosts finds the clusters of the approved agents, from what the hub holds of them.
 type hubHosts struct{ *Hub }
-
-// operatorHost finds the cluster the operator with this id runs in. The second result is false when no approved
-// agent has reported its Deployment.
-func (h hubHosts) operatorHost(ctx context.Context, operatorID string) (operatorHost, bool) {
-	return h.workloadHost(ctx, operatorNamespace, operators.OperatorServiceName(operatorID))
-}
 
 // workloadHost finds the cluster a Deployment runs in, from what the approved agents report about their clusters.
 // The regional operators are all in ikhnos-system under a name worked out from their id; the central operator's

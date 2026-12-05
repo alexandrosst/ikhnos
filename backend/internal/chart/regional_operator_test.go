@@ -46,7 +46,7 @@ func TestRegionalOperatorPackageIsAChartHelmAccepts(t *testing.T) {
 	if Filename() == RegionalOperator.Filename() {
 		t.Fatal("the two charts must not collide on filename")
 	}
-	if ab, err := Package(); err != nil || len(ab) == 0 {
+	if ab, err := Agent.Package(); err != nil || len(ab) == 0 {
 		t.Fatalf("Agent.Package() regressed: %v", err)
 	}
 

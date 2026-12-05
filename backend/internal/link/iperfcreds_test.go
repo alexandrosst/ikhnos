@@ -246,7 +246,7 @@ func TestTheProberGetsItsClientCredentialsSealedAndOnlyWhenItAsks(t *testing.T) 
 		t.Fatalf("dropped %v, iperf %v", dropped, p.List()[0].Iperf)
 	}
 	// Not asking (an older prober, or an install with a Secret of its own): the list alone.
-	d2, err := FetchPeers(context.Background(), r.srv.Client(), r.srv.URL, peersSecretT, r.now)
+	d2, err := FetchPeersWith(context.Background(), r.srv.Client(), r.srv.URL, peersSecretT, r.now, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestTheResponderGetsItsServerCredentialsAndNothingElseCanAsk(t *testing.T) 
 	if _, err := FetchIperfServer(context.Background(), r.srv.Client(), r.srv.URL, peersSecretT, r.now); err == nil {
 		t.Error("the prober's secret fetched the server credentials")
 	}
-	if _, err := FetchPeers(context.Background(), r.srv.Client(), r.srv.URL, testRequestSecr, r.now); err == nil {
+	if _, err := FetchPeersWith(context.Background(), r.srv.Client(), r.srv.URL, testRequestSecr, r.now, false); err == nil {
 		t.Error("the responder's secret fetched the peer list")
 	}
 }

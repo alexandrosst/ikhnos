@@ -104,7 +104,7 @@ func everyTelemetry(c choice) *install.ResourceTelemetry {
 // the values a resource makes (controller.Spec.Values), so that the test holds the controller to what it really installs.
 func agentObjects(t *testing.T, c choice) []object {
 	t.Helper()
-	b, err := Package()
+	b, err := Agent.Package()
 	if err != nil {
 		t.Fatal(err)
 	}

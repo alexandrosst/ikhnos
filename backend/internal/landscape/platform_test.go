@@ -2,7 +2,6 @@ package landscape
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
@@ -11,8 +10,6 @@ import (
 	"ikhnos/internal/decisionloop"
 	"ikhnos/internal/kernel"
 	"ikhnos/internal/operators"
-	"ikhnos/internal/pki"
-	"ikhnos/internal/store"
 	"ikhnos/internal/telemetry"
 
 	"google.golang.org/grpc/codes"
@@ -24,11 +21,6 @@ func wrap(k *kernel.Core) *Service {
 	ops := operators.NewService(k)
 	tel := telemetry.NewService(k, ops)
 	return NewService(k, agents.NewService(k, ops, tel), connectivity.NewService(k), decisionloop.NewService(k))
-}
-
-// newCore returns a Service scoped to org (see kernel.NewCore).
-func newCore(st store.Store, ca *pki.CA, org string, log *slog.Logger) *Service {
-	return wrap(kernel.NewCore(st, ca, org, log))
 }
 
 // ForOrg returns a view of the same server scoped to one organisation.

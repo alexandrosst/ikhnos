@@ -179,13 +179,8 @@ func (p Policy) CheckTarget(host string, port int) error {
 // Dialer is what Probe connects with; tests replace it.
 type Dialer func(ctx context.Context, network, addr string) (net.Conn, error)
 
-// Probe times `samples` connections to t. A host name is resolved once, and each address it
+// Probe times `samples` connections to t under the policy. A host name is resolved once, and each address it
 // resolves to is checked again, so a name that points at a forbidden address is refused as well.
-func Probe(ctx context.Context, t Target, samples int, timeout time.Duration, dial Dialer, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) (Result, error) {
-	return currentPolicy().Probe(ctx, t, samples, timeout, dial, resolve)
-}
-
-// Probe is the package function with an explicit policy.
 func (p Policy) Probe(ctx context.Context, t Target, samples int, timeout time.Duration, dial Dialer, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) (Result, error) {
 	if err := p.CheckTarget(t.Host, t.Port); err != nil {
 		return Result{}, err

@@ -149,11 +149,11 @@ func (p *pinRig) agentCommands() {
 	a := p.admin(nil)
 	for _, i := range images {
 		for _, tier := range []int{0, 1, 2} {
-			p.add(a, fmt.Sprintf("agent/upgrade/%s/tier%d", i.name, tier), "agent", p.ok(a.upgradeCommand(i.img, tier, "", "")))
+			p.add(a, fmt.Sprintf("agent/upgrade/%s/tier%d", i.name, tier), "agent", p.ok(landscape.UpgradeCommand(&a.Settings, i.img, tier, "", "")))
 		}
-		p.add(a, "agent/upgrade/"+i.name+"/named", "agent", p.ok(a.upgradeCommand(i.img, 2, "apps-team", "obs-agent")))
+		p.add(a, "agent/upgrade/"+i.name+"/named", "agent", p.ok(landscape.UpgradeCommand(&a.Settings, i.img, 2, "apps-team", "obs-agent")))
 	}
-	p.add(a, "agent/upgrade/unsafe-names-are-not-trusted", "agent", p.ok(a.upgradeCommand(kernel.ImageConfig{}, 2, "ns; rm -rf /", "rel$(id)")))
+	p.add(a, "agent/upgrade/unsafe-names-are-not-trusted", "agent", p.ok(landscape.UpgradeCommand(&a.Settings, kernel.ImageConfig{}, 2, "ns; rm -rf /", "rel$(id)")))
 	for _, c := range []struct{ name, ns, rel string }{{"unreported", "", ""}, {"namespace-only", "apps-team", ""}, {"named", "apps-team", "obs-agent"}} {
 		helm, secret, _, err := agents.TeardownCommands(c.ns, c.rel)
 		if err != nil {

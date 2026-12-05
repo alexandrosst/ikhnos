@@ -12,7 +12,7 @@ import (
 // (not its spec: a patch of the object itself would let it change where the telemetry goes). An agent
 // installed with Helm has nothing of the kind.
 func TestAnAgentTheControllerKeepsMayPatchTheStatusOfItsOwnResourceAndNothingElseOfIt(t *testing.T) {
-	b, err := Package()
+	b, err := Agent.Package()
 	if err != nil {
 		t.Fatal(err)
 	}

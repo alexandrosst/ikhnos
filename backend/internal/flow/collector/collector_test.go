@@ -170,7 +170,7 @@ func TestRunSkipsRealCollectionWhilePausedAndResumesPromptly(t *testing.T) {
 	src := &fake{method: "ebpf", bytes: true}
 	// 300ms, not the production 30s, so the test runs quickly - but still well over a second between
 	// real attempts (PauseBackoffTicks*every = 1.2s) so two real attempts never land on the same
-	// whole-second timestamp and collide in the replay cache (see Sign/ReplayCache), which would
+	// whole-second timestamp and collide in the replay cache (see probe.SignContext/ReplayCache), which would
 	// otherwise make every real attempt fail and defeat the very backoff this test is checking.
 	every := 300 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())

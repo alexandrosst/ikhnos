@@ -48,10 +48,6 @@ func newTopoIndex(v *TopologyView) *topoIndex {
 // and cluster it carries. One that names no namespace or cluster matches by the rest only when that leaves a single service;
 // with several it matches none, and ambiguous says so, rather than the match being whichever service came first. A resource
 // that does carry its whole key can only fit the services of that key.
-func (v *TopologyView) matchService(r *Resource) (sv *TopoService, ambiguous bool) {
-	return newTopoIndex(v).matchService(r)
-}
-
 func (ix *topoIndex) matchService(r *Resource) (sv *TopoService, ambiguous bool) {
 	if r.Service == "" {
 		return nil, false

@@ -12,13 +12,9 @@ func wl(namespace string, labels, annotations map[string]string) *W {
 	return &W{Namespace: namespace, Labels: labels, Annotations: annotations}
 }
 
-func TestApplicationForIsTheStrongestCandidate(t *testing.T) {
+func TestTheStrongestCandidateComesFirst(t *testing.T) {
 	w := wl("shop", map[string]string{"ikhnos.io/application": "checkout", "app.kubernetes.io/part-of": "shop-suite"}, nil)
-	got := applicationFor(w)
-	cands := applicationCandidates(w)
-	if got != cands[0] {
-		t.Errorf("applicationFor should return applicationCandidates()[0], got %+v vs %+v", got, cands[0])
-	}
+	got := applicationCandidates(w)[0]
 	if got.name != "checkout" || got.origin != OriginExplicit {
 		t.Errorf("expected the explicit label to win, got %+v", got)
 	}
@@ -45,7 +41,7 @@ func TestApplicationCandidatesListsEveryTierThatMatched(t *testing.T) {
 }
 
 func TestApplicationCandidatesArgoTrackingIdFallsThroughWhenMalformed(t *testing.T) {
-	// No colon in the tracking id: applicationFor used to fall through to the instance label, and the
+	// No colon in the tracking id: the first match falls through to the instance label, and the
 	// candidate list must keep doing the same thing, not silently drop the Argo tier.
 	w := wl("shop", map[string]string{"argocd.argoproj.io/instance": "checkout-argo"}, map[string]string{"argocd.argoproj.io/tracking-id": "malformed-no-colon"})
 	cands := applicationCandidates(w)

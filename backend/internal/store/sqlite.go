@@ -731,14 +731,7 @@ func (s *SQLite) Touch(ctx context.Context, org, id, ip, version, k8sVersion str
 	return err
 }
 
-func needOne(res sql.Result) error {
-	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrBadState
-	}
-	return nil
-}
-
-// needOneIn is needOne for a change addressed by an id inside an organisation. When nothing changed it tells "there is no such
+// needOneIn checks that a change addressed by an id inside an organisation changed exactly one row. When nothing changed it tells "there is no such
 // row in this organisation" (ErrNotFound, which is also what another organisation's row looks like) from "the row is there and
 // not in a state that allows this" (ErrBadState). table is one of the store's own table names, never input.
 func needOneIn(ctx context.Context, tx *sql.Tx, res sql.Result, table, org, id string) error {

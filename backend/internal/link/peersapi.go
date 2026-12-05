@@ -65,7 +65,7 @@ type PeerDoc struct {
 	Throughput                bool   `json:"throughput,omitempty"`
 	ThroughputIntervalSeconds uint32 `json:"throughput_interval_seconds,omitempty"`
 	ThroughputBudgetBytes     uint64 `json:"throughput_budget_bytes,omitempty"`
-	// Iperf are the credentials of the tests towards this peer, filled in by FetchPeers from PeersDoc.IperfSealed. Never
+	// Iperf are the credentials of the tests towards this peer, filled in by FetchPeersWith from PeersDoc.IperfSealed. Never
 	// marshalled: they cross the network only sealed.
 	Iperf *IperfClient `json:"-"`
 }
@@ -174,13 +174,8 @@ func (m *Meter) peersHandler() http.HandlerFunc {
 	}
 }
 
-// FetchPeers asks the agent at url (scheme, host and port) for the peers to measure.
-func FetchPeers(ctx context.Context, hc *http.Client, url string, secret []byte, now time.Time) (PeersDoc, error) {
-	return FetchPeersWith(ctx, hc, url, secret, now, false)
-}
-
-// FetchPeersWith is FetchPeers; with iperf the request also asks for the client credentials of the throughput tests, which come
-// back sealed and are opened into each PeerDoc.Iperf.
+// FetchPeersWith asks the agent at url (scheme, host and port) for the peers to measure. With iperf the request also asks for the
+// client credentials of the throughput tests, which come back sealed and are opened into each PeerDoc.Iperf.
 func FetchPeersWith(ctx context.Context, hc *http.Client, url string, secret []byte, now time.Time, iperf bool) (PeersDoc, error) {
 	var body []byte
 	if iperf {

@@ -24,17 +24,11 @@ type appRef struct {
 	name, origin, confidence, signal string
 }
 
-// applicationFor decides which application a workload belongs to: the strongest match from
-// applicationCandidates. Everything here works from labels and annotations alone; nothing needs a
-// service mesh or any other tool to be installed.
-func applicationFor(w *ikhnosv1.WorkloadFacts) appRef {
-	return applicationCandidates(w)[0]
-}
-
 // applicationCandidates tries every grouping rule against the workload, strongest first, instead of
-// stopping at the first match: applicationFor uses only the first result, and the rest are offered as
-// alternatives a person can regroup onto instead of the winning one, without typing a name by hand.
-// Always returns at least one candidate (the namespace fallback never fails to match).
+// stopping at the first match: the first result is the application the workload belongs to, and the rest
+// are offered as alternatives a person can regroup onto instead of the winning one, without typing a name
+// by hand. Always returns at least one candidate (the namespace fallback never fails to match). Everything
+// here works from labels and annotations alone; nothing needs a service mesh or any other tool to be installed.
 func applicationCandidates(w *ikhnosv1.WorkloadFacts) []appRef {
 	l, a := w.Labels, w.Annotations
 	var out []appRef
@@ -42,7 +36,7 @@ func applicationCandidates(w *ikhnosv1.WorkloadFacts) []appRef {
 		out = append(out, appRef{v, OriginExplicit, "high", "label ikhnos.io/application=" + v})
 	}
 	// Argo CD's tracking id looks like "<app>:<group>/<kind>:<namespace>/<name>". A malformed one (no
-	// colon) is not usable, so the instance label is tried next, same as applicationFor used to fall through.
+	// colon) is not usable, so the instance label is tried next, same as the first match falls through.
 	switch v := a["argocd.argoproj.io/tracking-id"]; {
 	case v != "" && strings.Index(v, ":") > 0:
 		out = append(out, appRef{v[:strings.Index(v, ":")], OriginArgo, "high", "annotation argocd.argoproj.io/tracking-id"})

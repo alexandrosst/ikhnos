@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -457,15 +456,6 @@ func TestHeartbeatEndpointThrottlesFailuresPerAddressButNeverAGoodOperator(t *te
 	if rec := a.beat(hb, nil, fromIP("10.9.9.9")); rec.Code != 200 {
 		t.Fatalf("a successful heartbeat is never counted against the failure limit: %d", rec.Code)
 	}
-}
-
-func jsonMap(t *testing.T, b []byte) map[string]any {
-	t.Helper()
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatalf("not JSON: %q", b)
-	}
-	return m
 }
 
 func TestOperatorsHTTPHealthShapeAndHeartbeatEnableRoute(t *testing.T) {

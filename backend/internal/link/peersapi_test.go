@@ -29,7 +29,7 @@ func peersServer(t *testing.T, enable bool) (*httptest.Server, *Meter) {
 
 func TestTheProberCanFetchThePeersAndNothingElseCan(t *testing.T) {
 	srv, _ := peersServer(t, true)
-	d, err := FetchPeers(context.Background(), srv.Client(), srv.URL, testSecret, time.Now())
+	d, err := FetchPeersWith(context.Background(), srv.Client(), srv.URL, testSecret, time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestTheProberCanFetchThePeersAndNothingElseCan(t *testing.T) {
 	flowSecret := []byte("the-flow-secret-of-the-collectors")
 	if got := post(func(r *http.Request) {
 		ts := r.Header.Get(probe.HeaderTime)
-		r.Header.Set(probe.HeaderSig, probe.Sign(flowSecret, ts, ProberNode, nil))
+		r.Header.Set(probe.HeaderSig, probe.SignContext("", flowSecret, ts, ProberNode, nil))
 	}); got != http.StatusUnauthorized {
 		t.Errorf("signed with the flow secret, as a flow report: %d", got)
 	}
@@ -86,7 +86,7 @@ func TestTheProberCanFetchThePeersAndNothingElseCan(t *testing.T) {
 	}
 	if got := post(func(r *http.Request) {
 		ts := r.Header.Get(probe.HeaderTime)
-		r.Header.Set(probe.HeaderSig, probe.Sign(testSecret, ts, ProberNode, nil))
+		r.Header.Set(probe.HeaderSig, probe.SignContext("", testSecret, ts, ProberNode, nil))
 	}); got != http.StatusUnauthorized {
 		t.Errorf("a flow-report MAC replayed as a peers request: %d", got)
 	}
@@ -131,14 +131,14 @@ func TestAPeersRequestIsNotValidAsAFlowReport(t *testing.T) {
 	if err := probe.Verify(testSecret, ts, ProberNode, sig, nil, now); err == nil {
 		t.Fatal("a peers request verifies as a flow report")
 	}
-	if sig == probe.Sign(testSecret, ts, ProberNode, nil) {
+	if sig == probe.SignContext("", testSecret, ts, ProberNode, nil) {
 		t.Fatal("the two MACs are equal")
 	}
 }
 
 func TestThePeersPathDoesNotExistUnlessEnabled(t *testing.T) {
 	srv, _ := peersServer(t, false)
-	if _, err := FetchPeers(context.Background(), srv.Client(), srv.URL, testSecret, time.Now()); err == nil {
+	if _, err := FetchPeersWith(context.Background(), srv.Client(), srv.URL, testSecret, time.Now(), false); err == nil {
 		t.Fatal("the agent answered without having been told to")
 	}
 }
@@ -149,7 +149,7 @@ func TestAnAgentAnswerThatIsNotAPeerListIsRefused(t *testing.T) {
 		"bad address": `{"cluster_id":"c","peers":[{"id":"a","addresses":["not-an-ip"]}]}`,
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(body)) }))
-		if _, err := FetchPeers(context.Background(), srv.Client(), srv.URL, testSecret, time.Now()); err == nil {
+		if _, err := FetchPeersWith(context.Background(), srv.Client(), srv.URL, testSecret, time.Now(), false); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		srv.Close()

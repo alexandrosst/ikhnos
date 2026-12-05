@@ -13,7 +13,7 @@ import (
 // An agent that a controller keeps has the link hub whenever its resource turns the cluster-links signal on, and none without it: the
 // hub is part of cluster links, not a field of the resource.
 func TestAResourceWithClusterLinksGetsTheLinkHub(t *testing.T) {
-	b, err := Package()
+	b, err := Agent.Package()
 	if err != nil {
 		t.Fatal(err)
 	}

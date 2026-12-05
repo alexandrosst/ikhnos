@@ -20,7 +20,7 @@ type infoDoc struct {
 	// (empty when the command names a chart elsewhere) and where the image comes from (this organisation's
 	// Settings → Installation, else the server's flags; empty registry: the chart's built-in names).
 	// ChartVersion is the version a `--version` flag must say - the one the release pipeline published this build's
-	// chart under (agentChartVersion), NOT chart.Version(): the browser builds several commands itself from this
+	// chart under (agentChartVersion), NOT chart.Agent.Version(): the browser builds several commands itself from this
 	// field, and the bundled Chart.yaml literal can name an old chart whose values schema rejects what this build
 	// sends (helm: "Additional property ... is not allowed").
 	Install          infoInstallDoc `json:"install"`

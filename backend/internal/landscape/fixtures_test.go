@@ -116,17 +116,6 @@ func (e *env) enrollCoded(t *testing.T, fingerprint string) coded {
 	return testkit.EnrollCoded(t, e.ctx, e.core.Agents, fingerprint)
 }
 
-// enrollCodedWith sends an enrollment with the given token; key (a CSR made earlier) and code are reused for a retry.
-func (e *env) enrollCodedWith(t *testing.T, token, fingerprint string, csrDER []byte, code string) coded {
-	t.Helper()
-	return testkit.EnrollCodedWith(t, e.ctx, e.core.Agents, token, fingerprint, csrDER, code)
-}
-
-func (e *env) tryEnroll(t *testing.T, token, fingerprint string, csrDER []byte, code string) (coded, error) {
-	t.Helper()
-	return testkit.TryEnroll(t, e.ctx, e.core.Agents, token, fingerprint, csrDER, code)
-}
-
 // ---- from fake_agent_test.go ----
 
 // fakeAgent is the scripted agent of testkit with the server's side of it: what the sync hub in front of the test's gRPC listener has
@@ -355,28 +344,7 @@ func newHubRig(t *testing.T) *hubRig {
 
 // ---- from applications_graph_test.go ----
 
-// ---- from grpc_test.go ----
-
-// dialProxied is r.dial, but first writes a v1 PROXY protocol line declaring proxiedIP on the raw TCP
-// connection, the way a load balancer configured to send it would - before grpc-go layers TLS on top of
-// the same connection.
-func (r *rig) dialProxied(t *testing.T, cfg *tls.Config, proxiedIP string) *grpc.ClientConn {
-	t.Helper()
-	return testkit.DialProxied(t, r.addr, cfg, proxiedIP)
-}
-
 // ---- from history_test.go ----
-
-// ---- from linkcreds_test.go ----
-
-func (cr *credRig) rows(t *testing.T) []store.LinkCredential {
-	t.Helper()
-	rows, err := cr.st.ListLinkCredentials(cr.ctx, "org-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rows
-}
 
 // ---- from paths_links_test.go ----
 

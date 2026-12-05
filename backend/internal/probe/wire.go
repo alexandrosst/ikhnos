@@ -43,12 +43,9 @@ const (
 // signContext is what a MAC is bound to unless the receiver says otherwise: the node probe's reports. Flow reports have a context of their own (flow/wire).
 const signContext = "ikhnos-probe-v1"
 
-func Sign(secret []byte, ts, node string, body []byte) string {
-	return SignContext(signContext, secret, ts, node, body)
-}
-
-// SignContext is Sign for an API of its own: the context (a fixed string such as "ikhnos-link-peers-v1") goes into the
-// MAC, so a signature made for one API is never valid for another even if the two were ever given the same secret.
+// SignContext signs a report for an API: the context (a fixed string such as "ikhnos-link-peers-v1"; empty is the node
+// probe's) goes into the MAC, so a signature made for one API is never valid for another even if the two were ever given
+// the same secret.
 func SignContext(context string, secret []byte, ts, node string, body []byte) string {
 	if context == "" {
 		context = signContext

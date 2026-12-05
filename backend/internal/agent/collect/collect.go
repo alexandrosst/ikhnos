@@ -534,9 +534,6 @@ func (c *Collector) scopeNow() *Scope {
 	return n
 }
 
-// OwnScope is the rule the agent's install set, without anything the server added.
-func (c *Collector) OwnScope() *Scope { return c.scope }
-
 // ScopeSummary counts what the scope in force leaves out, whether or not the namespaces are read (below tier 2 they are
 // not, and only the rule is known).
 func (c *Collector) ScopeSummary() *ikhnosv1.ScopeFacts {

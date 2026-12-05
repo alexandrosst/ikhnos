@@ -6,6 +6,7 @@ import (
 
 	"ikhnos/internal/accounts"
 	"ikhnos/internal/kernel"
+	"ikhnos/internal/landscape"
 	"ikhnos/internal/operators"
 	"ikhnos/internal/store"
 	"ikhnos/internal/testkit"
@@ -47,7 +48,7 @@ func TestTheAgentCommandsAreRefusedForAnOptionAsChart(t *testing.T) {
 	if cmd, err := a.installCommand(kernel.ImageConfig{}, "ikh_1", store.Token{AccessTier: 2}); err == nil {
 		t.Errorf("install: %s", cmd)
 	}
-	if cmd, err := a.upgradeCommand(kernel.ImageConfig{}, 2, "", ""); err == nil {
+	if cmd, err := landscape.UpgradeCommand(&a.Settings, kernel.ImageConfig{}, 2, "", ""); err == nil {
 		t.Errorf("upgrade: %s", cmd)
 	}
 }

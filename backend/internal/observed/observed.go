@@ -443,7 +443,7 @@ func BuildAddrIndex(cs []Cluster) *AddrIndex {
 // see flow.c's own boundary comment). It exists because the port is already known for free from what
 // the collector already reports, so naming a well-known one costs nothing further to compute and beats
 // showing only "tcp:5432" when the number means something to nobody who doesn't have it memorized.
-// The database-only subset (isDatabase) keeps dbPort's older, narrower classification for
+// The database-only subset (isDatabase) keeps the older, narrower classification for
 // ExternalEndpoint.Kind, whose three values ("saas" | "database" | "unknown") predate this table and
 // stay as they are; the full name additionally lands in the new Service field on both Dependency and
 // ExternalEndpoint.
@@ -481,11 +481,6 @@ func wellKnownPort(p uint32) (name string, isDatabase bool) {
 		return "", false
 	}
 	return w.name, w.isDatabase
-}
-
-func dbPort(p uint32) bool {
-	_, isDatabase := wellKnownPort(p)
-	return isDatabase
 }
 
 // Topology derives dependencies and external endpoints from every cluster's flows.

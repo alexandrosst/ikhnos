@@ -39,7 +39,7 @@ var version = "0.1.0-dev"
 // agentChartVersion is the ikhnos-agent chart version actually published alongside this server build - set at
 // link time (-X main.agentChartVersion=...) by the release pipeline, which packages the chart with an explicit
 // `helm package --version` that has nothing to do with what's checked into the chart's own Chart.yaml (edge builds
-// get 0.0.0-edge.<sha>; a tagged release gets the tag). Left at its zero value, Admin falls back to chart.Version()
+// get 0.0.0-edge.<sha>; a tagged release gets the tag). Left at its zero value, Admin falls back to chart.Agent.Version()
 // (the Chart.yaml literal), which is only ever right by coincidence - see Admin.agentChartVersion's doc comment.
 var agentChartVersion = ""
 

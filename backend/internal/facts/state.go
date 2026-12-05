@@ -8,7 +8,6 @@ import (
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -119,9 +118,6 @@ func Unmarshal(b []byte) (*State, error) {
 	s.Apply(&m)
 	return s, nil
 }
-
-// DebugJSON is for logs and tests only.
-func DebugJSON(m proto.Message) string { return protojson.Format(m) }
 
 func (s *State) ClusterUID() string {
 	if s.Cluster == nil {

@@ -94,10 +94,9 @@ type Meter struct {
 
 	peersSecret []byte
 	peersReplay *probe.ReplayCache
-	// proberSeen is when the prober last made a valid request for the peers (zero: never); install is what the chart switched on
-	// around this meter. Both are reported to the server as the agent's link capabilities (see capabilities.go).
+	// proberSeen is when the prober last made a valid request for the peers (zero: never). It is reported to the server with the
+	// agent's link capabilities (see capabilities.go).
 	proberSeen time.Time
-	install    Install
 
 	// The iperf3 server credentials the agent holds for this cluster's responder pods, and the secret and replay cache of the
 	// request that fetches them (see iperfapi.go). Memory only.

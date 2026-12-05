@@ -548,7 +548,7 @@ func TestTheProberAndTheRespondersAskTheHubWhatTheyAskedTheAgent(t *testing.T) {
 		t.Errorf("prober seen = %v", got)
 	}
 	// Each of the two pods has a secret of its own, and none is the agent's.
-	if _, err := link.FetchPeers(ctx, pods.Client(), pods.URL, hubSecret, time.Now()); err == nil {
+	if _, err := link.FetchPeersWith(ctx, pods.Client(), pods.URL, hubSecret, time.Now(), false); err == nil {
 		t.Error("the agent's secret was accepted as the prober's")
 	}
 	if _, err := link.FetchIperfServer(ctx, pods.Client(), pods.URL, []byte("peers-secret-0123456789abcdef"), time.Now()); err == nil {
@@ -560,7 +560,7 @@ func TestAHubThatHasNotBeenToldAnythingSaysSoToThePodsThatAskIt(t *testing.T) {
 	r := newRig(t)
 	pods := httptest.NewServer(r.meter.Handler())
 	defer pods.Close()
-	doc, err := link.FetchPeers(context.Background(), pods.Client(), pods.URL, []byte("peers-secret-0123456789abcdef"), time.Now())
+	doc, err := link.FetchPeersWith(context.Background(), pods.Client(), pods.URL, []byte("peers-secret-0123456789abcdef"), time.Now(), false)
 	if err != nil || doc.ClusterID != "" || len(doc.Peers) != 0 {
 		t.Fatalf("doc %+v err %v: an empty answer with no cluster id is how the prober knows it was not told yet", doc, err)
 	}

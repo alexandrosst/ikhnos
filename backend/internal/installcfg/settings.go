@@ -247,7 +247,7 @@ func OCIBase(registry string) string {
 
 // AgentVersion is what a `--version` flag against an OCI/registry chart reference should say: the version the
 // release pipeline actually published this build's chart under, when the binary was linked with that information,
-// else chart.Version() (the chart's own Chart.yaml literal) as the best available guess. The two agree for a chart
+// else chart.Agent.Version() (the chart's own Chart.yaml literal) as the best available guess. The two agree for a chart
 // packaged straight from a checkout with no `helm package --version` override (scripts/publish.sh does this); they
 // can disagree for a CI-published chart, whose OCI version is a separate, deliberately-overridden string (edge:
 // 0.0.0-edge.<sha>; a tagged release: the tag) that Chart.yaml's checked-in text was never meant to track.

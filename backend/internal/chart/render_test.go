@@ -38,7 +38,7 @@ func helmTemplate(t *testing.T, extra ...string) (string, error) {
 	if err != nil {
 		t.Skip("helm is not installed")
 	}
-	b, err := Package()
+	b, err := Agent.Package()
 	if err != nil {
 		t.Fatal(err)
 	}

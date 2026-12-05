@@ -53,7 +53,7 @@ func TestProbeTimesConnectionsToARealListener(t *testing.T) {
 		var d net.Dialer
 		return d.DialContext(ctx, network, ln.Addr().String())
 	}
-	res, err := Probe(context.Background(), Target{ID: "t", Host: "203.0.113.9", Port: 4433}, 5, time.Second, real, nil)
+	res, err := currentPolicy().Probe(context.Background(), Target{ID: "t", Host: "203.0.113.9", Port: 4433}, 5, time.Second, real, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestProbeTimesConnectionsToARealListener(t *testing.T) {
 
 func TestProbeCountsFailures(t *testing.T) {
 	down := func(ctx context.Context, network, addr string) (net.Conn, error) { return nil, errors.New("refused") }
-	res, err := Probe(context.Background(), Target{ID: "t", Host: "203.0.113.9", Port: 1}, 4, time.Second, down, nil)
+	res, err := currentPolicy().Probe(context.Background(), Target{ID: "t", Host: "203.0.113.9", Port: 1}, 4, time.Second, down, nil)
 	if err != nil || res.Failed != 4 || res.P50 != 0 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -79,7 +79,7 @@ func TestANameThatResolvesToAForbiddenAddressIsRefused(t *testing.T) {
 	}
 	called := false
 	dial := func(ctx context.Context, n, a string) (net.Conn, error) { called = true; return nil, errors.New("no") }
-	if _, err := Probe(context.Background(), Target{Host: "rebind.example.com", Port: 80}, 2, time.Second, dial, resolve); err == nil {
+	if _, err := currentPolicy().Probe(context.Background(), Target{Host: "rebind.example.com", Port: 80}, 2, time.Second, dial, resolve); err == nil {
 		t.Fatal("DNS rebinding to the metadata address must be refused")
 	}
 	if called {
@@ -87,7 +87,7 @@ func TestANameThatResolvesToAForbiddenAddressIsRefused(t *testing.T) {
 	}
 	// a name that does not resolve is simply unreachable
 	none := func(ctx context.Context, h string) ([]netip.Addr, error) { return nil, errors.New("nxdomain") }
-	res, err := Probe(context.Background(), Target{ID: "x", Host: "nope.example.com", Port: 80}, 3, time.Second, dial, none)
+	res, err := currentPolicy().Probe(context.Background(), Target{ID: "x", Host: "nope.example.com", Port: 80}, 3, time.Second, dial, none)
 	if err != nil || res.Failed != 3 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -148,7 +148,7 @@ func TestTheAPIServerAddressIsRefusedByDefault(t *testing.T) {
 	res := func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("192.0.2.9"), netip.MustParseAddr("::ffff:10.96.0.1")}, nil
 	}
-	if _, err := Probe(context.Background(), Target{ID: "x", Host: "apiserver.example.com", Port: 443}, 1, time.Second, nil, res); err == nil {
+	if _, err := currentPolicy().Probe(context.Background(), Target{ID: "x", Host: "apiserver.example.com", Port: 443}, 1, time.Second, nil, res); err == nil {
 		t.Error("a name that resolves to the API server must be refused")
 	}
 	// A named API server host.

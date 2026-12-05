@@ -91,7 +91,6 @@ var (
 	timeType = reflect.TypeOf(time.Time{})
 	wordsT   = reflect.TypeOf((*Words)(nil)).Elem()
 	marshal  = reflect.TypeOf((*interface{ MarshalJSON() ([]byte, error) })(nil)).Elem()
-	textM    = reflect.TypeOf((*interface{ MarshalText() ([]byte, error) })(nil)).Elem()
 )
 
 func deref(t reflect.Type) reflect.Type {

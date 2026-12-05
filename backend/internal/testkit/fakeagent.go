@@ -18,8 +18,8 @@ import (
 //
 // Faults it can make, each one a call: Cancel (the stream ends with no goodbye), Connect again (a new stream from the same
 // identity), Beat with any digest (an echo that is late, from an older Config, or from one the server never sent), say nothing at all
-// (the default), Send any message at all (a second hello, a sync before the hello, a flood), Replay one it sent before, SendReordered
-// in an order of the test's choosing, and Ended to learn what ended the stream. A stream that was replaced by a Connect is kept by a
+// (the default), Send any message at all (a second hello, a sync before the hello, a flood, one it sent before, messages out of
+// order), and Ended to learn what ended the stream. A stream that was replaced by a Connect is kept by a
 // test that wants it (its Stream, Incoming and Cancel are fields), and can be sent on after it has been replaced.
 //
 // What it cannot do is look inside the server: whether the server has noticed the stream end, which Config it believes is in force.
@@ -38,7 +38,7 @@ type FakeAgent struct {
 	Stream   ikhnosv1.AgentService_ConnectClient
 	Incoming chan Recvd
 	Configs  []*ikhnosv1.Config       // every Config received on any stream, in order
-	Sent     []*ikhnosv1.AgentMessage // everything sent with Send, Beat, Replay and SendReordered, on any stream, in order
+	Sent     []*ikhnosv1.AgentMessage // everything sent with Send and Beat, on any stream, in order
 }
 
 // Recvd is one thing the server said, or the error that ended the stream.
@@ -116,31 +116,6 @@ func (f *FakeAgent) Beat(digest string) {
 func (f *FakeAgent) Send(m *ikhnosv1.AgentMessage) error {
 	f.Sent = append(f.Sent, m)
 	return f.Stream.Send(m)
-}
-
-// Replay sends again, unchanged, the i-th message sent so far (a negative i counts from the last), on the current stream, which may be
-// a newer one than it first went on.
-func (f *FakeAgent) Replay(i int) error {
-	f.T.Helper()
-	if i < 0 {
-		i += len(f.Sent)
-	}
-	if i < 0 || i >= len(f.Sent) {
-		f.T.Fatalf("there is no message %d to replay among the %d sent", i, len(f.Sent))
-	}
-	return f.Stream.Send(f.Sent[i])
-}
-
-// SendReordered sends msgs in the order given by order, which are indexes into msgs (so 2, 0, 1 sends the third first). A stream is
-// ordered, so this is how an agent that numbered its messages one way and sent them another looks to the server.
-func (f *FakeAgent) SendReordered(msgs []*ikhnosv1.AgentMessage, order ...int) error {
-	f.T.Helper()
-	for _, i := range order {
-		if err := f.Send(msgs[i]); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Ended waits up to d for the current stream to end and returns what ended it, or nil if it is still open. Whatever the server said

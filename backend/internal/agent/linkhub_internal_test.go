@@ -125,7 +125,7 @@ func TestTheCapabilitiesComeFromTheInstallAndFromTheHubsLastAnswer(t *testing.T)
 	// The prober asks the hub; the agent learns of it from the hub's next answer.
 	pods := httptest.NewServer(h.meter.Handler())
 	defer pods.Close()
-	if _, err := link.FetchPeers(context.Background(), pods.Client(), pods.URL, []byte("peers-secret-0123456789abcdef"), time.Now()); err != nil {
+	if _, err := link.FetchPeersWith(context.Background(), pods.Client(), pods.URL, []byte("peers-secret-0123456789abcdef"), time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	h.flushed(t, func() bool { return h.r.linkCapabilities().ProberSeenUnix != 0 && h.f.Stats().Reached })

@@ -118,7 +118,7 @@ func TestApplicationGroupingPrecedence(t *testing.T) {
 		{"argo tracking id without app part falls through", &W{Namespace: "n", Annotations: map[string]string{"argocd.argoproj.io/tracking-id": "garbage"}}, "n", OriginNamespace, "low", "argo"},
 	}
 	for _, c := range cases {
-		r := applicationFor(c.w)
+		r := applicationCandidates(c.w)[0]
 		if r.name != c.app || r.origin != c.origin || r.confidence != c.conf || string(managedBy(c.w)) != c.managed {
 			t.Errorf("%s: got %+v managed=%s", c.name, r, managedBy(c.w))
 		}

@@ -384,16 +384,6 @@ func (s *linkCredSet) ForCluster(cluster string) LinkCredDelivery {
 	return d
 }
 
-// credDigest identifies credential material in a Config hash without containing it.
-func credDigest(parts ...string) string {
-	h := sha256.New()
-	for _, p := range parts {
-		h.Write([]byte(p))
-		h.Write([]byte{0})
-	}
-	return hex.EncodeToString(h.Sum(nil)[:16])
-}
-
 // ---- rotation ----
 
 // RotateLinkCredentials replaces the credentials the server issued: a cluster's iperf3 key pair (cluster set), or the user name and

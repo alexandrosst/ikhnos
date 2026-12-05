@@ -45,14 +45,6 @@ func NewBareWorld(t *testing.T) *World {
 	return w
 }
 
-// NewWorld is a server with one organisation, "org-1", owned by a user nobody signs in as.
-func NewWorld(t *testing.T) *World {
-	t.Helper()
-	w := NewBareWorld(t)
-	w.CreateOrg1(t)
-	return w
-}
-
 // CreateOrg1 makes the organisation "org-1" and its owner.
 func (w *World) CreateOrg1(t *testing.T) {
 	t.Helper()

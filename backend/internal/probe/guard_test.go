@@ -18,7 +18,7 @@ func signedReq(secret []byte, node string, body []byte, at time.Time) *http.Requ
 	req := httptest.NewRequest("POST", PathReport, bytes.NewReader(body))
 	req.Header.Set(HeaderNode, node)
 	req.Header.Set(HeaderTime, ts)
-	req.Header.Set(HeaderSig, Sign(secret, ts, node, body))
+	req.Header.Set(HeaderSig, SignContext("", secret, ts, node, body))
 	return req
 }
 
@@ -94,7 +94,7 @@ func TestOversizeAndUnauthenticatedRequestsAreRefusedBeforeTheBodyIsRead(t *test
 		req.ContentLength = length
 		req.Header.Set(HeaderNode, "n1")
 		req.Header.Set(HeaderTime, ts)
-		req.Header.Set(HeaderSig, Sign(guardSecret, ts, "n1", nil))
+		req.Header.Set(HeaderSig, SignContext("", guardSecret, ts, "n1", nil))
 		if mut != nil {
 			mut(req)
 		}
@@ -129,7 +129,7 @@ func TestOversizeAndUnauthenticatedRequestsAreRefusedBeforeTheBodyIsRead(t *test
 func TestWrongSecretAndTamperedBodyAreRefused(t *testing.T) {
 	now := time.Now()
 	ts := strconv.FormatInt(now.Unix(), 10)
-	sig := Sign(guardSecret, ts, "n1", []byte("a"))
+	sig := SignContext("", guardSecret, ts, "n1", []byte("a"))
 	if err := Verify(guardSecret, ts, "n1", sig, []byte("a"), now); err != nil {
 		t.Fatal(err)
 	}
@@ -175,11 +175,11 @@ func TestAContextBindsASignatureToItsAPI(t *testing.T) {
 	now := time.Now()
 	ts := strconv.FormatInt(now.Unix(), 10)
 	const ctx = "ikhnos-test-v1"
-	if SignContext("", secret, ts, "n", nil) != Sign(secret, ts, "n", nil) {
+	if SignContext("", secret, ts, "n", nil) != SignContext(signContext, secret, ts, "n", nil) {
 		t.Fatal("the default context is not the node probe's")
 	}
 	sig := SignContext(ctx, secret, ts, "n", nil)
-	if sig == Sign(secret, ts, "n", nil) {
+	if sig == SignContext("", secret, ts, "n", nil) {
 		t.Fatal("a context does not change the MAC")
 	}
 	read := func(sig, context string) int {
@@ -196,7 +196,7 @@ func TestAContextBindsASignatureToItsAPI(t *testing.T) {
 	if got := read(sig, ""); got != http.StatusUnauthorized {
 		t.Errorf("a context-bound MAC accepted by the default receiver: %d", got)
 	}
-	if got := read(Sign(secret, ts, "n", nil), ctx); got != http.StatusUnauthorized {
+	if got := read(SignContext("", secret, ts, "n", nil), ctx); got != http.StatusUnauthorized {
 		t.Errorf("a default MAC accepted by a context-bound receiver: %d", got)
 	}
 }

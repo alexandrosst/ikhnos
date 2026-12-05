@@ -15,8 +15,6 @@ import (
 // for every release that does not turn heartbeat.enabled on, and these tests pin that, then pin exactly what
 // turning it on adds.
 
-const hbBase = "--set"
-
 // hbOn is the minimum that enables the heartbeat.
 var hbOn = []string{
 	"--set", "heartbeat.enabled=true",

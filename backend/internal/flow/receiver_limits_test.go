@@ -37,7 +37,7 @@ func TestAProbeSignatureIsNotAFlowSignatureEvenWithTheSameSecret(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	if c := post(func(ts string) string { return probe.Sign(secret, ts, "n1", body) }); c != http.StatusUnauthorized {
+	if c := post(func(ts string) string { return probe.SignContext("", secret, ts, "n1", body) }); c != http.StatusUnauthorized {
 		t.Errorf("signed the way the node probe signs: %d, want 401", c)
 	}
 	if c := post(func(ts string) string { return probe.SignContext(wire.SignContext, secret, ts, "n1", body) }); c != http.StatusNoContent {

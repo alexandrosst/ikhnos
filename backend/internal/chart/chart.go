@@ -142,13 +142,5 @@ func (c *Chart) build() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// ---- package-level forwarders to Agent, kept so every pre-existing caller compiles unchanged ----
-
-// Version is Agent.Version().
-func Version() string { return Agent.Version() }
-
 // Filename is Agent.Filename().
 func Filename() string { return Agent.Filename() }
-
-// Package is Agent.Package().
-func Package() ([]byte, error) { return Agent.Package() }

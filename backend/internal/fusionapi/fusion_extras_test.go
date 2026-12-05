@@ -411,7 +411,7 @@ func TestAResourceWithoutNamespaceOrClusterMatchesOnlyWhenItIsUnique(t *testing.
 		{Resource{Service: "billing"}, "s-billing", false},
 		{Resource{Service: "cart", Namespace: "pay"}, "", false},
 	} {
-		sv, amb := v.matchService(&c.r)
+		sv, amb := newTopoIndex(v).matchService(&c.r)
 		got := ""
 		if sv != nil {
 			got = sv.ID
@@ -422,7 +422,7 @@ func TestAResourceWithoutNamespaceOrClusterMatchesOnlyWhenItIsUnique(t *testing.
 	}
 	// The name wins over a label, but only a label that is not shared with another service of the name.
 	v.Services = append(v.Services, TopoService{ID: "s-lab1", Name: "a", Labels: map[string]string{"app": "shared"}}, TopoService{ID: "s-lab2", Name: "b", Labels: map[string]string{"app": "shared"}})
-	if sv, amb := v.matchService(&Resource{Service: "shared"}); sv != nil || !amb {
+	if sv, amb := newTopoIndex(v).matchService(&Resource{Service: "shared"}); sv != nil || !amb {
 		t.Errorf("two services with the label: %v %v", sv, amb)
 	}
 }

@@ -585,7 +585,7 @@ func TestPodSecurityPreflightReadsTheNamespaceLabelThroughLookup(t *testing.T) {
 	if err := os.WriteFile(kc, []byte("apiVersion: v1\nkind: Config\nclusters: [{name: f, cluster: {server: \""+srv.URL+"\"}}]\ncontexts: [{name: f, context: {cluster: f, user: u}}]\nusers: [{name: u, user: {}}]\ncurrent-context: f\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b, err := Package()
+	b, err := Agent.Package()
 	if err != nil {
 		t.Fatal(err)
 	}

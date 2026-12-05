@@ -11,6 +11,7 @@ import (
 	"ikhnos/internal/chart"
 	"ikhnos/internal/installcfg"
 	"ikhnos/internal/kernel"
+	"ikhnos/internal/landscape"
 	"ikhnos/internal/store"
 )
 
@@ -57,7 +58,7 @@ func TestInstallCommandNamesAChartTheOperatorCanGet(t *testing.T) {
 // The four states an installation can be in: nothing configured, a registry, a registry and tag, and a digest.
 func TestInstallCommandForTheFourImageSettings(t *testing.T) {
 	a := testAdmin(t)
-	ver := " --version " + chart.Version() + " "
+	ver := " --version " + chart.Agent.Version() + " "
 
 	// 1. Nothing set: no image values at all (the chart's own names apply), and the chart is the served file.
 	cmd := cmdFor(a, kernel.ImageConfig{})
@@ -128,28 +129,28 @@ func TestInstallCommandBundlesTheCAPinAndToken(t *testing.T) {
 }
 
 // The --version flag on an OCI/registry chart reference must say what the release pipeline actually published
-// under, when the binary knows it (AgentChartVersion, set at link time for a CI build) - not chart.Version()'s
+// under, when the binary knows it (AgentChartVersion, set at link time for a CI build) - not chart.Agent.Version()'s
 // Chart.yaml literal, which a CI-published chart's real OCI version routinely disagrees with (see
 // Admin.agentChartVersion's doc comment). A local build that was never linked with that information (the zero
-// value) still falls back to chart.Version(), same as before this existed.
+// value) still falls back to chart.Agent.Version(), same as before this existed.
 func TestInstallCommandUsesThePublishedChartVersionWhenKnown(t *testing.T) {
 	a := testAdmin(t)
 	img := kernel.ImageConfig{Registry: "myteam"}
 
-	// Unset: falls back to chart.Version(), unchanged from before.
-	if cmd := cmdFor(a, img); !strings.Contains(cmd, " --version "+chart.Version()+" ") {
-		t.Fatalf("no AgentChartVersion should fall back to chart.Version():\n%s", cmd)
+	// Unset: falls back to chart.Agent.Version(), unchanged from before.
+	if cmd := cmdFor(a, img); !strings.Contains(cmd, " --version "+chart.Agent.Version()+" ") {
+		t.Fatalf("no AgentChartVersion should fall back to chart.Agent.Version():\n%s", cmd)
 	}
 
 	// Set (as a CI-built binary would be, via -X main.agentChartVersion=...): wins outright, even though it looks
-	// nothing like chart.Version()'s "0.1.0"-shaped literal.
+	// nothing like chart.Agent.Version()'s "0.1.0"-shaped literal.
 	a.AgentChartVersion = "0.0.0-edge.5fb6022"
 	cmd := cmdFor(a, img)
 	if !strings.Contains(cmd, " --version 0.0.0-edge.5fb6022 ") {
 		t.Fatalf("AgentChartVersion should win:\n%s", cmd)
 	}
-	if strings.Contains(cmd, chart.Version()) {
-		t.Fatalf("chart.Version() must not leak in once AgentChartVersion is set:\n%s", cmd)
+	if strings.Contains(cmd, chart.Agent.Version()) {
+		t.Fatalf("chart.Agent.Version() must not leak in once AgentChartVersion is set:\n%s", cmd)
 	}
 
 	// A local ./file.tgz reference never prints --version at all, whichever is set: the file already is the
@@ -159,10 +160,10 @@ func TestInstallCommandUsesThePublishedChartVersionWhenKnown(t *testing.T) {
 		t.Fatalf("a local chart reference must not print --version:\n%s", cmd)
 	}
 
-	// upgradeCommand (the tier-ceiling "harden" hint) must agree with installCommand.
+	// landscape.UpgradeCommand (the tier-ceiling "harden" hint) must agree with installCommand.
 	a.ChartRef = ""
-	if cmd, err := a.upgradeCommand(img, 2, "ikhnos-system", "ikhnos-agent"); err != nil || !strings.Contains(cmd, " --version 0.0.0-edge.5fb6022 ") {
-		t.Fatalf("upgradeCommand should also use AgentChartVersion:\n%s", cmd)
+	if cmd, err := landscape.UpgradeCommand(&a.Settings, img, 2, "ikhnos-system", "ikhnos-agent"); err != nil || !strings.Contains(cmd, " --version 0.0.0-edge.5fb6022 ") {
+		t.Fatalf("the upgrade command should also use AgentChartVersion:\n%s", cmd)
 	}
 }
 
@@ -173,7 +174,7 @@ func TestExplicitChartRef(t *testing.T) {
 	img, _ = img.Normalize()
 	a.ChartRef = "oci://reg.example.com/charts/ikhnos-agent"
 	cmd := cmdFor(a, img)
-	if !strings.Contains(cmd, "oci://reg.example.com/charts/ikhnos-agent --version "+chart.Version()+" ") || strings.Contains(cmd, "./ikhnos-agent") || !strings.Contains(cmd, "image.repository=reg.example.com/team/ikhnos") {
+	if !strings.Contains(cmd, "oci://reg.example.com/charts/ikhnos-agent --version "+chart.Agent.Version()+" ") || strings.Contains(cmd, "./ikhnos-agent") || !strings.Contains(cmd, "image.repository=reg.example.com/team/ikhnos") {
 		t.Fatalf("an explicit chart reference replaces the local file but not the image:\n%s", cmd)
 	}
 	a.ChartRef = "local"
@@ -379,8 +380,8 @@ func TestInfoReportsThePublishedChartVersion(t *testing.T) {
 		}
 		return r.json(t)["install"].(map[string]any)["chartVersion"].(string)
 	}
-	if got := version(); got != chart.Version() {
-		t.Fatalf("an unlinked build falls back to the bundled chart's version %q, got %q", chart.Version(), got)
+	if got := version(); got != chart.Agent.Version() {
+		t.Fatalf("an unlinked build falls back to the bundled chart's version %q, got %q", chart.Agent.Version(), got)
 	}
 	a.a.AgentChartVersion = "0.0.0-edge.gb08f844"
 	if got := version(); got != "0.0.0-edge.gb08f844" {
