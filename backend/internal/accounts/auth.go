@@ -472,13 +472,27 @@ func (c *Service) Login2FA(ctx context.Context, ip, pending, code string) (secre
 		return "", store.User{}, kernel.Errf(kernel.KindRateLimited, "too many failed sign-in attempts for this account; try again in %s", kernel.RoundWait(wait))
 	}
 	via := "with a two-factor code"
-	matched := u.TOTPEnabledAt != nil && VerifyTOTP(u.TOTPSecret, code, c.Now())
-	if !matched && u.TOTPEnabledAt != nil {
-		if remaining, used := consumeRecoveryCode(u.TOTPRecovery, code); used {
-			if err := c.Store.SetTOTP(ctx, u.ID, u.TOTPSecret, u.TOTPEnabledAt, remaining); err != nil {
+	matched, reused := false, false
+	if u.TOTPEnabledAt != nil {
+		// A right code is accepted once: the store moves the account's last used step forward only if this one is later, in one
+		// statement, so a code seen once, or two sign-ins sent with the same code at once, cannot sign in twice.
+		if step, ok := matchTOTP(u.TOTPSecret, code, c.Now()); ok {
+			fresh, err := c.Store.UseTOTPStep(ctx, u.ID, int64(step))
+			if err != nil {
 				return "", store.User{}, err
 			}
-			matched, via = true, fmt.Sprintf("with a recovery code (%d left)", len(remaining))
+			matched, reused = fresh, !fresh
+		}
+	}
+	if !matched && u.TOTPEnabledAt != nil {
+		// Found and removed in one transaction: two sign-ins with the same recovery code cannot both spend it, and spending one
+		// cannot write back a list that still holds another spent at the same moment.
+		remaining, used, err := c.Store.ConsumeTOTPRecovery(ctx, u.ID, recoveryHash(code))
+		if err != nil {
+			return "", store.User{}, err
+		}
+		if used {
+			matched, via = true, fmt.Sprintf("with a recovery code (%d left)", remaining)
 		}
 	}
 	if !matched && u.EmailOTPEnabledAt != nil && c.checkEmailChallenge(emailLoginSubject(pending), code) {
@@ -487,6 +501,10 @@ func (c *Service) Login2FA(ctx context.Context, ip, pending, code string) (secre
 	if !matched {
 		c.authSt().failures.Fail(u.Username, c.Now())
 		kernel.Metrics.AuthFailures.Add(1)
+		if reused {
+			c.AuditOrg(ctx, "", AnonymousActor.String(), "login-failed", "user", kernel.Printable(u.Username, 64), "a two-factor code already used, from "+ip)
+			return "", store.User{}, kernel.Errf(kernel.KindUnauthenticated, "that code was already used; wait for your app to show the next one")
+		}
 		c.AuditOrg(ctx, "", AnonymousActor.String(), "login-failed", "user", kernel.Printable(u.Username, 64), "wrong two-factor code from "+ip)
 		return "", store.User{}, kernel.Errf(kernel.KindUnauthenticated, "wrong code")
 	}
@@ -798,8 +816,15 @@ func (c *Service) Enable2FA(ctx context.Context, p Principal, code string) ([]st
 	if u.TOTPEnabledAt != nil {
 		return nil, kernel.Errf(kernel.KindConflict, "two-factor authentication is already on")
 	}
-	if u.TOTPSecret == "" || !VerifyTOTP(u.TOTPSecret, code, c.Now()) {
+	step, ok := matchTOTP(u.TOTPSecret, code, c.Now())
+	if u.TOTPSecret == "" || !ok {
 		return nil, kernel.Errf(kernel.KindInvalid, "that code is not right; check the time on your device and try again")
+	}
+	// The confirming code is spent like any other, so whoever saw it typed cannot sign in with it in the next minute.
+	if fresh, err := c.Store.UseTOTPStep(ctx, u.ID, int64(step)); err != nil {
+		return nil, err
+	} else if !fresh {
+		return nil, kernel.Errf(kernel.KindInvalid, "that code was already used; wait for your app to show the next one")
 	}
 	codes, hashes, err := NewRecoveryCodes(RecoveryCodeCount)
 	if err != nil {

@@ -769,11 +769,19 @@ type Store interface {
 	SetDisabled(ctx context.Context, id string, at *time.Time) error
 	MarkLogin(ctx context.Context, id string, now time.Time) error
 	// SetTOTP replaces the account's whole two-factor state in one write: a pending setup (secret set,
-	// enabledAt nil, recovery nil), turning it on (enabledAt set, recovery the fresh codes), spending one
-	// recovery code (secret and enabledAt unchanged, recovery one shorter), or turning it off (all three
-	// zeroed). There being one setter rather than four keeps "what does 2FA state even look like right now"
-	// answerable from a single row instead of several independent flags that could drift out of sync.
+	// enabledAt nil, recovery nil), turning it on (enabledAt set, recovery the fresh codes), or turning it off (all three
+	// zeroed). There being one setter rather than three keeps "what does 2FA state even look like right now"
+	// answerable from a single row instead of several independent flags that could drift out of sync. Spending a
+	// recovery code is not done with it: ConsumeTOTPRecovery does that atomically, as two sign-ins at once require.
 	SetTOTP(ctx context.Context, id, secret string, enabledAt *time.Time, recovery []string) error
+	// UseTOTPStep records that an authenticator code of this time step was just accepted for the account, and reports false,
+	// changing nothing, when the account already used this step or a later one: a code works once, however long it stays valid.
+	// Setting up or turning off two-factor (SetTOTP with enabledAt nil) forgets the last step. ErrNotFound if there is no account.
+	UseTOTPStep(ctx context.Context, id string, step int64) (bool, error)
+	// ConsumeTOTPRecovery spends the recovery code with this hash (see User.TOTPRecovery): it reports whether the account had it,
+	// and how many codes are left. Finding and removing the code is one atomic step, so a code is spent by one sign-in only, and
+	// spending one never brings back another spent at the same time. ErrNotFound if there is no account.
+	ConsumeTOTPRecovery(ctx context.Context, id, hash string) (remaining int, ok bool, err error)
 	// SetEmail replaces the account's email address and its verified-at timestamp together: verifiedAt nil
 	// always means the address just set has not been confirmed yet, and setting it also turns off
 	// EmailOTPEnabledAt (a second factor cannot keep pointing at an address nobody has proven receives mail).

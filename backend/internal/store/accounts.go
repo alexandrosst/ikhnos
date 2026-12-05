@@ -3,11 +3,13 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -144,11 +146,65 @@ func (s *SQLite) SetTOTP(ctx context.Context, id, secret string, enabledAt *time
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET totp_secret=?, totp_enabled_at=?, totp_recovery=? WHERE id=?`, stored, v, totpRecoveryJSON(recovery), id)
+	// A setup or turning it off (enabledAt nil) forgets the last step used: what follows is a new secret, or none. Turning it on keeps
+	// the step its confirming code already recorded (UseTOTPStep), so that code cannot then sign in.
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET totp_secret=?, totp_enabled_at=?, totp_recovery=?, totp_last_step=CASE WHEN ? IS NULL THEN 0 ELSE totp_last_step END WHERE id=?`,
+		stored, v, totpRecoveryJSON(recovery), v, id)
 	if err != nil {
 		return err
 	}
 	return needFound(res)
+}
+
+// UseTOTPStep is documented on the Store interface.
+func (s *SQLite) UseTOTPStep(ctx context.Context, id string, step int64) (bool, error) {
+	// One statement compares and sets, so of two sign-ins with codes of the same step only one can move it.
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET totp_last_step=? WHERE id=? AND totp_last_step<?`, step, id, step)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n == 0 {
+		if _, err := s.GetUser(ctx, id); err != nil {
+			return false, err
+		}
+	}
+	return n == 1, nil
+}
+
+// ConsumeTOTPRecovery is documented on the Store interface.
+func (s *SQLite) ConsumeTOTPRecovery(ctx context.Context, id, hash string) (remaining int, ok bool, err error) {
+	// The list is read, checked and written back in one transaction (the database has one connection, so nothing else runs
+	// in between): two sign-ins with the same code cannot both find it, and one spending a code cannot write back a list
+	// another has just shortened, bringing that one's code back.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT totp_recovery FROM users WHERE id=?`, id).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, false, ErrNotFound
+		}
+		return 0, false, err
+	}
+	codes := parseTOTPRecovery(raw)
+	i := slices.IndexFunc(codes, func(have string) bool { return subtle.ConstantTimeCompare([]byte(have), []byte(hash)) == 1 })
+	if i < 0 {
+		return len(codes), false, nil
+	}
+	codes = slices.Delete(codes, i, i+1)
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_recovery=? WHERE id=?`, totpRecoveryJSON(codes), id); err != nil {
+		return 0, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return len(codes), true, nil
 }
 
 // SetEmail is documented on the Store interface.

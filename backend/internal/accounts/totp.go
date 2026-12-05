@@ -65,28 +65,35 @@ func TOTPAt(secret string, counter uint64) (string, error) {
 // unparsable secret or a code that is not exactly totpDigits digits is simply not a match - never an error a
 // caller has to remember to check, since a stored secret is always one this package wrote.
 func VerifyTOTP(secret, code string, now time.Time) bool {
+	_, ok := matchTOTP(secret, code, now)
+	return ok
+}
+
+// matchTOTP is VerifyTOTP that also says which time step the code belongs to, so that the caller can refuse it the second time:
+// a code stays valid for up to three steps, and a code seen once (over a shoulder, in a screen recording) must not sign in again.
+func matchTOTP(secret, code string, now time.Time) (step uint64, ok bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits {
-		return false
+		return 0, false
 	}
 	for _, d := range code {
 		if d < '0' || d > '9' {
-			return false
+			return 0, false
 		}
 	}
-	step := uint64(now.Unix()) / uint64(TOTPStep.Seconds())
+	cur := uint64(now.Unix()) / uint64(TOTPStep.Seconds())
 	for delta := int64(-totpSkew); delta <= int64(totpSkew); delta++ {
-		counter := step
+		counter := cur
 		if delta < 0 && uint64(-delta) > counter {
 			continue // never wrap before the epoch
 		}
 		counter += uint64(delta)
 		want, err := TOTPAt(secret, counter)
 		if err == nil && hmac.Equal([]byte(want), []byte(code)) {
-			return true
+			return counter, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 // otpauthURL is the otpauth:// URI an authenticator app's "scan a QR code" flow reads; shown as text (and a
@@ -139,19 +146,4 @@ func normalizeRecoveryCode(s string) string {
 
 func recoveryHash(code string) string {
 	return fmt.Sprintf("%x", kernel.HashSecret(normalizeRecoveryCode(code)))
-}
-
-// consumeRecoveryCode reports whether code matches one of hashes, and if so returns the remaining ones (the
-// matched one removed) so the caller can store that back - a recovery code works exactly once.
-func consumeRecoveryCode(hashes []string, code string) (remaining []string, ok bool) {
-	h := recoveryHash(code)
-	for i, have := range hashes {
-		if hmac.Equal([]byte(have), []byte(h)) {
-			remaining = make([]string, 0, len(hashes)-1)
-			remaining = append(remaining, hashes[:i]...)
-			remaining = append(remaining, hashes[i+1:]...)
-			return remaining, true
-		}
-	}
-	return hashes, false
 }

@@ -28,7 +28,7 @@ var withoutAnOrganisation = map[string]string{
 
 	// Accounts, and the organisation as a row, are not inside an organisation: a person belongs to several, and an organisation's id is its own.
 	"CreateUser": "an account", "GetUser": "an account", "GetUserByName": "an account", "DeleteUser": "an account", "CountUsers": "accounts", "SetPassword": "an account",
-	"SetDisabled": "an account", "MarkLogin": "an account", "SetTOTP": "an account", "SetEmail": "an account", "SetEmailOTPEnabled": "an account",
+	"SetDisabled": "an account", "MarkLogin": "an account", "SetTOTP": "an account", "UseTOTPStep": "an account", "ConsumeTOTPRecovery": "an account", "SetEmail": "an account", "SetEmailOTPEnabled": "an account",
 	"AddWebAuthnCredential": "an account's", "RenameWebAuthnCredential": "an account's", "TouchWebAuthnCredential": "an account's", "RemoveWebAuthnCredential": "an account's",
 	"CreateSession": "an account's", "DeleteUserSessions": "an account's", "CreateAPIToken": "an account's", "ListAPITokens": "an account's", "RevokeAPIToken": "an account's",
 	"GetOrg": "the organisation itself", "ListOrgs": "the organisations themselves", "RenameOrg": "the organisation itself", "DeleteOrg": "the organisation itself",

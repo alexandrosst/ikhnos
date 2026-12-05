@@ -21,8 +21,8 @@ func TestSchemaLandsOnTheCurrentVersionAfterMigrations(t *testing.T) {
 	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
-	if v != 21 || SchemaVersion != 21 {
-		t.Fatalf("user_version = %d, SchemaVersion = %d, want both 21", v, SchemaVersion)
+	if v != 22 || SchemaVersion != 22 {
+		t.Fatalf("user_version = %d, SchemaVersion = %d, want both 22", v, SchemaVersion)
 	}
 }
 

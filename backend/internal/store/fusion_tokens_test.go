@@ -350,8 +350,8 @@ func TestADraftVersion21DatabaseGetsEveryColumn(t *testing.T) {
 	}
 	defer up.Close()
 	var v int
-	if err := up.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 21 {
-		t.Fatalf("user_version = %d (%v)", v, err)
+	if err := up.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
+		t.Fatalf("user_version = %d (%v), want SchemaVersion %d", v, err, SchemaVersion)
 	}
 	got, err := up.LookupFusionToken(ctx, []byte{1})
 	// (Limited to an application with no member pinned: it reads back, and sees nothing.)
@@ -392,8 +392,8 @@ func TestTokensFromSchemaTwentyAreLimitedToNoApplicationAndKeepWorking(t *testin
 	}
 	defer up.Close()
 	var v int
-	if err := up.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion || SchemaVersion != 21 {
-		t.Fatalf("user_version = %d (%v), want SchemaVersion 21", v, err)
+	if err := up.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
+		t.Fatalf("user_version = %d (%v), want SchemaVersion %d", v, err, SchemaVersion)
 	}
 	got, err := up.LookupFusionToken(ctx, []byte{1})
 	if err != nil || got.ID != "fk-old" || len(got.Applications) != 0 || got.Applications == nil || !reflect.DeepEqual(got.Namespaces, []string{"shop"}) {

@@ -397,6 +397,10 @@ func OpenSQLite(path string) (*SQLite, error) {
 		db.Close()
 		return nil, fmt.Errorf("upgrading to FUSION tokens limited to applications: %w", err)
 	}
+	if err := migrateTOTPLastStep(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrading to authenticator codes that work once: %w", err)
+	}
 	return &SQLite{db: db}, nil
 }
 
