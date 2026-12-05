@@ -173,7 +173,7 @@
     "metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricSeries"}, "description": "Fused: the points of the resource's series inside this span's own time, widened by span_pad (associated, not proven)."},
     "queries": {"type": "array", "items": {"$ref": "#/components/schemas/QueryResult"}, "description": "Fused with promql_spans: your per-resource queries cut to this span's time."}}},
   "Resource": {"type": "object", "properties": {
-    "key": {"type": "string"}, "service": {"type": "string"}, "namespace": {"type": "string"}, "pod": {"type": "string"}, "node": {"type": "string"}, "cluster": {"type": "string"},
+    "key": {"type": "string", "description": "r1, r2 ... numbered in the order of service, namespace, pod, instance and cluster, so the same trace has the same keys on every read."}, "service": {"type": "string"}, "namespace": {"type": "string"}, "pod": {"type": "string"}, "node": {"type": "string"}, "cluster": {"type": "string"},
     "clusterName": {"type": "string", "description": "The name the cluster was given in ikhnos, when it knows it and you may see the cluster; `cluster` is its id, which the telemetry carries."},
     "attributes": {"type": "object"},
     "metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricSeries"}, "description": "Fused: the series over the trace's whole time."}, "metricsTruncated": {"type": "boolean"},

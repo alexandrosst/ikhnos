@@ -214,7 +214,7 @@ func TestAnEmptyNarrowedQueryWarnsWhenAResourceIsTheApplicationsByItsWorkloadOnl
 	warned := func(got *Fused, query string) bool {
 		for _, w := range got.Warnings {
 			if strings.HasPrefix(w, "promql "+query+": no series.") && strings.Contains(w, "by service_name only") &&
-				strings.Contains(w, "(r1)") { // (the key of the cart resource)
+				strings.Contains(w, "(r3)") { // (the key of the cart resource, after audit and billing)
 				return true
 			}
 		}

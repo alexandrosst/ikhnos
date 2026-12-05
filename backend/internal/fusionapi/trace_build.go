@@ -26,10 +26,11 @@ func buildTrace(id string, rss []otlpResourceSpans, s Scope) *Trace {
 		if !s.attrsVisible(attrs) {
 			continue
 		}
+		// (The identity sorts as (service, namespace, pod, instance, cluster): the separator sorts before every other character.)
 		ident := strings.Join([]string{strAttr(attrs, attrService), ns, strAttr(attrs, attrPod), strAttr(attrs, attrInstance), cl}, "\x00")
 		res := resIdx[ident]
 		if res == nil {
-			res = &Resource{Key: "r" + strconv.Itoa(len(resIdx)+1), Service: strAttr(attrs, attrService), Namespace: ns,
+			res = &Resource{Key: ident, Service: strAttr(attrs, attrService), Namespace: ns,
 				Pod: strAttr(attrs, attrPod), Node: strAttr(attrs, attrNode), Cluster: cl, Attributes: attrs}
 			resIdx[ident] = res
 			tr.Resources = append(tr.Resources, res)
@@ -67,6 +68,17 @@ func buildTrace(id string, rss []otlpResourceSpans, s Scope) *Trace {
 				services[res.Service] = true
 			}
 		}
+	}
+	// Tempo answers a trace's batches in no set order, so the resources are numbered in an order of their own, by identity:
+	// the same trace read twice has the same keys, and the resources a fused read looks up do not depend on the batch order.
+	sort.Slice(tr.Resources, func(i, j int) bool { return tr.Resources[i].Key < tr.Resources[j].Key })
+	keys := make(map[string]string, len(tr.Resources))
+	for i, res := range tr.Resources {
+		keys[res.Key] = "r" + strconv.Itoa(i+1)
+		res.Key = keys[res.Key]
+	}
+	for _, sp := range tr.Spans {
+		sp.Resource = keys[sp.Resource]
 	}
 	sort.SliceStable(tr.Spans, func(i, j int) bool {
 		if !tr.Spans[i].Start.Equal(tr.Spans[j].Start) {

@@ -323,8 +323,9 @@ func (r *fuseRun) chooseResources() {
 	}
 	looked = slices.DeleteFunc(slices.Clone(looked), func(res *Resource) bool { return res.Service == "" && res.Pod == "" })
 	if len(looked) > maxFusedResources {
-		r.note("the trace has more than %d resources; the rest have no metrics, context logs, queries or topology here", maxFusedResources)
-		looked = looked[:maxFusedResources]
+		r.note("the trace has more than %d resources; those with the most error spans, then the most spans, are looked up, and the rest "+
+			"have no metrics, context logs, queries or topology here", maxFusedResources)
+		looked = mostTelling(looked, tr.Spans, opts.Spans, maxFusedResources)
 	}
 	r.looked = looked
 	if opts.Metrics || opts.ContextLogs {
@@ -350,6 +351,37 @@ func (r *fuseRun) chooseResources() {
 			}
 		}
 	}
+}
+
+// mostTelling is the n resources whose spans say the most: those with the most error spans, then the most spans, then the
+// first in the trace's order (by identity, see buildTrace), so that the choice is the same however Tempo ordered the trace.
+// Only the spans the span filter keeps count. The resources are returned in the trace's order.
+func mostTelling(resources []*Resource, spans []*Span, filter SpanFilter, n int) []*Resource {
+	errs, count := map[string]int{}, map[string]int{}
+	for _, sp := range spans {
+		if filter.active() && !filter.keeps(sp) {
+			continue
+		}
+		count[sp.Resource]++
+		if sp.Status == "error" {
+			errs[sp.Resource]++
+		}
+	}
+	order := make(map[*Resource]int, len(resources))
+	for i, res := range resources {
+		order[res] = i
+	}
+	ranked := slices.Clone(resources)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		a, b := ranked[i].Key, ranked[j].Key
+		if errs[a] != errs[b] {
+			return errs[a] > errs[b]
+		}
+		return count[a] > count[b]
+	})
+	ranked = ranked[:n]
+	sort.Slice(ranked, func(i, j int) bool { return order[ranked[i]] < order[ranked[j]] })
+	return ranked
 }
 
 // setSource records how a part of the answer went. A part that already failed stays failed: later reads of it only add to it.

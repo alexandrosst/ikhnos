@@ -163,6 +163,19 @@ func lbl(kv ...string) map[string]string {
 	return m
 }
 
+// resourceOf is the resource of a trace with this service and pod ("" for none); the keys follow the resources' identity, not
+// the order the test wrote them in.
+func resourceOf(t *testing.T, tr *Trace, service, pod string) *Resource {
+	t.Helper()
+	for _, res := range tr.Resources {
+		if res.Service == service && res.Pod == pod {
+			return res
+		}
+	}
+	t.Fatalf("no resource %s/%s", service, pod)
+	return nil
+}
+
 // testRes is a resource of a test trace: its service, namespace, pod, node and cluster ("" for none).
 type testRes struct{ service, ns, pod, node, cluster string }
 
@@ -268,7 +281,7 @@ func TestTheContextLinesOfAllTheResourcesAreOneRead(t *testing.T) {
 		if got.Sources[SourceContextLogs] != SourceOK {
 			t.Fatalf("sources = %v %v", got.Sources, got.Warnings)
 		}
-		if !strings.Contains(st.asked()[0], `{service_name=~"cart|billing",k8s_namespace_name=~"shop|pay"}`) ||
+		if !strings.Contains(st.asked()[0], `{service_name=~"billing|cart",k8s_namespace_name=~"pay|shop"}`) ||
 			!strings.Contains(st.asked()[0], `(service_name="cart" and k8s_namespace_name="shop" and ikhnos_cluster_id="cl-1")`) {
 			t.Fatalf("query = %s", st.asked()[0])
 		}
@@ -277,8 +290,8 @@ func TestTheContextLinesOfAllTheResourcesAreOneRead(t *testing.T) {
 			t.Fatalf("scope %+v:\nat once:    %+v\none by one: %+v", s, have, want)
 		}
 		// (What is compared is not empty: cart-1 is cut, and the cart that names no pod has the lines of both of its pods.)
-		if r := got.Resources[0]; len(r.Logs) != 3 || !r.LogsTruncated || len(got.Resources[2].Logs) != 3 {
-			t.Fatalf("cart-1 %+v, cart %+v", r.Logs, got.Resources[2].Logs)
+		if r, all := resourceOf(t, got.Trace, "cart", "cart-1"), resourceOf(t, got.Trace, "cart", ""); len(r.Logs) != 3 || !r.LogsTruncated || len(all.Logs) != 3 {
+			t.Fatalf("cart-1 %+v, cart %+v", r.Logs, all.Logs)
 		}
 	}
 }
@@ -358,7 +371,7 @@ func TestARefusedReadOfAllTheResourcesFallsBackToOneByOne(t *testing.T) {
 		!strings.Contains(got.Warnings[0], "contextLogs: service") {
 		t.Fatalf("sources %v, warnings %v", got.Sources, got.Warnings)
 	}
-	if len(got.Resources[0].Logs) != 2 || !got.Resources[0].LogsTruncated || len(got.Resources[1].Logs) != 1 {
+	if cart, billing := resourceOf(t, got.Trace, "cart", "cart-1"), resourceOf(t, got.Trace, "billing", "billing-7"); len(cart.Logs) != 2 || !cart.LogsTruncated || len(billing.Logs) != 1 {
 		t.Fatalf("resources = %+v", got.Resources)
 	}
 }
@@ -441,7 +454,7 @@ func TestTheContextLinesReadAtOnceOpenOnlyTheResourcesStreams(t *testing.T) {
 		}
 	}
 	if len(asked) != 3 || len(batch) != 1 ||
-		!strings.HasPrefix(batch[0], `{service_name=~"cart|billing",k8s_pod_name=~"cart-1|billing-7",k8s_namespace_name=~"shop|pay"}`) {
+		!strings.HasPrefix(batch[0], `{service_name=~"billing|cart",k8s_pod_name=~"billing-7|cart-1",k8s_namespace_name=~"pay|shop"}`) {
 		t.Fatalf("reads = %v", asked)
 	}
 	st.reset()
@@ -449,8 +462,8 @@ func TestTheContextLinesReadAtOnceOpenOnlyTheResourcesStreams(t *testing.T) {
 	if have := contextLogsOf(got); !reflect.DeepEqual(have, want) {
 		t.Fatalf("at once:    %+v\none by one: %+v", have, want)
 	}
-	if len(got.Resources[2].Logs) != 2 || len(got.Resources[3].Logs) != 2 {
-		t.Fatalf("the resources read on their own: %+v", got.Resources[2:])
+	if lonely, audit := resourceOf(t, got.Trace, "", "lonely-0"), resourceOf(t, got.Trace, "audit", "audit-0"); len(lonely.Logs) != 2 || len(audit.Logs) != 2 {
+		t.Fatalf("the resources read on their own: %+v, %+v", lonely.Logs, audit.Logs)
 	}
 
 	// Twenty resources with long names make a question longer than a URL should carry.
@@ -887,7 +900,7 @@ func TestTheMetricViewsOfAllTheResourcesAreOneRead(t *testing.T) {
 		if want := metricsOneByOne(t, c, AllSignals(), opts); !reflect.DeepEqual(have, want) {
 			t.Fatalf("%s:\nat once:    %+v\none by one: %+v", tc.name, have, want)
 		}
-		if cart := got.Resources[0]; len(cart.Metrics) == 0 || !cart.MetricsTruncated {
+		if cart := resourceOf(t, got.Trace, "cart", "cart-1"); len(cart.Metrics) == 0 || !cart.MetricsTruncated {
 			t.Fatalf("%s: nothing much was compared: %+v", tc.name, cart)
 		}
 	}

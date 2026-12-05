@@ -206,3 +206,63 @@ func TestAResourceWhoseReadFailedSaysSo(t *testing.T) {
 		t.Fatalf("the warnings do not name the resource: %v", got.Warnings)
 	}
 }
+
+// The resources of a trace are numbered by their identity, not by the order Tempo sent its batches in: the same trace read
+// with its batches reversed has the same keys, and its spans name the same resources.
+func TestResourceKeysDoNotDependOnTheBatchOrder(t *testing.T) {
+	keysOf := func(reverse bool) map[string]string {
+		tt := tempoTrace()
+		rss := tt["trace"].(map[string]any)["resourceSpans"].([]any)
+		if reverse {
+			slices.Reverse(rss)
+		}
+		f := newFake(t)
+		f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tt) }
+		tr, err := f.client().Trace(context.Background(), AllSignals(), traceHex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, res := range tr.Resources {
+			out[res.Service] = res.Key
+		}
+		for _, sp := range tr.Spans {
+			out[sp.Name] = sp.Resource
+		}
+		return out
+	}
+	a, b := keysOf(false), keysOf(true)
+	if !reflect.DeepEqual(a, b) || a["audit"] != "r1" || a["cart"] != "r3" || a["GET /cart"] != "r3" {
+		t.Fatalf("in Tempo's order %v, reversed %v", a, b)
+	}
+}
+
+// Past maxFusedResources, the resources looked up are those with the most error spans, then the most spans, whatever the order
+// of the trace: a resource with an error span is never left out for one without.
+func TestTheResourcesLookedUpAreTheMostTelling(t *testing.T) {
+	var res []*Resource
+	var spans []*Span
+	for i := 0; i < maxFusedResources+5; i++ {
+		r := &Resource{Key: "r" + strconv.Itoa(i+1), Service: "s" + strconv.Itoa(i)}
+		res = append(res, r)
+		for j := 0; j <= i%3; j++ { // one to three spans each
+			spans = append(spans, &Span{Resource: r.Key, Status: "ok"})
+		}
+	}
+	last := res[len(res)-1]
+	spans = append(spans, &Span{Resource: last.Key, Status: "error"})
+	got := mostTelling(res, spans, SpanFilter{}, maxFusedResources)
+	if len(got) != maxFusedResources || !slices.Contains(got, last) {
+		t.Fatalf("%d chosen, the one with an error span among them: %v", len(got), slices.Contains(got, last))
+	}
+	for i := 1; i < len(got); i++ {
+		if !slices.Contains(res, got[i]) || slices.Index(res, got[i]) < slices.Index(res, got[i-1]) {
+			t.Fatal("the chosen resources are not in the trace's order")
+		}
+	}
+	for i, r := range res {
+		if i%3 == 2 && !slices.Contains(got, r) {
+			t.Fatalf("%s, with three spans, was left out", r.Key)
+		}
+	}
+}
