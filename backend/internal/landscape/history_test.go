@@ -1,6 +1,8 @@
 package landscape
 
 import (
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -308,7 +310,7 @@ func TestRevokedAgentsAreReclaimedAfterTheirRetention(t *testing.T) {
 		r.hub.Mu.Lock()
 		r.hub.Views[id] = liveView(*r.now, "n1")
 		r.hub.Mu.Unlock()
-		for _, k := range []string{id, FlowsKey(id), agents.ConsentKey(id)} {
+		for _, k := range []string{id, FlowsKey(id), agents.ConsentKey(id), agents.TelemetryRequestKey(id)} {
 			if err := r.st.SaveSnapshot(r.ctx, k, []byte("{}"), *r.now); err != nil {
 				t.Fatal(err)
 			}
@@ -321,7 +323,7 @@ func TestRevokedAgentsAreReclaimedAfterTheirRetention(t *testing.T) {
 		r.hub.Mu.Lock()
 		view = r.hub.Views[id] != nil
 		r.hub.Mu.Unlock()
-		for _, k := range []string{id, FlowsKey(id), agents.ConsentKey(id)} {
+		for _, k := range []string{id, FlowsKey(id), agents.ConsentKey(id), agents.TelemetryRequestKey(id)} {
 			if _, _, err := r.st.LoadSnapshot(r.ctx, k); err == nil {
 				snaps++
 			}
@@ -330,15 +332,31 @@ func TestRevokedAgentsAreReclaimedAfterTheirRetention(t *testing.T) {
 	}
 
 	r.hub.rec.prune(r.ctx, *r.now, kernel.Settings{})
-	if v, n := has(gone); !v || n != 3 {
-		t.Fatalf("within its retention a revoked agent keeps its view (%v) and snapshots (%d of 3)", v, n)
+	if v, n := has(gone); !v || n != 4 {
+		t.Fatalf("within its retention a revoked agent keeps its view (%v) and snapshots (%d of 4)", v, n)
 	}
 	*r.now = r.now.Add(2 * time.Hour)
 	r.hub.rec.prune(r.ctx, *r.now, kernel.Settings{})
 	if v, n := has(gone); v || n != 0 {
-		t.Fatalf("past its retention a revoked agent keeps its view (%v) and snapshots (%d of 3)", v, n)
+		t.Fatalf("past its retention a revoked agent keeps its view (%v) and snapshots (%d of 4)", v, n)
 	}
-	if v, n := has(live); !v || n != 3 {
-		t.Fatalf("an approved agent lost its view (%v) or snapshots (%d of 3)", !v, n)
+	if v, n := has(live); !v || n != 4 {
+		t.Fatalf("an approved agent lost its view (%v) or snapshots (%d of 4)", !v, n)
+	}
+}
+
+// The hub's list of an agent's snapshot keys and the store's list of their suffixes (used when an organisation is deleted)
+// name the same snapshots, so neither way of forgetting an agent leaves one of them behind.
+func TestAgentSnapshotKeysMatchTheStoresSuffixes(t *testing.T) {
+	const id = "ag-1"
+	var want []string
+	for _, s := range store.AgentSnapshotSuffixes {
+		want = append(want, id+s)
+	}
+	got := agentSnapshotKeys(id)
+	sort.Strings(got)
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the hub forgets %v, the store %v", got, want)
 	}
 }

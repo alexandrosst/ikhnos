@@ -386,12 +386,19 @@ func (s *SQLite) DeleteOrg(ctx context.Context, id string, opts ...WriteOption) 
 	})
 }
 
+// AgentSnapshotSuffixes are what follows an agent's id in the key of every snapshot kept for that agent: its facts (the bare id),
+// its flow table, its overrides and its pending telemetry request. Deleting an organisation, and reclaiming a revoked agent, remove
+// every one of them; a snapshot kind added without being listed here would outlive the agent it belongs to.
+var AgentSnapshotSuffixes = []string{"", "#flows", "#consent", "#telemetry-request"}
+
 func deleteOrgRows(ctx context.Context, tx *sql.Tx, id string) error {
+	for _, suffix := range AgentSnapshotSuffixes {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM snapshots WHERE agent_id IN (SELECT id || ? FROM agents WHERE org_id=?)`, suffix, id); err != nil {
+			return err
+		}
+	}
 	// The audit trail stays: it is the record of who created and deleted the organisation.
 	for _, q := range []string{
-		`DELETE FROM snapshots WHERE agent_id IN (SELECT id FROM agents WHERE org_id=?)`,
-		`DELETE FROM snapshots WHERE agent_id IN (SELECT id || '#flows' FROM agents WHERE org_id=?)`,
-		`DELETE FROM snapshots WHERE agent_id IN (SELECT id || '#consent' FROM agents WHERE org_id=?)`,
 		`DELETE FROM agents WHERE org_id=?`,
 		`DELETE FROM tokens WHERE org_id=?`,
 		`DELETE FROM workspace WHERE org_id=?`,

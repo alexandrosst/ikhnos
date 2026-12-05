@@ -491,6 +491,9 @@ func TestDeletingAnOrganisationRemovesItsMembershipsAndInvites(t *testing.T) {
 	if err := st.SaveSnapshot(ctx, "ag-1#consent", []byte("c"), now); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SaveSnapshot(ctx, "ag-1#telemetry-request", []byte("r"), now); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.AddHistory(ctx, "o1", now, []byte("h")); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +519,7 @@ func TestDeletingAnOrganisationRemovesItsMembershipsAndInvites(t *testing.T) {
 	if ag, _ := st.ListAgents(ctx, "o1"); len(ag) != 0 {
 		t.Fatalf("agents survived: %+v", ag)
 	}
-	for _, k := range []string{"ag-1", "ag-1#flows", "ag-1#consent"} {
+	for _, k := range []string{"ag-1", "ag-1#flows", "ag-1#consent", "ag-1#telemetry-request"} {
 		if _, _, err := st.LoadSnapshot(ctx, k); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("snapshot %q survived: %v", k, err)
 		}

@@ -185,9 +185,16 @@ func (r *recorder) scan(ctx context.Context, now time.Time, periodic bool) {
 	}
 }
 
+// agentSnapshotKeys are the keys of every snapshot the server keeps for one agent: its facts, its flow table, its overrides and its
+// pending telemetry request. Whatever forgets an agent removes all of them; store.AgentSnapshotSuffixes is the same list for the
+// store's own deletion of an organisation, and a test keeps the two in step.
+func agentSnapshotKeys(id string) []string {
+	return []string{id, FlowsKey(id), agents.ConsentKey(id), agents.TelemetryRequestKey(id)}
+}
+
 // reclaimRevoked releases what a revoked agent leaves behind once its last picture is no longer shown: its
-// view in memory and its snapshots (facts, flows, overrides) in the store. Every reinstall enrols a new agent,
-// so without this each one keeps up to three large blobs, and its facts in RAM until the next restart.
+// view in memory and its snapshots (facts, flows, overrides, telemetry request) in the store. Every reinstall enrols a new agent,
+// so without this each one keeps up to four blobs, and its facts in RAM until the next restart.
 func (r *recorder) reclaimRevoked(ctx context.Context) {
 	agentList, err := r.h.C.Store.ListAgents(ctx, r.h.C.OrgID)
 	if err != nil {
@@ -197,7 +204,7 @@ func (r *recorder) reclaimRevoked(ctx context.Context) {
 	r.h.Mu.Lock()
 	for _, a := range agentList {
 		if a.Status == store.StatusRevoked && a.RevokedAt != nil && !r.h.revokedWithinRetention(a) {
-			keys = append(keys, a.ID, FlowsKey(a.ID), agents.ConsentKey(a.ID))
+			keys = append(keys, agentSnapshotKeys(a.ID)...)
 			delete(r.h.Views, a.ID)
 		}
 	}
