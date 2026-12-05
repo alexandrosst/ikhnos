@@ -261,7 +261,12 @@ func (h *API) register(w http.ResponseWriter, r *http.Request) {
 func (h *API) logout(w http.ResponseWriter, r *http.Request) {
 	if secret, ok := h.Edge.SessionCookie(r); ok {
 		if p, err := h.Accounts.Authenticate(r.Context(), secret); err == nil {
-			h.Accounts.Logout(r.Context(), p)
+			if err := h.Accounts.Logout(r.Context(), p); err != nil {
+				// The session is still valid, so the answer must not say otherwise. The cookie is kept so that signing out can
+				// be tried again; clearing it would leave a live session nobody can end until it expires.
+				h.fail(w, err)
+				return
+			}
 			h.Edge.EndPages(p.User.ID) // the pages opened in other tabs end with the sign-in that opened them
 		}
 	}

@@ -622,9 +622,20 @@ func (c *Service) Member(ctx context.Context, p Principal, org string) (Principa
 	return p, nil
 }
 
-func (c *Service) Logout(ctx context.Context, p Principal) {
-	_ = c.Store.DeleteSession(ctx, p.SessionHash)
+// logoutTimeout bounds the delete of a session that signing out does once it no longer follows the request's cancellation.
+const logoutTimeout = 10 * time.Second
+
+// Logout ends p's session. An error means the session is still valid: the caller must say so rather than answer as if the person
+// had signed out. The delete does not follow the request's cancellation, so a client that goes away as soon as it has asked to
+// sign out (a closed tab) does not leave its session behind.
+func (c *Service) Logout(ctx context.Context, p Principal) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logoutTimeout)
+	defer cancel()
+	if err := c.Store.DeleteSession(ctx, p.SessionHash); err != nil {
+		return fmt.Errorf("ending the session of %s: %w", p.User.Username, err)
+	}
 	c.auditUser(ctx, p.User, "logout", "", "")
+	return nil
 }
 
 // ---- personal API tokens ----
