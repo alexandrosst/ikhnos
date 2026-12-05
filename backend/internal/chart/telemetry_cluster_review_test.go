@@ -1,6 +1,8 @@
 package chart
 
 import (
+	"time"
+	"slices"
 	"fmt"
 	"strings"
 	"testing"
@@ -145,24 +147,61 @@ func TestTelemetryEgressPolicyLetsTheClusterCollectorScrape(t *testing.T) {
 	}
 }
 
-// Kubernetes stores an Event about a Node in the "default" namespace (a Node has none). A namespace scope that does not
-// list "default" therefore dropped every node event, against what the wizard says ("Node events stay").
-func TestInfraEventScopeKeepsNodeEvents(t *testing.T) {
-	for _, scope := range [][]string{
-		{"--set-json", `telemetry.scope.infra.namespaces=["shop"]`},
-		{"--set-json", `telemetry.scope.infra.exclude=["default"]`},
-	} {
-		_, cfg := clusterCfg(t, append([]string{"--set", "telemetry.kubernetesEvents.logs.enabled=true"}, scope...)...)
-		procs, _ := cfg["processors"].(map[string]any)
-		conds := conditionsOf(t, procs, "filter/scope_infra_events", "log_conditions")
-		if len(conds) == 0 {
-			t.Fatalf("no event conditions for %v", scope)
+// Kubernetes stores an Event about an object that has no namespace (a Node, a PersistentVolume) in "default", and
+// k8sobjects stamps the Event's own namespace on its resource. So a node's NodeNotReady was an application log of
+// "default", and a namespace scope that did not list "default" dropped it, against what the wizard says ("Node events
+// stay"). transform/k8s_events now deletes the namespace of an event whose object has none, ahead of the scope filter;
+// an event about a namespaced object keeps the Event's own namespace. Proven in the real collector.
+func TestAnEventAboutANodeHasNoNamespaceAndPassesTheScope(t *testing.T) {
+	r, cfg := clusterCfg(t, "--set", "telemetry.kubernetesEvents.logs.enabled=true", "--set-json", `telemetry.scope.infra.namespaces=["shop"]`)
+	procs := cfg["service"].(map[string]any)["pipelines"].(map[string]any)["logs/infra"].(map[string]any)["processors"].([]any)
+	if ev, f := slices.Index(procs, any("transform/k8s_events")), slices.Index(procs, any("filter/scope_infra_events")); ev < 0 || f < ev {
+		t.Fatalf("the events filter must follow transform/k8s_events: %v", procs)
+	}
+	for _, c := range conditionsOf(t, cfg["processors"].(map[string]any), "filter/scope_infra_events", "log_conditions") {
+		if strings.Contains(c, "Node") || strings.Contains(c, `["metadata"]`) {
+			t.Errorf("the events filter still reads the Event's own namespace or exempts nodes by kind: %s", c)
 		}
-		for _, c := range conds {
-			if !strings.HasSuffix(c, ` and log.body["object"]["involvedObject"]["kind"] != "Node"`) {
-				t.Errorf("an event condition can drop a node event: %s", c)
+	}
+	event := func(ns, kind, name, objNS string) string {
+		obj := `{"key":"kind","value":{"stringValue":"` + kind + `"}},{"key":"name","value":{"stringValue":"` + name + `"}}`
+		if objNS != "" {
+			obj += `,{"key":"namespace","value":{"stringValue":"` + objNS + `"}}`
+		}
+		return `{"resource":{"attributes":[{"key":"k8s.namespace.name","value":{"stringValue":"` + ns + `"}}]},"scopeLogs":[{"logRecords":[{"body":{"kvlistValue":{"values":[` +
+			`{"key":"type","value":{"stringValue":"ADDED"}},{"key":"object","value":{"kvlistValue":{"values":[` +
+			`{"key":"metadata","value":{"kvlistValue":{"values":[{"key":"namespace","value":{"stringValue":"` + ns + `"}}]}}},` +
+			`{"key":"involvedObject","value":{"kvlistValue":{"values":[` + obj + `]}}}]}}}]}}}]}]}`
+	}
+	body := `{"resourceLogs":[` + strings.Join([]string{event("default", "Node", "node-1", ""), event("default", "PersistentVolume", "pv-1", ""),
+		event("shop", "Pod", "web-0", "shop"), event("other", "Pod", "x-0", "other")}, ",") + `]}`
+	raw := r.configmaps["ikhnos-telemetry-cluster-config"].Data["otel-collector-config.yaml"]
+	res := otlpThroughCollector(t, raw, []string{"logs/infra"}, map[string]string{"logs": body})
+	time.Sleep(time.Second) // one request, one write; give the file exporter the rest of it
+	got := map[string]map[string]any{}
+	for _, m := range res {
+		for _, k := range []string{"k8s.node.name", "k8s.pod.name"} {
+			if v, ok := m[k].(string); ok {
+				got[v] = m
 			}
 		}
+		if _, ok := m["k8s.node.name"]; !ok {
+			if _, ok := m["k8s.pod.name"]; !ok {
+				got["pv"] = m
+			}
+		}
+	}
+	if n, ok := got["node-1"]; !ok || n["k8s.namespace.name"] != nil {
+		t.Errorf("the node event is gone or still in a namespace: %v", got)
+	}
+	if pv, ok := got["pv"]; !ok || pv["k8s.namespace.name"] != nil {
+		t.Errorf("the PersistentVolume event is gone or still in a namespace: %v", got)
+	}
+	if p, ok := got["web-0"]; !ok || p["k8s.namespace.name"] != "shop" {
+		t.Errorf("the in-scope pod event lost its namespace: %v", got)
+	}
+	if _, ok := got["x-0"]; ok {
+		t.Errorf("an out-of-scope pod event was kept: %v", got)
 	}
 }
 

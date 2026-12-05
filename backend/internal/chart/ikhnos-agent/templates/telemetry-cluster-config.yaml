@@ -64,15 +64,14 @@
 {{- end }}
 
 {{/* What infrastructure signals follow (telemetry.scope.infra, set by the wizard when "apply this scope to
-     infrastructure signals too" is ticked). Cluster-state metrics are narrowed by the namespace on the
-     record; Kubernetes events by the same, or - when the receiver carries it only in the event object - by
-     the object's own namespace. Nodes, and anything else with no namespace, pass. Events have no workload,
-     so for them only the namespace halves apply. */}}
+     infrastructure signals too" is ticked). Cluster-state metrics and Kubernetes events are narrowed by the namespace on the
+     record. Nodes, and anything else with no namespace, pass. Events have no workload, so for them only the namespace halves
+     apply. */}}
 {{- $infraConditions := include "agent.telemetryInfraScopeConditions" . | fromJsonArray }}
-{{- /* An Event about a Node (NodeNotReady, Rebooted, ...) is stored by Kubernetes in the "default" namespace, because a Node has none
-       (client-go tools/record makeEvent: an empty ref.Namespace becomes metav1.NamespaceDefault). Without the exemption below a
-       namespace scope that does not list "default" would drop every node event, though nodes are meant to stay. */ -}}
-{{- $infraEventConditions := include "agent.telemetryScopeConditions" (dict "namespaces" .Values.telemetry.scope.infra.namespaces "exclude" .Values.telemetry.scope.infra.exclude "guard" true "nsExprs" (list "resource.attributes[\"k8s.namespace.name\"]" "log.body[\"object\"][\"metadata\"][\"namespace\"]") "exempt" " and log.body[\"object\"][\"involvedObject\"][\"kind\"] != \"Node\"") | fromJsonArray }}
+{{- /* Events are filtered after transform/k8s_events, which takes the namespace off an event about an object that has none (a
+       Node, a PersistentVolume: Kubernetes stores those events in "default", client-go tools/record makeEvent), so such
+       events carry no namespace and pass, as nodes are meant to. */ -}}
+{{- $infraEventConditions := include "agent.telemetryScopeConditions" (dict "namespaces" .Values.telemetry.scope.infra.namespaces "exclude" .Values.telemetry.scope.infra.exclude "guard" true) | fromJsonArray }}
 
 {{/* Accelerators scope (telemetry.accelerators.metrics.applyScope, auto: on when a scope is set): unlike the app-domain
      kinds above, accelerators has no scope override of its own - it respects the shared
@@ -164,9 +163,8 @@
        metrics, and with its service. With the pod cache shared (shareWatches), k8sattributes then adds a pod's workload and node
        from its name and namespace (an instance of its own would hold one more full copy of every pod, so without sharing it is
        left out, and a pod's events carry the pod alone). */ -}}
-{{- $procLogsInfra := list "memory_limiter" }}
+{{- $procLogsInfra := list "memory_limiter" "transform/k8s_events" }}
 {{- if $infraEventConditions }}{{ $procLogsInfra = append $procLogsInfra "filter/scope_infra_events" }}{{ end }}
-{{- $procLogsInfra = append $procLogsInfra "transform/k8s_events" }}
 {{- if include "agent.telemetryShareWatches" . }}{{ $procLogsInfra = append $procLogsInfra "k8sattributes" }}{{ end }}
 {{- $procLogsInfra = concat $procLogsInfra $afterK8s $infraMid $extraNames (list "transform/ikhnos_source_logs_infra") $tail }}
 
@@ -654,14 +652,20 @@ data:
               - set(resource.attributes["ikhnos.source"], "prometheus-scrape")
       {{- end }}
       {{- if has "transform/k8s_events" $usedProcs }}
-      # What an Event is about, from its body, on the resource: its namespace, and the pod, node or workload it names, under the
-      # attribute the rest of the telemetry uses for it (k8sobjects writes one resource per Event, so each keeps its own).
+      # What an Event is about, from its body, on the resource: the pod, node or workload it names, under the attribute the rest
+      # of the telemetry uses for it (k8sobjects writes one resource per Event in watch mode, so each keeps its own).
+      # The namespace: k8sobjects stamps the Event object's own, and Kubernetes stores an event about an object that has no
+      # namespace (a Node, a PersistentVolume) in "default", so a node's NodeNotReady read as an application log of "default".
+      # It is deleted when the object the event is about has no namespace. Otherwise the Event's own namespace stays: the
+      # control plane writes every event in its object's namespace, so the two agree, and where they do not the Event was
+      # written by hand by someone allowed to write events in its own namespace, whose claim about another namespace's
+      # object must not land in that other namespace's view.
       transform/k8s_events:
         error_mode: ignore
         log_statements:
           - context: log
             statements:
-              - set(resource.attributes["k8s.namespace.name"], log.body["object"]["involvedObject"]["namespace"]) where resource.attributes["k8s.namespace.name"] == nil and log.body["object"]["involvedObject"]["namespace"] != nil
+              - delete_key(resource.attributes, "k8s.namespace.name") where log.body["object"]["involvedObject"]["namespace"] == nil or log.body["object"]["involvedObject"]["namespace"] == ""
               - set(resource.attributes["k8s.pod.name"], log.body["object"]["involvedObject"]["name"]) where log.body["object"]["involvedObject"]["kind"] == "Pod"
               - set(resource.attributes["k8s.node.name"], log.body["object"]["involvedObject"]["name"]) where log.body["object"]["involvedObject"]["kind"] == "Node"
               - set(resource.attributes["k8s.deployment.name"], log.body["object"]["involvedObject"]["name"]) where log.body["object"]["involvedObject"]["kind"] == "Deployment"

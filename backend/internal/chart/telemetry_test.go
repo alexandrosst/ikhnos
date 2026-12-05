@@ -3,7 +3,6 @@ package chart
 import (
 	"fmt"
 	"reflect"
-	"regexp"
 	"sigs.k8s.io/yaml"
 	"strings"
 	"testing"
@@ -1456,15 +1455,10 @@ func TestTelemetryInfraScopeNarrowsOnlyRecordsThatCarryANamespace(t *testing.T) 
 		t.Errorf("a record with no namespace must be kept, got %v", state)
 	}
 	events := conditionsOf(t, procs, "filter/scope_infra_events", "log_conditions")
-	// OTTL wants every path to start with its context ("log.body", not "body"): the collector refuses to start on a bare
-	// "body[...]" ("path's first segment must be a valid context name").
-	if len(events) != 2 || !strings.Contains(events[1], `log.body["object"]["metadata"]["namespace"] != nil`) {
-		t.Errorf("events are narrowed by namespace, also from the event object: %v", events)
-	}
-	for _, c := range events {
-		if regexp.MustCompile(`(^|[^.\w"])body\[`).MatchString(c) {
-			t.Errorf("a bare body path without its log. context: %s", c)
-		}
+	// The record's namespace alone: transform/k8s_events, ahead of the filter, has already taken it off an event about an
+	// object that has none.
+	if len(events) != 1 || !strings.HasPrefix(events[0], `(resource.attributes["k8s.namespace.name"] != nil and not IsMatch(`) {
+		t.Errorf("events are narrowed by the record's namespace, and one with none is kept: %v", events)
 	}
 	for _, c := range events {
 		if strings.Contains(c, "deployment") {
