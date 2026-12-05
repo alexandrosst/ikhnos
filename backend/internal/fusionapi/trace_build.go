@@ -147,11 +147,17 @@ func (c *Client) Trace(ctx context.Context, s Scope, id string) (*Trace, error) 
 		return nil, err
 	}
 	var body traceBody
-	if err := c.get(ctx, storeTempo, c.Tempo, "/api/v2/traces/"+id, nil, nil, &body); err != nil {
+	if err := c.callMax(ctx, http.MethodGet, storeTempo, c.Tempo, "/api/v2/traces/"+id, nil, nil, &body, c.traceMaxBytes()); err != nil {
 		// A trace Tempo does not have reads exactly as one this Scope may not see, so the two cannot be told apart.
 		var e *Error
 		if errors.As(err, &e) && e.Status == http.StatusNotFound {
 			return nil, errf(http.StatusNotFound, "no trace %s", id)
+		}
+		// (Tempo's own refusals are a 400; a 422 is only ever the answer's size.) There is no range or filter to narrow, as the
+		// generic message would advise.
+		if errors.As(err, &e) && e.Status == http.StatusUnprocessableEntity {
+			return nil, errf(http.StatusUnprocessableEntity, "trace %s is larger than the %d MiB this API reads of one trace, so it cannot be returned",
+				id, c.traceMaxBytes()>>20)
 		}
 		return nil, err
 	}

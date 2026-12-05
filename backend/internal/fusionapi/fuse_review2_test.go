@@ -2,12 +2,14 @@ package fusionapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -264,5 +266,31 @@ func TestTheResourcesLookedUpAreTheMostTelling(t *testing.T) {
 		if i%3 == 2 && !slices.Contains(got, r) {
 			t.Fatalf("%s, with three spans, was left out", r.Key)
 		}
+	}
+}
+
+// A trace read by its id may be larger than other store answers (there is no range or filter to narrow it by), up to its own
+// bound; past that the message is about the trace, not about narrowing a range.
+func TestATraceMayBeLargerThanOtherAnswers(t *testing.T) {
+	f := newFake(t)
+	var size atomic.Int64
+	size.Store(6000)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		tt := tempoTrace()
+		rs := tt["trace"].(map[string]any)["resourceSpans"].([]any)[0].(map[string]any)["resource"].(map[string]any)
+		rs["attributes"] = append(rs["attributes"].([]any), kv("padding", strings.Repeat("x", int(size.Load()))))
+		writeJSON(w, tt)
+	}
+	c := f.client()
+	c.MaxBytes = 4096 // the trace is larger than this, and smaller than four times it
+	if _, err := c.Trace(context.Background(), AllSignals(), traceHex); err != nil {
+		t.Fatalf("a trace larger than a store answer's bound was refused: %v", err)
+	}
+	size.Store(20000)
+	_, err := c.Trace(context.Background(), AllSignals(), traceHex)
+	var e *Error
+	if !errors.As(err, &e) || e.Status != http.StatusUnprocessableEntity || !strings.Contains(e.Error(), "trace "+traceHex+" is larger") ||
+		strings.Contains(e.Error(), "Narrow") {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -125,10 +125,26 @@ func (c *Client) get(ctx context.Context, store, base, path string, q url.Values
 	return c.call(ctx, http.MethodGet, store, base, path, q, hdr, out)
 }
 
+// traceBytesFactor is how many times a store answer's bound (MaxBytes) one trace read by its id may be: 64 MiB by default.
+// A trace cannot be narrowed by a time range or a filter the way a search can, so a large one would otherwise be unreadable
+// altogether; the answer is still bounded, and cut to MaxSpans spans once read.
+const traceBytesFactor = 4
+
+// DefaultTraceMaxBytes is the bound of one trace read by its id, unless the Client sets its own MaxBytes.
+const DefaultTraceMaxBytes = traceBytesFactor * defaultMaxBytes
+
+func (c *Client) traceMaxBytes() int64 { return traceBytesFactor * c.maxBytes() }
+
 // call is get with the method chosen: a POST sends the parameters as a form, for a question longer than a URL carries
 // safely through the proxies between the server and a store.
 func (c *Client) call(ctx context.Context, method, store, base, path string, q url.Values, hdr map[string]string,
 	out any) error {
+	return c.callMax(ctx, method, store, base, path, q, hdr, out, c.maxBytes())
+}
+
+// callMax is call with the bound on the answer's size chosen (an answer larger than maxBytes is a 422).
+func (c *Client) callMax(ctx context.Context, method, store, base, path string, q url.Values, hdr map[string]string,
+	out any, maxBytes int64) error {
 	if base == "" {
 		return errf(http.StatusServiceUnavailable, "%s is not configured on this server", store)
 	}
@@ -174,15 +190,15 @@ func (c *Client) call(ctx context.Context, method, store, base, path string, q u
 		return errf(http.StatusServiceUnavailable, "%s is not reachable. FUSION is off or still starting", store)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBytes()+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		if err := tooSlow(ctx, callCtx, store); err != nil {
 			return err
 		}
 		return errf(http.StatusBadGateway, "%s: the answer was cut off", store)
 	}
-	if int64(len(body)) > c.maxBytes() {
-		return errf(http.StatusUnprocessableEntity, "%s: the answer is larger than this API returns (%d MiB). Narrow the time range or the filters", store, c.maxBytes()>>20)
+	if int64(len(body)) > maxBytes {
+		return errf(http.StatusUnprocessableEntity, "%s: the answer is larger than this API returns (%d MiB). Narrow the time range or the filters", store, maxBytes>>20)
 	}
 	switch {
 	case resp.StatusCode/100 == 2:
