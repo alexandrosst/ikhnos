@@ -259,3 +259,18 @@ func TestVolumeSeriesNameTheirClaimWhereTheKubeletAllowsIt(t *testing.T) {
 		}
 	}
 }
+
+// The host collector's k8sattributes waits for its pod cache before letting anything through, as the cluster collector's
+// does: otherwise the first records after every restart carry no workload names or service.name, which gives each such pod
+// series a second identity in Prometheus and lets a workload scope drop them. The timeout is inside the startup probe.
+func TestHostCollectorWaitsForItsPodsBeforeAttributing(t *testing.T) {
+	args := withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")
+	ka := sub(t, hostConfig(t, args...), "processors", "k8sattributes")
+	if ka["wait_for_metadata"] != true || ka["wait_for_metadata_timeout"] != "1m" {
+		t.Errorf("host k8sattributes = %v, want wait_for_metadata with a 1m timeout", ka)
+	}
+	p := hostPod(t, "--set", "telemetry.resourceUsage.metrics.enabled=true").Containers[0].StartupProbe
+	if p == nil || int(p.PeriodSeconds)*int(p.FailureThreshold) <= 60 {
+		t.Errorf("startup probe %+v does not outlast wait_for_metadata_timeout", p)
+	}
+}

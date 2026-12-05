@@ -1,11 +1,11 @@
 package chart
 
 import (
-	"time"
-	"slices"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // These tests pin defects found by running the rendered cluster collector configuration through the real

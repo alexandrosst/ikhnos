@@ -195,6 +195,14 @@ data:
         # which sees records from anywhere, has no such filter.
         filter:
           node_from_env_var: NODE_NAME
+        # Started before anything is let through, as on the cluster collector. Without it the processor is ready at once
+        # with an empty pod cache, so the first records after every restart (a rollout restarts every node's collector)
+        # go out without their workload names and service.name: each such pod series then has a second identity in
+        # Prometheus for that minute, and a workload scope drops records it should keep. This cache holds only this
+        # node's pods and fills in about a second; the timeout stays well under the startup probe's 5 minutes, which is
+        # what restarts a collector whose API server never answers (see the cluster collector's comment).
+        wait_for_metadata: true
+        wait_for_metadata_timeout: 1m
         pod_association:
           - sources:
               - from: resource_attribute
