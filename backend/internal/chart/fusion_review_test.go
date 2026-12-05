@@ -410,3 +410,27 @@ func TestFusionLokiLimitsFitTheLabelsAndTheAPIsReads(t *testing.T) {
 		t.Errorf("max_query_series = %v: the per-pod panels need more than Loki's 500", limits["max_query_series"])
 	}
 }
+
+// A full store volume makes the store refuse the gateway's writes with nothing said to the senders. The docs send a reader to the
+// gateway's failure panels by title, so those titles must stay those of panels the Delivery dashboard has.
+func TestFusionDocsNameTheGatewayFailurePanelsThatExist(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs-site", "docs", "architecture", "regional-operators-lifecycle.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	titles := map[string]bool{}
+	for _, p := range loadAny(t, fusionRender(t, "f"), "delivery").Panels {
+		titles[p.Title] = true
+	}
+	named := 0
+	for _, m := range regexp.MustCompile(`\*\*(Gateway: [^*]+)\*\*`).FindAllStringSubmatch(doc, -1) {
+		named++
+		if !titles[m[1]] {
+			t.Errorf("the docs name the panel %q, which the Delivery dashboard does not have", m[1])
+		}
+	}
+	if named == 0 || !strings.Contains(doc, "When a volume does fill") {
+		t.Error("the docs no longer say where a full store volume shows")
+	}
+}
