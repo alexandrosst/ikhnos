@@ -40,6 +40,27 @@ const (
 	KubernetesMetricNames = `(k8s_.*|container_.*|kube_.*)`
 )
 
+// SourceCategories is the category of the data of each ikhnos.source (which extractor produced it, stamped on the resource by
+// the agent's collectors; see docs-site/docs/architecture/telemetry-intent.md) whose extractor says precisely what the data is
+// about: the host's own readers, the energy and accelerator exporters and the cluster-link measurements are system, and the
+// kubelet, the cluster-state receiver and the cluster's Events are kubernetes. The central gateway stamps ikhnos.category by this
+// first and by the name or namespace rules above only for data without one of these sources (an older agent, a direct push).
+// The other sources say who sent the data, not what it is about: "otlp" and "prometheus-scrape" are whatever a workload
+// reports or exposes (a scraped kube-state-metrics is kubernetes, a scraped node exporter is system), and "container-logs" are
+// the lines of every pod, the cluster's own included, so for those the name of a metric and the namespace of a log line or
+// span decide, exactly as without a source. The chart's gateway rule is generated from this map's values (a chart test keeps
+// them the same).
+//
+// The API's category filter reads the name or the namespace alone (a stored series without ikhnos_category, written before
+// the gateway stamped it, has nothing else to go by), so where an extractor's data falls outside its name families the two
+// differ: a metric of an existing energy or accelerator exporter with a vendor's own name, and an Event about an object in an
+// application namespace, are system and kubernetes at the gateway and application by the API's rule.
+var SourceCategories = map[string]string{
+	"hostmetrics": CategorySystem, "journald": CategorySystem, "kepler": CategorySystem, "energy-existing": CategorySystem,
+	"dcgm-exporter": CategorySystem, "accelerators-existing": CategorySystem, "cluster-links": CategorySystem, "link-prober": CategorySystem,
+	"kubeletstats": CategoryKubernetes, "k8s-cluster": CategoryKubernetes, "k8s-events": CategoryKubernetes,
+}
+
 var (
 	systemMetricRE     = regexp.MustCompile(`^` + SystemMetricNames + `$`)
 	kubernetesMetricRE = regexp.MustCompile(`^` + KubernetesMetricNames + `$`)

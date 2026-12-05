@@ -155,3 +155,18 @@ func TestCategoryReachesLogSelectorAndEntries(t *testing.T) {
 		}
 	}
 }
+
+// The sources that decide are the extractors that know what their data is about, which is never "application": an application's
+// own data comes over otlp or a scrape, whose name or namespace decides.
+func TestSourceCategoriesAreSystemOrKubernetes(t *testing.T) {
+	for src, c := range SourceCategories {
+		if c != CategorySystem && c != CategoryKubernetes {
+			t.Errorf("%s is %q", src, c)
+		}
+	}
+	for _, who := range []string{"otlp", "prometheus-scrape", "container-logs"} {
+		if _, ok := SourceCategories[who]; ok {
+			t.Errorf("%s says who sent the data, not what it is about, and must not decide its category", who)
+		}
+	}
+}

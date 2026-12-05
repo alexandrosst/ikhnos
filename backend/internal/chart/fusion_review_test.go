@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,8 +131,34 @@ func TestFusionCentralStampsEachSignalWithItsCategoryByTheAPIsRule(t *testing.T)
 		return out
 	}
 	isMatch := regexp.MustCompile(`^set\(attributes\["ikhnos\.category"\], "(\w+)"\)(?: where IsMatch\(metric\.name, "(.*)"\))?$`)
+	// The extractors that say what their data is about (fusionapi.SourceCategories) decide first; they are read from the
+	// statements that come last, and the rest are the name rule.
+	bySource := regexp.MustCompile(`^set\(attributes\["ikhnos\.category"\], "(\w+)"\) where IsMatch\((?:resource\.)?attributes\["ikhnos\.source"\], "\^\(([a-z0-9|-]+)\)\$"\)$`)
+	sources := func(key string) map[string]string {
+		out := map[string]string{}
+		for _, s := range stmts(key) {
+			if m := bySource.FindStringSubmatch(s); m != nil {
+				for _, src := range strings.Split(m[2], "|") {
+					out[src] = m[1]
+				}
+			}
+		}
+		return out
+	}
+	for _, key := range []string{"metric_statements", "log_statements"} {
+		if got := sources(key); !reflect.DeepEqual(got, fusionapi.SourceCategories) {
+			t.Errorf("%s: by source %v, want fusionapi.SourceCategories %v", key, got, fusionapi.SourceCategories)
+		}
+		all := stmts(key)
+		if last := all[len(all)-1]; !bySource.MatchString(last) || !bySource.MatchString(all[len(all)-2]) {
+			t.Errorf("%s: the source statements must come last, so the extractor's word overrides the name or namespace rule", key)
+		}
+	}
 	cats := map[string]*regexp.Regexp{}
 	for _, s := range stmts("metric_statements") {
+		if bySource.MatchString(s) {
+			continue
+		}
 		m := isMatch.FindStringSubmatch(s)
 		if m == nil {
 			t.Fatalf("unexpected metric statement %q", s)
@@ -159,7 +187,10 @@ func TestFusionCentralStampsEachSignalWithItsCategoryByTheAPIsRule(t *testing.T)
 		"kepler_node_platform_joules_total", "kepler.container.joules", "dcgm_gpu_utilization", "DCGM_FI_DEV_GPU_UTIL", "DCGM_FI_PROF_GR_ENGINE_ACTIVE", "otelcol_exporter_sent_spans", "otelcol.receiver.accepted",
 		"scrape_duration_seconds", "up", "target_info", "ikhnos.link.probe.loss_ratio", "ikhnos_link_path_mtu_bytes", "ikhnos_links_total", "ikhnos_syncs_applied_total", "k8s.pod.cpu.usage", "k8s.node.condition_ready", "container.cpu.usage", "kube_pod_info",
 		"http.server.request.duration", "http_server_request_count_total", "jvm.memory.used", "systemd_units", "uploads_total", "uptime", "node", "process",
-		"system", "k8sx.thing", "containerd_thing", "fusion_demo_requests", "ikhnos_application_info", "queue.depth"} {
+		"system", "k8sx.thing", "containerd_thing", "fusion_demo_requests", "ikhnos_application_info", "queue.depth",
+		// what the server writes itself: the self series and the info series
+		fusionapi.SelfRSSBytes, fusionapi.SelfConnectedAgents, fusionapi.AgentSelfRSSBytes, fusionapi.AgentSelfProbeInterval, "ikhnos.agent.self.cpu_percent",
+		fusionapi.AppInfoMetric, fusionapi.ClusterInfoMetric, fusionapi.OrgInfoMetric} {
 		if want := fusionapi.MetricCategory(strings.ReplaceAll(name, ".", "_")); got(name) != want {
 			t.Errorf("%q is %s at the gateway and %s by the API's rule", name, got(name), want)
 		}
@@ -311,5 +342,37 @@ func TestFusionDocsSayASenderCanLabelDataAsAnotherCluster(t *testing.T) {
 	}
 	if !strings.Contains(read("contributing/deferred-work.md"), "A sender can label its data as another cluster's") {
 		t.Error("deferred-work.md does not keep the cluster-label fix on the list")
+	}
+}
+
+// Every ikhnos.source the agent's collectors write is either one whose extractor says what its data is about (and so decides
+// the category at the gateway: fusionapi.SourceCategories) or one that only says who sent it, for which the name or namespace
+// rule decides. A source added to the agent chart must be put on one side or the other.
+func TestFusionEveryAgentSourceHasACategoryRule(t *testing.T) {
+	sayOnlyWhoSent := []string{"otlp", "prometheus-scrape", "container-logs"}
+	set := regexp.MustCompile(`set\(resource\.attributes\["ikhnos\.source"\], "([^"]+)"\)`)
+	seen := map[string]bool{}
+	for _, f := range []string{"telemetry-cluster-config.yaml", "telemetry-host-config.yaml"} {
+		b, err := os.ReadFile(filepath.Join("ikhnos-agent", "templates", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range set.FindAllStringSubmatch(string(b), -1) {
+			seen[m[1]] = true
+		}
+	}
+	if len(seen) < 10 {
+		t.Fatalf("found only %v in the agent chart; has the way it writes ikhnos.source changed?", mapKeys(seen))
+	}
+	for src := range seen {
+		_, decides := fusionapi.SourceCategories[src]
+		if decides == slices.Contains(sayOnlyWhoSent, src) {
+			t.Errorf("ikhnos.source %q: decides=%v; put it in fusionapi.SourceCategories or in the list of sources that only say who sent the data", src, decides)
+		}
+	}
+	for src := range fusionapi.SourceCategories {
+		if !seen[src] {
+			t.Errorf("fusionapi.SourceCategories names %q, which the agent chart never writes", src)
+		}
 	}
 }

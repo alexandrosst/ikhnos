@@ -78,12 +78,17 @@ data:
         {{- end }}
       # What a signal is about: system (the host and the collectors), kubernetes (the cluster's own objects) or application
       # (everything else), as one ikhnos.category attribute so Grafana, PromQL, LogQL and TraceQL can filter on it with no
-      # name patterns (ikhnos_category in Prometheus and Loki, ikhnos.category in Tempo). It is the rule of the FUSION API's
-      # `category` filter (internal/fusionapi/category.go; a chart test keeps the two the same): a metric by its name,
-      # a log line or span by the namespace of the pod that wrote it. It is set here, in the one place all data passes, so
-      # it covers every sender and is always overwritten (a sender cannot choose its own category). The default comes
-      # first and the others override it. Only data arriving after this is stamped; the API still works out the category
-      # itself for what was stored before.
+      # name patterns (ikhnos_category in Prometheus and Loki, ikhnos.category in Tempo). It is set here, in the one place all
+      # data passes, so it covers every sender and is always overwritten (a sender cannot choose its own category). The
+      # statements run in order, each later one overriding: the default; then the rule of the FUSION API's `category` filter
+      # (internal/fusionapi/category.go: a metric by its name, a log line or span by the namespace of the pod that wrote it);
+      # then, where the agent's collectors said which extractor produced the data (ikhnos.source, on the resource) and that
+      # extractor says what the data is about, that (fusionapi.SourceCategories: the host's readers, the energy, accelerator and
+      # link exporters are system; the kubelet, the cluster-state receiver and Events are kubernetes). The sources that only
+      # say who sent the data (otlp, prometheus-scrape, container-logs), and data with no source (an older agent, a direct
+      # push), keep the name or namespace rule. A chart test keeps all of this the same as category.go. Only data arriving
+      # after this is stamped; the API still works out the category itself, from the name or namespace, for what was stored.
+      {{- $bySource := dict "system" (list "hostmetrics" "journald" "kepler" "energy-existing" "dcgm-exporter" "accelerators-existing" "cluster-links" "link-prober") "kubernetes" (list "kubeletstats" "k8s-cluster" "k8s-events") }}
       transform/category:
         error_mode: ignore
         metric_statements:
@@ -91,13 +96,20 @@ data:
             statements:
               - set(attributes["ikhnos.category"], "application")
               - set(attributes["ikhnos.category"], "kubernetes") where IsMatch(metric.name, "^(k8s|container|kube)[._].*$")
-              - set(attributes["ikhnos.category"], "system") where IsMatch(metric.name, "^((system|process|node|kepler|dcgm|DCGM|otelcol|scrape)[._].*|ikhnos[._]link[._].*|up|target_info)$")
+              - set(attributes["ikhnos.category"], "system") where IsMatch(metric.name, "^((system|process|node|kepler|dcgm|DCGM|otelcol|scrape)[._].*|ikhnos[._]link[._].*|ikhnos[._](agent[._])?self[._].*|up|target_info)$")
+              {{- range $cat := list "system" "kubernetes" }}
+              - set(attributes["ikhnos.category"], "{{ $cat }}") where IsMatch(resource.attributes["ikhnos.source"], "^({{ join "|" (get $bySource $cat) }})$")
+              {{- end }}
         log_statements:
           - context: resource
             statements:
               - set(attributes["ikhnos.category"], "application")
               - set(attributes["ikhnos.category"], "kubernetes") where attributes["k8s.namespace.name"] == "kube-system" or attributes["k8s.namespace.name"] == "kube-public" or attributes["k8s.namespace.name"] == "kube-node-lease"
               - set(attributes["ikhnos.category"], "system") where attributes["k8s.namespace.name"] == nil or attributes["k8s.namespace.name"] == ""
+              {{- range $cat := list "system" "kubernetes" }}
+              - set(attributes["ikhnos.category"], "{{ $cat }}") where IsMatch(attributes["ikhnos.source"], "^({{ join "|" (get $bySource $cat) }})$")
+              {{- end }}
+        # Spans have no system category (a span is work a program did), and every span's source is otlp: the namespace decides.
         trace_statements:
           - context: resource
             statements:
