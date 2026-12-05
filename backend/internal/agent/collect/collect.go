@@ -17,6 +17,7 @@ import (
 	"time"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
+	"ikhnos/internal/clip"
 	"ikhnos/internal/facts"
 
 	corev1 "k8s.io/api/core/v1"
@@ -471,7 +472,7 @@ func (c *Collector) Modules() []*ikhnosv1.ModuleStatus {
 	// Reasons carry raw error text (an unreachable API server gives several long ones, joined): the server refuses
 	// a longer one, which would end the stream exactly when the operator needs to read it.
 	for _, m := range mods {
-		m.Reason = facts.Cut(m.Reason, facts.MaxReason)
+		m.Reason = clip.Bytes(m.Reason, facts.MaxReason)
 	}
 	return mods
 }

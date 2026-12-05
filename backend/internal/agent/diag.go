@@ -12,6 +12,7 @@ import (
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
 	"ikhnos/internal/agent/collect"
 	"ikhnos/internal/certrenew"
+	"ikhnos/internal/clip"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -566,11 +567,13 @@ func (r *runner) collectorStartedAt() time.Time {
 	return r.collStarted
 }
 
+// clipMsg cuts an error message for the diagnostics, on a character boundary: the message is free text from anywhere, and
+// half a character in it would make the Diagnostics carrying it fail to marshal.
 func clipMsg(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return clip.Bytes(s, n) + "…"
 }
 
 // diagSignature is what decides whether a message differs from the last one: everything except the numbers that change

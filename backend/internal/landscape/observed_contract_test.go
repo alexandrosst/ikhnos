@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
+	"ikhnos/internal/clip"
 	"ikhnos/internal/facts"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -127,7 +128,7 @@ func TestAMaximalSnapshotIsAcceptedAndSurvivesARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, m := range s.Modules {
-			m.Reason = facts.Cut(m.Reason, facts.MaxReason) // Collector.Modules does this
+			m.Reason = clip.Bytes(m.Reason, facts.MaxReason) // Collector.Modules does this
 		}
 		if err := validateSync(s); err != nil {
 			t.Fatalf("round %d: the server refused what the agent cuts to: %v", round, err)

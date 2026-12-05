@@ -1,6 +1,11 @@
 package collect
 
-import "strings"
+import (
+	"sort"
+	"strings"
+
+	"ikhnos/internal/clip"
+)
 
 // The agent sends only labels and annotations it recognises. Everything else stays in the
 // cluster. This is the privacy boundary for metadata: nothing the allow-list does not name
@@ -51,19 +56,24 @@ func filterAnnotations(in map[string]string) map[string]string {
 	return filter(in, annotationExact, annotationPrefix)
 }
 
+// filter keeps the allowed entries of in, at most maxEntries of them with each value cut to maxValueLen. The keys are taken
+// in sorted order, so that an object with more allowed entries than the cap reports the same ones on every pass instead of a
+// different subset each time Go's map order changes (which would read as the object changing). A value is cut on a character
+// boundary: half a character is invalid UTF-8, which proto.Marshal refuses, and that would fail the agent's whole sync.
 func filter(in map[string]string, exact map[string]bool, prefixes []string) map[string]string {
-	out := map[string]string{}
-	for k, v := range in {
-		if len(out) >= maxEntries {
-			break
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		if allowed(k, exact, prefixes) {
+			keys = append(keys, k)
 		}
-		if !allowed(k, exact, prefixes) {
-			continue
-		}
-		if len(v) > maxValueLen {
-			v = v[:maxValueLen]
-		}
-		out[k] = v
+	}
+	sort.Strings(keys)
+	if len(keys) > maxEntries {
+		keys = keys[:maxEntries]
+	}
+	out := make(map[string]string, len(keys))
+	for _, k := range keys {
+		out[k] = clip.Bytes(in[k], maxValueLen)
 	}
 	return out
 }

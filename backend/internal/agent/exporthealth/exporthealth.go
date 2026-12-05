@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
+	"ikhnos/internal/clip"
 )
 
 const (
@@ -206,7 +207,7 @@ func (m *Monitor) Scrape(ctx context.Context) {
 	)
 	note := func(err error) {
 		failed++
-		lastErr = clip(err.Error(), 200)
+		lastErr = shorten(err.Error(), 200)
 	}
 	var addrs []string
 	for _, target := range m.cfg.Targets {
@@ -288,7 +289,7 @@ func (m *Monitor) Scrape(ctx context.Context) {
 	for _, r := range reads {
 		host, _, _ := net.SplitHostPort(r.addr)
 		if r.err != nil {
-			lastErr = clip(fmt.Errorf("read %s: %w", r.addr, r.err).Error(), 200)
+			lastErr = shorten(fmt.Errorf("read %s: %w", r.addr, r.err).Error(), 200)
 			hostBad[host] = true
 			continue
 		}
@@ -875,7 +876,7 @@ func (m *Monitor) toolSources() []*ikhnosv1.SourceHealth {
 				name = i
 			}
 			if len(sh.Down) < maxDown {
-				sh.Down = append(sh.Down, clip(name, 80))
+				sh.Down = append(sh.Down, shorten(name, 80))
 			}
 		}
 		switch {
@@ -952,9 +953,11 @@ func splitSample(line string) (name string, labels map[string]string, value floa
 	return name, labels, v, true
 }
 
-func clip(s string, n int) string {
+// shorten cuts a message or a name for the report, on a character boundary: half a character in a string field makes the
+// message carrying it fail to marshal.
+func shorten(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return clip.Bytes(s, n) + "…"
 }

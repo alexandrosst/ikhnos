@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ikhnos/internal/clip"
 )
 
 // ExecFunc runs a program and returns what it printed on stdout and on stderr. It exists so tests can stand in for owping.
@@ -734,7 +736,7 @@ func stderrNote(stderr []byte, err error) string {
 	if sb.Len() == 0 && err != nil {
 		return tidy(err.Error(), maxNote)
 	}
-	return cutRunes(sb.String(), maxNote)
+	return clip.Bytes(sb.String(), maxNote)
 }
 
 // logFailure logs a failed direction when it is news: the first failure, or a failure for another reason than the last one.

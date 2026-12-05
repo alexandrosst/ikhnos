@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
+	"ikhnos/internal/clip"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -98,17 +98,6 @@ func SanitizeSync(m *ikhnosv1.Sync) error {
 	return nil
 }
 
-// Cut returns s cut to at most n bytes, never in the middle of a character.
-func Cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
 func walk(msg protoreflect.Message, depth int) error {
 	if depth > maxDepth {
 		return fmt.Errorf("facts are nested too deeply")
@@ -123,7 +112,7 @@ func walk(msg protoreflect.Message, depth int) error {
 			err = walkList(fd, v.List(), depth)
 		case fd.Kind() == protoreflect.StringKind:
 			if s := v.String(); len(s) > MaxString {
-				cuts[fd] = Cut(s, MaxString)
+				cuts[fd] = clip.Bytes(s, MaxString)
 			}
 		case fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind:
 			err = walk(v.Message(), depth+1)
@@ -144,7 +133,7 @@ func walkList(fd protoreflect.FieldDescriptor, l protoreflect.List, depth int) e
 	case protoreflect.StringKind:
 		for i := 0; i < l.Len(); i++ {
 			if s := l.Get(i).String(); len(s) > MaxString {
-				l.Set(i, protoreflect.ValueOfString(Cut(s, MaxString)))
+				l.Set(i, protoreflect.ValueOfString(clip.Bytes(s, MaxString)))
 			}
 		}
 	case protoreflect.MessageKind, protoreflect.GroupKind:
@@ -173,7 +162,7 @@ func walkMap(fd protoreflect.FieldDescriptor, m protoreflect.Map, depth int) err
 		switch fd.MapValue().Kind() {
 		case protoreflect.StringKind:
 			if s := v.String(); len(s) > MaxMapValue {
-				fixes = append(fixes, fix{k: k, v: Cut(s, MaxMapValue)})
+				fixes = append(fixes, fix{k: k, v: clip.Bytes(s, MaxMapValue)})
 			}
 		case protoreflect.MessageKind, protoreflect.GroupKind:
 			err = walk(v.Message(), depth+1)

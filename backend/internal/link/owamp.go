@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
+
+	"ikhnos/internal/clip"
 )
 
 // Direction is which way a one-way measurement ran, from this cluster's point of view.
@@ -183,7 +184,7 @@ func ParseOwping(r io.Reader) (OwampResult, error) {
 
 // tidy makes a value the tool printed safe to put in a log line: printable characters only, at most max bytes.
 func tidy(s string, max int) string {
-	return cutRunes(strings.Map(func(r rune) rune {
+	return clip.Bytes(strings.Map(func(r rune) rune {
 		if r == '\t' {
 			return ' '
 		}
@@ -192,17 +193,6 @@ func tidy(s string, max int) string {
 		}
 		return r
 	}, s), max)
-}
-
-// cutRunes cuts s to at most max bytes without splitting a character.
-func cutRunes(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	for max > 0 && !utf8.RuneStart(s[max]) {
-		max--
-	}
-	return s[:max]
 }
 
 // Probe failure reasons, in the order they are written. "denied" is a responder that answered and refused the test: a

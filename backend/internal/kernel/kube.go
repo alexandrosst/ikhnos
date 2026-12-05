@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"ikhnos/internal/clip"
 )
 
 // KubeAPI is the whole of what this server may do with the Kubernetes API, and it is deliberately tiny: read the
@@ -176,10 +178,8 @@ func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
-	if len(s) > 200 {
-		s = s[:200]
-	}
-	return s
+	// Cut on a character boundary: the line is shown to the user, and half a character is not valid text.
+	return clip.Bytes(s, 200)
 }
 
 func (k *kubeClient) appsPath(kind, name, sub string) string {

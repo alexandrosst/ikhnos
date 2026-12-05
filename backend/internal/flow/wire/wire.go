@@ -13,7 +13,7 @@ import (
 	"net/netip"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
-	"ikhnos/internal/facts"
+	"ikhnos/internal/clip"
 )
 
 const (
@@ -91,13 +91,13 @@ func Check(f *ikhnosv1.Flow) error {
 
 // Clip cuts the free-text fields of f to what the server keeps.
 func Clip(f *ikhnosv1.Flow) {
-	f.SniHost = facts.Cut(f.SniHost, MaxName)
-	f.Iface = facts.Cut(f.Iface, MaxIface)
+	f.SniHost = clip.Bytes(f.SniHost, MaxName)
+	f.Iface = clip.Bytes(f.Iface, MaxIface)
 	if len(f.DnsQueryNames) > MaxDNSNames {
 		f.DnsQueryNames = f.DnsQueryNames[:MaxDNSNames]
 	}
 	for i, n := range f.DnsQueryNames {
-		f.DnsQueryNames[i] = facts.Cut(n, MaxName)
+		f.DnsQueryNames[i] = clip.Bytes(n, MaxName)
 	}
 }
 

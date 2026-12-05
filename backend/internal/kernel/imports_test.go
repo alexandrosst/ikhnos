@@ -19,6 +19,7 @@ var allowedRepoImports = map[string]bool{
 	"ikhnos/internal/link":    true,
 	"ikhnos/internal/measure": true,
 	"ikhnos/internal/sealing": true,
+	"ikhnos/internal/clip":    true, // a leaf that imports nothing of the repository: the one rune-safe cut every package shares
 }
 
 func TestTheKernelImportsNoModule(t *testing.T) {

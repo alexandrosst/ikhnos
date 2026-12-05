@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
+	"ikhnos/internal/clip"
 	"ikhnos/internal/pki"
 	"ikhnos/internal/sealing"
 	"ikhnos/internal/store"
@@ -265,7 +265,7 @@ func RFCP(t *time.Time) string {
 
 // Printable clips s and replaces control characters, for values that end up in logs and the UI.
 func Printable(s string, n int) string {
-	s = clip(s, n)
+	s = clip.Bytes(s, n)
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return '?'
@@ -274,15 +274,5 @@ func Printable(s string, n int) string {
 	}, s)
 }
 
-// clip cuts s to at most n bytes without splitting a multi-byte character.
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
-func ShortFP(fp string) string { return clip(fp, 8) }
+// ShortFP is the first eight bytes of a fingerprint, for showing it in a line of text.
+func ShortFP(fp string) string { return clip.Bytes(fp, 8) }

@@ -3,7 +3,8 @@ package geoip
 import (
 	"net/netip"
 	"strings"
-	"unicode/utf8"
+
+	"ikhnos/internal/clip"
 )
 
 // Result is a suggested location for an address. It is a suggestion: an agent behind a cloud NAT
@@ -153,13 +154,7 @@ func asMap(v any) map[string]any { m, _ := v.(map[string]any); return m }
 func text(v any) string {
 	s, _ := v.(string)
 	s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
-	if len(s) > 128 {
-		s = s[:128]
-		for !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-	}
-	return s
+	return clip.Bytes(s, 128)
 }
 
 func englishName(m map[string]any) string { return text(asMap(m["names"])["en"]) }

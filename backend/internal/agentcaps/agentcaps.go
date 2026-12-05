@@ -128,6 +128,8 @@ func Clean(names []string) []string {
 		if i >= maxScan || len(out) >= MaxNames {
 			break
 		}
+		// A byte cut is safe here, unlike in free text: a name is ASCII by Wellformed's rule, so a cut that splits a
+		// character leaves a name Wellformed drops on the next line.
 		if len(n) > MaxNameLen {
 			n = n[:MaxNameLen]
 		}

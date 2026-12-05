@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
+	"ikhnos/internal/clip"
 	"ikhnos/internal/facts"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -539,10 +540,8 @@ func sanitizeImage(s string) string {
 			s = s[at+1:]
 		}
 	}
-	if len(s) > 512 {
-		s = s[:512]
-	}
-	return s
+	// Cut on a character boundary: half a character would make the Sync carrying it fail to marshal.
+	return clip.Bytes(s, 512)
 }
 
 // joinStorage attaches the persistent volume claims a workload's pods mount, with size, class and, for
