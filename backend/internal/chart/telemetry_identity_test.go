@@ -36,6 +36,13 @@ func freePort(t *testing.T) string {
 // attributes of every resource the file exporter wrote.
 func otlpThroughCollector(t *testing.T, raw string, pipelines []string, bodies map[string]string) []map[string]any {
 	t.Helper()
+	res, _ := otlpRun(t, raw, pipelines, bodies)
+	return res
+}
+
+// otlpRun is otlpThroughCollector, also returning the path of the file exporter's output (for a test that reads data points).
+func otlpRun(t *testing.T, raw string, pipelines []string, bodies map[string]string) ([]map[string]any, string) {
+	t.Helper()
 	bin := collectorBinary(t)
 	var cfg map[string]any
 	if err := sigsyaml.Unmarshal([]byte(raw), &cfg); err != nil {
@@ -108,7 +115,7 @@ func otlpThroughCollector(t *testing.T, raw string, pipelines []string, bodies m
 	for {
 		res := fileResources(out)
 		if len(res) >= len(bodies) {
-			return res
+			return res, out
 		}
 		if time.Now().After(deadline) {
 			fail("wrote %d resources, want %d", len(res), len(bodies))

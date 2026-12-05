@@ -282,30 +282,31 @@ func TestExistingAcceleratorsAreScrapedPodByPod(t *testing.T) {
 }
 
 // The exporter's own pod identity (and its DaemonSet's name) must not land on the GPU records of an existing exporter either:
-// telemetry.scope.infra would read the operator's namespace as the namespace of every GPU.
+// telemetry.scope.infra would read the operator's namespace as the namespace of every GPU. transform/node_series, which
+// does it for every whole-node exporter, takes the node from the "node" label only where the exporter is reached pod by pod.
 func TestExistingExporterPodsGetTheSameIdentityCleanup(t *testing.T) {
 	for name, args := range map[string][]string{"bundled": accelOn, "existing pods": accelOperator} {
 		cfg := otelConfig(t, render(t, args...).configmaps["ikhnos-telemetry-cluster-config"].Data)
-		tr, ok := cfg["processors"].(map[string]any)["transform/dcgm_node"]
+		tr, ok := cfg["processors"].(map[string]any)["transform/node_series"]
 		if !ok {
-			t.Fatalf("%s: no transform/dcgm_node", name)
+			t.Fatalf("%s: no transform/node_series", name)
 		}
 		b, _ := json.Marshal(tr)
 		for _, a := range []string{"k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name", "k8s.daemonset.name", "k8s.deployment.name", "k8s.replicaset.name", "k8s.statefulset.name", "k8s.job.name", "k8s.cronjob.name"} {
-			if !strings.Contains(string(b), `delete_key(attributes, \"`+a+`\")`) {
-				t.Errorf("%s: transform/dcgm_node does not delete %s", name, a)
+			if !strings.Contains(string(b), `delete_key(attributes, \"`+a+`\") where attributes[\"service.name\"] == \"dcgm-exporter\"`) {
+				t.Errorf("%s: transform/node_series does not delete %s", name, a)
 			}
 		}
-		pipe := cfg["service"].(map[string]any)["pipelines"].(map[string]any)["metrics/infra"].(map[string]any)["processors"]
-		if !strings.Contains(fmt.Sprint(pipe), "transform/dcgm_node") {
-			t.Errorf("%s: transform/dcgm_node is not in the pipeline: %v", name, pipe)
+		if !strings.Contains(string(b), `set(resource.attributes[\"k8s.node.name\"], datapoint.attributes[\"node\"])`) {
+			t.Errorf("%s: the node is not taken from the node label: %s", name, b)
 		}
 	}
-	// an address is not a pod: nothing to clean, and the job keeps its own name
+	// an address is not a pod: no node label to take the node from, and the job keeps its own name
 	cfg := otelConfig(t, render(t, "--set", "telemetry.export.otlp.endpoint=x:4317", "--set", "telemetry.accelerators.metrics.enabled=true",
 		"--set", "telemetry.accelerators.metrics.source=existing", "--set", "telemetry.accelerators.metrics.existing.prometheusEndpoint=gpu:9400").configmaps["ikhnos-telemetry-cluster-config"].Data)
-	if _, has := cfg["processors"].(map[string]any)["transform/dcgm_node"]; has {
-		t.Error("transform/dcgm_node rendered for a single-address existing exporter")
+	b, _ := json.Marshal(cfg["processors"].(map[string]any)["transform/node_series"])
+	if strings.Contains(string(b), `datapoint.attributes[\"node\"]`) || !strings.Contains(string(b), `\"accelerators-existing\"`) {
+		t.Errorf("a single-address exporter: %s", b)
 	}
 }
 
@@ -326,7 +327,8 @@ func TestApplyScopeFollowsTheScrapeJobOfEverySource(t *testing.T) {
 			continue
 		}
 		b, _ := json.Marshal(f)
-		for _, want := range []string{`datapoint.attributes[\"namespace\"]`, `service.name\"] == \"` + c.job + `\"`, `metric.name != \"up\"`} {
+		// dcgm-exporter's namespace label, renamed k8s.namespace.name by transform/node_series ahead of the filter.
+		for _, want := range []string{`datapoint.attributes[\"k8s.namespace.name\"]`, `service.name\"] == \"` + c.job + `\"`, `metric.name != \"up\"`} {
 			if !strings.Contains(string(b), want) {
 				t.Errorf("%s: filter lacks %s: %s", name, want, b)
 			}
@@ -530,8 +532,13 @@ func TestDcgmScrapeTransformAndScopeFilterInTheRealCollector(t *testing.T) {
 			switch r.metric {
 			case "DCGM_FI_DEV_GPU_UTIL":
 				util++
-				if r.dp["namespace"] != "team-a" || r.dp["pod"] != "train-0" || r.dp["container"] != "trainer" || r.dp["gpu"] != "0" {
+				// dcgm-exporter's namespace/pod/container labels, under the telemetry's own names (k8s_namespace_name in
+				// Prometheus, the label a FUSION token limited to team-a is matched by).
+				if r.dp["k8s.namespace.name"] != "team-a" || r.dp["k8s.pod.name"] != "train-0" || r.dp["k8s.container.name"] != "trainer" || r.dp["gpu"] != "0" {
 					t.Errorf("%s: kept a data point that is not team-a's GPU 0: %v", name, r.dp)
+				}
+				if r.dp["namespace"] != nil || r.dp["pod"] != nil || r.dp["container"] != nil {
+					t.Errorf("%s: dcgm-exporter's own label names survived the rename: %v", name, r.dp)
 				}
 				if r.dp["exported_namespace"] != nil || r.dp["exported_pod"] != nil {
 					t.Errorf("%s: a scraped label was renamed exported_*: %v", name, r.dp)

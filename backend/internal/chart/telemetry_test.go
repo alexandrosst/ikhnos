@@ -779,8 +779,8 @@ func TestTelemetryAcceleratorsApplyScopeOffByDefaultRendersIdenticalConfig(t *te
 			t.Errorf("%s should not render when applyScope is off (default)", unwanted)
 		}
 	}
-	if _, ok := procs["transform/dcgm_node"]; !ok {
-		t.Error("transform/dcgm_node (takes the exporter pod's own identity off the GPU data) renders whenever dcgm is bundled")
+	if _, ok := procs["transform/node_series"]; !ok {
+		t.Error("transform/node_series (takes the exporter pod's own identity off the GPU data) renders whenever dcgm is bundled")
 	}
 	ds, ok := r.daemonsets["ikhnos-telemetry-dcgm"]
 	if !ok {
@@ -807,12 +807,8 @@ func TestTelemetryAcceleratorsApplyScopeAddsTransformAndScopedFilter(t *testing.
 	if _, ok := procs["transform/dcgm_pod"]; ok {
 		t.Errorf("transform/dcgm_pod promoted a data point's namespace to the node's one shared resource (last pod wins); it must be gone: %v", procs)
 	}
-	if _, ok := procs["transform/dcgm_node"]; !ok {
-		t.Fatalf("transform/dcgm_node missing: %v", procs)
-	}
-	// Kepler's own transform must be untouched - accelerators' scoping must not interfere with it.
-	if _, ok := procs["transform/kepler_node"]; !ok {
-		t.Errorf("transform/kepler_node should still render alongside transform/dcgm_node")
+	if _, ok := procs["transform/node_series"]; !ok {
+		t.Fatalf("transform/node_series missing: %v", procs)
 	}
 
 	accFilter, ok := procs["filter/scope_accelerators"].(map[string]any)
@@ -827,7 +823,7 @@ func TestTelemetryAcceleratorsApplyScopeAddsTransformAndScopedFilter(t *testing.
 	if !strings.Contains(cond, `"^(shop)$"`) {
 		t.Errorf("filter/scope_accelerators should use the global scope (shop), got %q", cond)
 	}
-	if !strings.Contains(cond, `datapoint.attributes["namespace"]`) || strings.Contains(cond, `resource.attributes["k8s.namespace.name"]`) {
+	if !strings.Contains(cond, `datapoint.attributes["k8s.namespace.name"]`) || strings.Contains(cond, `resource.attributes["k8s.namespace.name"]`) {
 		t.Errorf("filter/scope_accelerators must read each data point's own namespace label, not the shared resource's, got %q", cond)
 	}
 	if !strings.Contains(cond, `service.name"] == "dcgm-exporter"`) {
@@ -838,8 +834,8 @@ func TestTelemetryAcceleratorsApplyScopeAddsTransformAndScopedFilter(t *testing.
 	pipelines, _ := svc["pipelines"].(map[string]any)
 	infra, _ := pipelines["metrics/infra"].(map[string]any)
 	infraProcs, _ := infra["processors"].([]any)
-	if !containsAny(infraProcs, "transform/dcgm_node") || !containsAny(infraProcs, "filter/scope_accelerators") {
-		t.Errorf("metrics/infra must carry both transform/dcgm_node and filter/scope_accelerators, got %v", infraProcs)
+	if !containsAny(infraProcs, "transform/node_series") || !containsAny(infraProcs, "filter/scope_accelerators") {
+		t.Errorf("metrics/infra must carry both transform/node_series and filter/scope_accelerators, got %v", infraProcs)
 	}
 }
 
@@ -877,8 +873,8 @@ func TestTelemetryAcceleratorsApplyScopeNoopWithoutGlobalScope(t *testing.T) {
 	if _, ok := procs["filter/scope_accelerators"]; ok {
 		t.Error("filter/scope_accelerators should not render when telemetry.scope is empty")
 	}
-	if _, ok := procs["transform/dcgm_node"]; !ok {
-		t.Error("transform/dcgm_node should still render (it does not depend on a scope being set)")
+	if _, ok := procs["transform/node_series"]; !ok {
+		t.Error("transform/node_series should still render (it does not depend on a scope being set)")
 	}
 }
 

@@ -77,7 +77,8 @@
      kinds above, accelerators has no scope override of its own - it respects the shared
      telemetry.scope's namespaces/exclude whenever one is set (applyScope auto, or true), and is left alone otherwise.
 
-     The namespace is read from each DATA POINT (dcgm-exporter's own "namespace" label), never from the resource: the
+     The namespace is read from each DATA POINT (dcgm-exporter's own "namespace" label, which transform/node_series has
+     renamed k8s.namespace.name by then), never from the resource: the
      Prometheus receiver makes ONE resource per scraped node, and one node's GPUs serve many namespaces, so a
      resource-level namespace is whichever pod's data point was written last - which kept out-of-scope GPU data (and
      dropped in-scope data) depending on scrape order. A GPU no pod holds has no namespace and, like any application
@@ -95,7 +96,7 @@
 {{- $accJob := ternary "dcgm-exporter" "accelerators-existing" (or (eq $acc.source "bundle-dcgm") (not (empty $acc.existing.pods.labelSelector))) }}
 {{- $accConditions := list }}
 {{- if and $acc.enabled (include "agent.telemetryAccApplyScope" .) }}
-{{- $accNs := "datapoint.attributes[\"namespace\"]" }}
+{{- $accNs := "datapoint.attributes[\"k8s.namespace.name\"]" }}
 {{- $accExempt := printf " and resource.attributes[\"service.name\"] == \"%s\" and metric.name != \"up\" and not IsMatch(metric.name, \"^scrape_\")" $accJob }}
 {{- $accWorkloads := list }}
 {{- range $w := .Values.telemetry.scope.workloads }}{{ $accWorkloads = append $accWorkloads (dict "namespace" $w.namespace "names" (list)) }}{{ end }}
@@ -104,13 +105,13 @@
 
 {{/* Energy scope (telemetry.energy.metrics.applyScope, auto: on when a scope is set), bundled Kepler only: the same as the accelerators scope
      above, with the same reasons. The namespace is read from each DATA POINT - the label Kepler puts on the series of a
-     pod's energy (container_namespace for the ebpf engine, pod_namespace for powercap) - because the resource is the
-     exporter pod's (transform/kepler_node removes that identity) and one Kepler reports every namespace of its node. A
-     series without it (node totals, a powercap container-level series, which names only a pod_id) passes: the guard
-     argument of the helper. Gated to service.name == "kepler" (the job_name) and sparing the scrape's own up/scrape_* series. */}}
+     pod's energy (container_namespace for the ebpf engine, pod_namespace for powercap, both renamed k8s.namespace.name by
+     transform/node_series) - because the resource is the exporter pod's (transform/node_series removes that identity) and
+     one Kepler reports every namespace of its node. A series without it (node totals, a powercap container-level series,
+     which names only a pod_id) passes: the guard argument of the helper. Gated to service.name == "kepler" (the job_name) and sparing the scrape's own up/scrape_* series. */}}
 {{- $enConditions := list }}
 {{- if and .Values.telemetry.energy.metrics.enabled (include "agent.telemetryEnergyApplyScope" .) (eq .Values.telemetry.energy.metrics.source "bundle-kepler") }}
-{{- $enNs := printf "datapoint.attributes[\"%s\"]" (ternary "pod_namespace" "container_namespace" (eq (include "agent.telemetryKeplerEngine" .) "powercap")) }}
+{{- $enNs := "datapoint.attributes[\"k8s.namespace.name\"]" }}
 {{- $enExempt := " and resource.attributes[\"service.name\"] == \"kepler\" and metric.name != \"up\" and not IsMatch(metric.name, \"^scrape_\")" }}
 {{- $enWorkloads := list }}
 {{- range $w := .Values.telemetry.scope.workloads }}{{ $enWorkloads = append $enWorkloads (dict "namespace" $w.namespace "names" (list)) }}{{ end }}
@@ -118,7 +119,7 @@
 {{- end }}
 
 {{/* Processor chains per pipeline: memory_limiter and k8sattributes always first, then what is pipeline-specific
-     and decides what stays at all (Kepler's node-identity transform for metrics/infra only; the scope filter -
+     and decides what stays at all (the node-series transform for metrics/infra only; the scope filter -
      shared or per-kind), so that everything after it only ever works on data that is kept (replaying 60k records
      of which 98% are out of scope took 2.7 s of CPU with redaction ahead of the filter, 0.9 s with the filter first)
      and so that no redaction pattern can ever change the namespace the scope reads; then resourcedetection (infrastructure
@@ -137,18 +138,21 @@
 
 {{- /* transform/service_name after the scope filters (it then only names what is kept), before anything a person adds. */ -}}
 {{- $afterK8s := include "agent.telemetryAfterK8sAttrs" . | fromJsonArray }}
+{{- /* $nodeJobs: the scrape jobs of the exporters that report on a whole node (energy, accelerators), each of whose records is
+       one resource per node. transform/node_series makes them the node's series and gives their per-pod labels the
+       telemetry's own names, right after k8sattributes and before the scope filters, which read those names. $nodeLabelJobs:
+       those reached pod by pod, whose data points carry the node the relabelling took from the discovered pod. */ -}}
+{{- $enJob := ternary "kepler" "energy-existing" (eq .Values.telemetry.energy.metrics.source "bundle-kepler") }}
+{{- $nodeJobs := list }}
+{{- $nodeLabelJobs := list }}
+{{- if .Values.telemetry.energy.metrics.enabled }}{{ $nodeJobs = append $nodeJobs $enJob }}{{ if eq $enJob "kepler" }}{{ $nodeLabelJobs = append $nodeLabelJobs $enJob }}{{ end }}{{ end }}
+{{- if $acc.enabled }}{{ $nodeJobs = append $nodeJobs $accJob }}{{ if $dcgmPods }}{{ $nodeLabelJobs = append $nodeLabelJobs $accJob }}{{ end }}{{ end }}
 {{- $procInfra := list "memory_limiter" "k8sattributes" }}
-{{- if and .Values.telemetry.energy.metrics.enabled (eq .Values.telemetry.energy.metrics.source "bundle-kepler") }}{{ $procInfra = append $procInfra "transform/kepler_node" }}{{ end }}
-{{- if $dcgmPods }}{{ $procInfra = append $procInfra "transform/dcgm_node" }}{{ end }}
+{{- if $nodeJobs }}{{ $procInfra = append $procInfra "transform/node_series" }}{{ end }}
 {{- if $accConditions }}{{ $procInfra = append $procInfra "filter/scope_accelerators" }}{{ end }}
 {{- if $enConditions }}{{ $procInfra = append $procInfra "filter/scope_energy" }}{{ end }}
 {{- if and $infraConditions .Values.telemetry.kubernetesState.metrics.enabled }}{{ $procInfra = append $procInfra "filter/scope_infra" }}{{ end }}
-{{- /* $nodeJobs: the scrape jobs of the exporters that report on a whole node (energy, accelerators), each of whose records is
-       one resource per node; transform/node_series takes any namespace and pod off them, after every other processor. */ -}}
-{{- $nodeJobs := list }}
-{{- if .Values.telemetry.energy.metrics.enabled }}{{ $nodeJobs = append $nodeJobs (ternary "kepler" "energy-existing" (eq .Values.telemetry.energy.metrics.source "bundle-kepler")) }}{{ end }}
-{{- if $acc.enabled }}{{ $nodeJobs = append $nodeJobs $accJob }}{{ end }}
-{{- $procInfra = concat $procInfra $afterK8s $infraMid $extraNames (ternary (list "transform/node_series") (list) (not (empty $nodeJobs))) (list "transform/ikhnos_source_infra") $tail }}
+{{- $procInfra = concat $procInfra $afterK8s $infraMid $extraNames (list "transform/ikhnos_source_infra") $tail }}
 
 {{- /* transform/otlp_identity: first in every pipeline fed by the OTLP receiver, ahead of k8sattributes - see its definition. */ -}}
 {{- $procScrape := list "memory_limiter" "k8sattributes" }}
@@ -333,7 +337,7 @@ data:
                    random and never the whole fleet; discovery by label gives each node's exporter its own target. The address is
                    rewritten to pod IP and the configured port, so a pod that declares several ports (or none) still yields exactly
                    one target. Same job_name as the bundled one, so GPU records have one service.name, and so
-                   transform/dcgm_node (below) treats the exporter's own pod identity the same way. */}}
+                   transform/node_series (below) treats the exporter's own pod identity the same way. */}}
             - job_name: dcgm-exporter
               {{- with $acc.interval }}
               scrape_interval: {{ . | quote }}
@@ -475,48 +479,8 @@ data:
               {{- end }}
         {{- end }}
       {{- end }}
-      {{- if and .Values.telemetry.energy.metrics.enabled (eq .Values.telemetry.energy.metrics.source "bundle-kepler") }}
-      # What the Prometheus receiver attaches to a pod it discovered is the SCRAPED pod's identity (k8s.namespace.name,
-      # k8s.pod.name, k8s.pod.uid, k8s.container.name, k8s.node.name), here the Kepler exporter pod's own - not the
-      # workloads Kepler reports on, which are the container_namespace/pod_name/container_name labels on each data
-      # point. Left in place they would label every pod's energy with this release's namespace and the exporter's name,
-      # and make telemetry.scope.infra drop the whole energy signal (it narrows anything carrying a namespace). So the
-      # exporter pod's identity is removed - only from this job's resources (service.name is the job_name; the shared
-      # metrics/infra pipeline also carries cluster-state records that need theirs) - keeping k8s.node.name, which is
-      # right: the exporter and the node it measures are the same node. The node is also set from the "node" label the
-      # relabel_configs above add, in case a collector version does not attach it itself.
-      transform/kepler_node:
-        metric_statements:
-          - context: resource
-            statements:
-              {{- /* and the exporter's own workload names, which k8sattributes adds as it does to any pod (see transform/dcgm_node) */}}
-              {{- range $a := list "k8s.namespace.name" "k8s.pod.name" "k8s.pod.uid" "k8s.container.name" "k8s.daemonset.name" "k8s.deployment.name" "k8s.replicaset.name" "k8s.statefulset.name" "k8s.job.name" "k8s.cronjob.name" }}
-              - delete_key(attributes, {{ $a | quote }}) where attributes["service.name"] == "kepler"
-              {{- end }}
-          - context: datapoint
-            statements:
-              - set(resource.attributes["k8s.node.name"], datapoint.attributes["node"]) where resource.attributes["service.name"] == "kepler" and datapoint.attributes["node"] != nil
-      {{- end }}
       {{- if has "transform/service_name" $usedProcs }}
       {{- include "agent.telemetryServiceNameYAML" . | nindent 6 }}
-      {{- end }}
-      {{- if $dcgmPods }}
-      # The same as transform/kepler_node, for dcgm-exporter: the receiver stamps each node's GPU data with the exporter
-      # pod's own k8s.namespace.name/pod/container (and the DaemonSet that owns it, k8s.daemonset.name, which k8sattributes
-      # may add to alongside k8s.deployment.name and the other workload names). The pod a GPU is allocated to is the
-      # namespace/pod/container label on the data point (dcgm-exporter's DCGM_EXPORTER_KUBERNETES mapping), so it is kept
-      # there, not on the resource (one resource covers every pod on the node - see $accConditions above). The exporter's own
-      # workload names would tell a reader that a training job runs in "ikhnos-telemetry-dcgm" or "nvidia-dcgm-exporter".
-      transform/dcgm_node:
-        metric_statements:
-          - context: resource
-            statements:
-              {{- range $a := list "k8s.namespace.name" "k8s.pod.name" "k8s.pod.uid" "k8s.container.name" "k8s.daemonset.name" "k8s.deployment.name" "k8s.replicaset.name" "k8s.statefulset.name" "k8s.job.name" "k8s.cronjob.name" }}
-              - delete_key(attributes, {{ $a | quote }}) where attributes["service.name"] == "dcgm-exporter"
-              {{- end }}
-          - context: datapoint
-            statements:
-              - set(resource.attributes["k8s.node.name"], datapoint.attributes["node"]) where resource.attributes["service.name"] == "dcgm-exporter" and datapoint.attributes["node"] != nil
       {{- end }}
       {{- if and $scopeConditions (has "filter/scope" $usedProcs) }}
       # The shared scope filter: applied to whichever of the app pipelines below (metrics/app, metrics/scrape, logs/app,
@@ -552,8 +516,8 @@ data:
       {{- if and $infraConditions .Values.telemetry.kubernetesState.metrics.enabled }}
       # telemetry.scope.infra: narrows the pod/deployment/namespace parts of cluster-state metrics to the
       # scope; a record with no namespace (a node) is never dropped. Lives in metrics/infra, so it also sees
-      # Kepler's and dcgm-exporter's records - transform/kepler_node and transform/dcgm_node take the exporter pod's
-      # namespace off them, so they carry none and pass.
+      # Kepler's and dcgm-exporter's records - transform/node_series takes the exporter pod's namespace off their
+      # resource, so they carry none and pass.
       filter/scope_infra:
         error_mode: ignore
         metric_conditions: {{ $infraConditions | toJson }}
@@ -601,22 +565,46 @@ data:
              cannot make a record claim another source. The vocabulary is documented in telemetry-intent.md; a Prometheus job is told
              apart by its service.name, which is the job_name. */}}
       {{- if has "transform/node_series" $usedProcs }}
+      {{- $isNode := include "agent.telemetryJobCondition" (dict "attr" "attributes" "jobs" $nodeJobs) }}
       # A series of an exporter that reports on a whole node (Kepler's energy, a GPU exporter's) is one resource per node, and
-      # what it is about is the node: the pod a GPU is allocated to, or whose energy a series measures, is a label of the
-      # data point (namespace/pod, container_namespace/pod_name), never the resource's. A namespace or pod on that resource
-      # can only be the scraped exporter pod's own (transform/kepler_node and transform/dcgm_node take it off before the scope
-      # filters), or one copied up from a data point by a processor, which is whichever pod's point came last. Either way it
-      # names a workload the node's series do not belong to, and FUSION would show them to a token limited to that
-      # namespace. So, last, after every other processor (the person's own included) and whichever way the exporter is
-      # reached (pod by pod, or one address), its records carry no namespace, pod, container or workload: they are the
-      # node's series, which a token limited to namespaces does not see (fail closed). k8s.node.name stays.
+      # what it is about is the node. The pod a GPU is allocated to, or whose energy a series measures, is a label of each
+      # data point; the resource is the SCRAPED exporter pod's own (the Prometheus receiver stamps a pod it discovered with
+      # its namespace, name, uid, container and node, and k8sattributes adds its workload names, the exporter's DaemonSet).
+      # Left there they would file every pod's energy under the exporter's namespace and DaemonSet, make telemetry.scope.infra
+      # drop the whole signal (it narrows what carries a namespace), and show the node's series to a FUSION token limited to
+      # the exporter's namespace. So, ahead of the scope filters, for these jobs only (service.name is the job_name; the
+      # shared metrics/infra pipeline also carries cluster-state records, which keep theirs):
+      #   - the resource loses every namespace, pod, container and workload attribute: it is the node's series, which a token
+      #     limited to namespaces does not see (fail closed). k8s.node.name stays, set from the "node" label the relabelling
+      #     adds for an exporter reached pod by pod (the exporter and the node it measures are one node).
+      #   - the per-pod labels of the data points take the telemetry's own names, k8s.namespace.name, k8s.pod.name and
+      #     k8s.container.name (Kepler: container_namespace or pod_namespace, pod_name, container_name; dcgm-exporter:
+      #     namespace, pod, container). In Prometheus they are then the same k8s_namespace_name label a pod's own series has
+      #     on its resource, so a token limited to a namespace sees that namespace's GPU and energy series and no other, and a
+      #     dashboard joins them to the pod with one label name. Points with no pod (node totals, a free GPU) keep none.
       transform/node_series:
         error_mode: ignore
         metric_statements:
           - context: resource
             statements:
               {{- range $a := list "k8s.namespace.name" "k8s.pod.name" "k8s.pod.uid" "k8s.container.name" "k8s.daemonset.name" "k8s.deployment.name" "k8s.replicaset.name" "k8s.statefulset.name" "k8s.job.name" "k8s.cronjob.name" }}
-              - delete_key(attributes, {{ $a | quote }}) where {{ range $i, $j := $nodeJobs }}{{ if $i }} or {{ end }}attributes["service.name"] == {{ $j | quote }}{{ end }}
+              - delete_key(attributes, {{ $a | quote }}) where {{ $isNode }}
+              {{- end }}
+          - context: datapoint
+            statements:
+              {{- if $nodeLabelJobs }}
+              - set(resource.attributes["k8s.node.name"], datapoint.attributes["node"]) where ({{ include "agent.telemetryJobCondition" (dict "attr" "resource.attributes" "jobs" $nodeLabelJobs) }}) and datapoint.attributes["node"] != nil
+              {{- end }}
+              {{- $renames := list }}
+              {{- if .Values.telemetry.energy.metrics.enabled }}
+              {{- $renames = concat $renames (list (list $enJob "container_namespace" "k8s.namespace.name") (list $enJob "pod_namespace" "k8s.namespace.name") (list $enJob "pod_name" "k8s.pod.name") (list $enJob "container_name" "k8s.container.name")) }}
+              {{- end }}
+              {{- if $acc.enabled }}
+              {{- $renames = concat $renames (list (list $accJob "namespace" "k8s.namespace.name") (list $accJob "pod" "k8s.pod.name") (list $accJob "container" "k8s.container.name")) }}
+              {{- end }}
+              {{- range $r := $renames }}
+              - set(datapoint.attributes[{{ index $r 2 | quote }}], datapoint.attributes[{{ index $r 1 | quote }}]) where resource.attributes["service.name"] == {{ index $r 0 | quote }} and datapoint.attributes[{{ index $r 1 | quote }}] != nil
+              - delete_key(datapoint.attributes, {{ index $r 1 | quote }}) where resource.attributes["service.name"] == {{ index $r 0 | quote }}
               {{- end }}
       {{- end }}
       {{- if has "transform/ikhnos_source_infra" $usedProcs }}

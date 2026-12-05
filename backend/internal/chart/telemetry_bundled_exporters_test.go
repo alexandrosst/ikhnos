@@ -329,7 +329,7 @@ func TestApplyScopeFiltersOnTheDataPointNamespace(t *testing.T) {
 		t.Fatalf("conditions = %v", conds)
 	}
 	c := conds[0].(string)
-	for _, want := range []string{`datapoint.attributes["namespace"]`, `^(a|b)$`, `resource.attributes["service.name"] == "dcgm-exporter"`, `metric.name != "up"`} {
+	for _, want := range []string{`datapoint.attributes["k8s.namespace.name"]`, `^(a|b)$`, `resource.attributes["service.name"] == "dcgm-exporter"`, `metric.name != "up"`} {
 		if !strings.Contains(c, want) {
 			t.Errorf("condition %q lacks %q", c, want)
 		}
@@ -341,36 +341,49 @@ func TestApplyScopeFiltersOnTheDataPointNamespace(t *testing.T) {
 
 // The prometheus receiver stamps each scraped target's resource with the scraped pod's namespace/pod/container.
 // For Kepler and dcgm-exporter that is the exporter's own, not the workloads they report on, and telemetry.scope.infra
-// would then drop the whole energy signal for any scope that excludes the release namespace.
+// would then drop the whole energy signal for any scope that excludes the release namespace. One transform,
+// transform/node_series, takes it off both, ahead of the scope filters.
 func TestExporterIdentityIsRemovedFromKeplerAndDcgmResources(t *testing.T) {
 	cfg := otelConfig(t, render(t, both()...).configmaps["ikhnos-telemetry-cluster-config"].Data)
 	procs := cfg["processors"].(map[string]any)
-	for proc, svc := range map[string]string{"transform/kepler_node": "kepler", "transform/dcgm_node": "dcgm-exporter"} {
-		p, ok := procs[proc].(map[string]any)
-		if !ok {
-			t.Fatalf("%s not defined", proc)
+	for _, gone := range []string{"transform/kepler_node", "transform/dcgm_node"} {
+		if _, ok := procs[gone]; ok {
+			t.Errorf("%s is still defined: transform/node_series does its work", gone)
 		}
-		var resourceStmts string
-		for _, s := range p["metric_statements"].([]any) {
-			m := s.(map[string]any)
-			if m["context"] == "resource" {
-				for _, st := range m["statements"].([]any) {
-					resourceStmts += st.(string) + "\n"
-				}
+	}
+	p, ok := procs["transform/node_series"].(map[string]any)
+	if !ok {
+		t.Fatal("transform/node_series not defined")
+	}
+	var resourceStmts string
+	for _, s := range p["metric_statements"].([]any) {
+		m := s.(map[string]any)
+		if m["context"] == "resource" {
+			for _, st := range m["statements"].([]any) {
+				resourceStmts += st.(string) + "\n"
 			}
 		}
-		for _, a := range []string{"k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name"} {
-			if !strings.Contains(resourceStmts, `delete_key(attributes, "`+a+`") where attributes["service.name"] == "`+svc+`"`) {
-				t.Errorf("%s does not delete %s from %s resources:\n%s", proc, a, svc, resourceStmts)
-			}
+	}
+	for _, a := range []string{"k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name", "k8s.daemonset.name"} {
+		if !strings.Contains(resourceStmts, `delete_key(attributes, "`+a+`") where attributes["service.name"] == "kepler" or attributes["service.name"] == "dcgm-exporter"`) {
+			t.Errorf("transform/node_series does not delete %s from Kepler's and dcgm-exporter's resources:\n%s", a, resourceStmts)
 		}
 	}
 	pl := pipelineLists(t, render(t, both()...))
 	infra := pl["ikhnos-telemetry-cluster-config/metrics/infra"][0]
-	for _, want := range []string{"transform/kepler_node", "transform/dcgm_node"} {
-		if !containsAny(infra, want) {
-			t.Errorf("metrics/infra processors %v lack %s", infra, want)
+	n, f := -1, -1
+	for i, x := range infra {
+		switch x {
+		case "transform/node_series":
+			n = i
+		case "filter/scope_accelerators", "filter/scope_energy", "filter/scope_infra":
+			if f < 0 {
+				f = i
+			}
 		}
+	}
+	if n != 2 || (f >= 0 && f < n) {
+		t.Errorf("metrics/infra processors %v: transform/node_series must follow k8sattributes, ahead of every scope filter", infra)
 	}
 }
 

@@ -500,7 +500,10 @@ Kepler needs hardware or kernel features a node may not offer, so the chart does
 | Architectures | amd64, arm64 | amd64 only (upstream publishes one platform for v0.10 - v0.12); the chart adds `kubernetes.io/arch: amd64` |
 | Metrics | `kepler_container_joules_total{pod_name,container_namespace,container_name,mode}`, `kepler_node_*_joules_total` | `kepler_node_cpu_watts`, `kepler_pod_cpu_joules_total{pod_name,pod_namespace,zone}` (per-container series carry only a `pod_id`) |
 
-Switching engine changes the metric names. 
+Switching engine changes the metric names. Whichever engine, the collector stores the pod a series measures under the
+telemetry's own labels: Kepler's `container_namespace` or `pod_namespace`, `pod_name` and `container_name` become
+`k8s.namespace.name`, `k8s.pod.name` and `k8s.container.name` on each data point (`k8s_namespace_name` and so on in
+Prometheus, the labels a pod's own series carry), so a FUSION token limited to a namespace sees that namespace's energy. 
 
 **A node Kepler cannot work on is not a failure.** With `telemetry.energy.metrics.nodeChecks` (default true) every Kepler pod
 starts with a `preflight` init container: it asks the node (`ebpf`: can the kernel load eBPF tracing programs; `powercap`: is
@@ -572,7 +575,7 @@ then `logs ds/ikhnos-telemetry-dcgm`):
 | DaemonSet `FailedCreate`, `RuntimeClass "nvidia" not found` | `runtimeClassName` set but the RuntimeClass does not exist | `kubectl get runtimeclass`; create it (handler `nvidia`) or use the name your cluster has |
 | DaemonSet `FailedCreate`, `violates PodSecurity` | host access refused (Pod Security `baseline`/`restricted`) | see "Pod Security" above |
 | pod Running, log shows no GPU or a permission error | the container's label cannot read the driver devices or `/var/lib/kubelet/pod-resources` | `telemetry.accelerators.metrics.privileged=true` (what the GPU Operator's own exporter pod does) |
-| pod Ready, no `namespace`/`pod` labels, or all data gone under a namespace scope | the data follows a scope (`applyScope`) but the kubelet socket cannot be read (a kubelet root other than `/var/lib/kubelet`, or a runtime that confines the container) | `privileged=true`, or see below |
+| pod Ready, no `k8s_namespace_name`/`k8s_pod_name` labels on GPU series, or all data gone under a namespace scope | the data follows a scope (`applyScope`) but the kubelet socket cannot be read (a kubelet root other than `/var/lib/kubelet`, or a runtime that confines the container) | `privileged=true`, or see below |
 
 `dcgm-exporter` exits at startup when DCGM cannot initialise; its `/health` only says the HTTP server is up. That is why a node
 without a usable GPU stack shows `CrashLoopBackOff` and not a Ready pod with no data. The image
@@ -633,7 +636,9 @@ Per platform (every claim cites its source; "unverified" means it could not be c
 `applyScope` (`auto` by default: on exactly when the intent defines a scope; `true`/`false` force it) is what lets `telemetry.scope.namespaces/exclude` reach GPU data, so a scoped install does not report other namespaces' GPU use. dcgm-exporter names the pod using
 a GPU in the labels `namespace`, `pod` and `container` of each data point (`--kubernetes`; `pod_name`, `pod_namespace`,
 `container_name` only with its legacy `--use-old-namespace`, which this chart never sets). The collector keeps those labels on
-the data point, takes the exporter's own pod identity (and its DaemonSet's name) off the resource, and filters on `namespace`. A
+the data point under the telemetry's own names, `k8s.namespace.name`, `k8s.pod.name` and `k8s.container.name` (in Prometheus
+the `k8s_namespace_name` label a pod's own series carry, so a FUSION token limited to a namespace sees that namespace's GPU use
+and no other's), takes the exporter's own pod identity (and its DaemonSet's name) off the resource, and filters on the namespace. A
 GPU that no pod holds has no namespace, so a namespaces allow-list drops it. With `source=existing` the exporter you point at
 must already map pods (the GPU Operator's does: `DCGM_EXPORTER_KUBERNETES=true`).
 

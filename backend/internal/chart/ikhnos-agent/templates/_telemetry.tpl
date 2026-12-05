@@ -393,6 +393,15 @@ transform/service_name:
 {{- end }}
 {{- end -}}
 
+{{/* An OTTL condition that is true for the records of any of the scrape jobs .jobs (a list), by their service.name (which a
+     Prometheus scrape sets to its job_name), read through .attr ("attributes" in the resource context, "resource.attributes"
+     elsewhere): `attributes["service.name"] == "a" or attributes["service.name"] == "b"`. */}}
+{{- define "agent.telemetryJobCondition" -}}
+{{- $out := list -}}
+{{- range .jobs }}{{ $out = append $out (printf "%s[\"service.name\"] == %q" $.attr .) }}{{ end -}}
+{{- join " or " $out -}}
+{{- end -}}
+
 {{/* The processors every pipeline with k8sattributes runs once its scope filters have run: transform/service_name when it is on. */}}
 {{- define "agent.telemetryAfterK8sAttrs" -}}
 {{- if include "agent.telemetryServiceNameOn" . }}["transform/service_name"]{{ else }}[]{{ end -}}

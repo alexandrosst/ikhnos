@@ -261,7 +261,8 @@ func TestKeplerApplyScope(t *testing.T) {
 	if f != nil {
 		t.Fatal("energy is scoped with applyScope=false")
 	}
-	for engine, label := range map[string]string{"ebpf": "container_namespace", "powercap": "pod_namespace"} {
+	// Both engines' labels (container_namespace, pod_namespace) are renamed k8s.namespace.name by transform/node_series first.
+	for engine, label := range map[string]string{"ebpf": "k8s.namespace.name", "powercap": "k8s.namespace.name"} {
 		r := render(t, append(append([]string{}, energyOn...), "--set", "telemetry.energy.metrics.engine="+engine, "--set", "telemetry.energy.metrics.applyScope=true",
 			"--set", "telemetry.scope.namespaces={prod,stage}", "--set", "telemetry.scope.exclude={kube-system}")...)
 		f, procs := energyScopeFilter(t, r)
@@ -282,7 +283,7 @@ func TestKeplerApplyScope(t *testing.T) {
 			order = append(order, p.(string))
 		}
 		in := strings.Join(order, ",")
-		if !strings.Contains(in, "transform/kepler_node,filter/scope_energy") {
+		if !strings.Contains(in, "transform/node_series,filter/scope_energy") {
 			t.Errorf("%s: the filter must follow the identity transform: %s", engine, in)
 		}
 	}
