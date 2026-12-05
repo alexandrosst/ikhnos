@@ -165,7 +165,10 @@ func (r *signalReads) wait(ctx context.Context) error {
 // answer is called.
 func (c *Client) overview(ctx context.Context, s Scope, name, label string, tr TimeRange) (*Overview, error) {
 	reads := newSignalReads(s)
-	o := &Overview{Name: label, Sources: reads.sources,
+	// Every list is [] until a read fills it, and stays [] when a read finds nothing (OrEmpty): the description declares them
+	// arrays. The HTTP encoder mends a nil list on its way out, but the document itself must not depend on that: the wire's
+	// TypeScript reads these as arrays, and any other encoder would write null for a signal that merely has nothing in the range.
+	o := &Overview{Name: label, Sources: reads.sources, Signals: []Signal{},
 		Traces: []TraceSummary{}, ErrorTraces: []TraceSummary{}, ErrorLogs: []LogEntry{}, Metrics: []string{}}
 	has := map[string]bool{}
 	reads.run(SignalTraces, func() (func(), error) {
@@ -177,7 +180,7 @@ func (c *Client) overview(ctx context.Context, s Scope, name, label string, tr T
 		if err != nil {
 			return nil, err
 		}
-		return func() { o.Traces, o.ErrorTraces, has[SignalTraces] = recent, failed, len(recent) > 0 }, nil
+		return func() { o.Traces, o.ErrorTraces, has[SignalTraces] = OrEmpty(recent), OrEmpty(failed), len(recent) > 0 }, nil
 	})
 	reads.run(SignalLogs, func() (func(), error) {
 		lines, _, err := c.Logs(ctx, s, LogFilter{Service: name, Severity: "error", Backward: true}, tr, 10)
@@ -188,14 +191,14 @@ func (c *Client) overview(ctx context.Context, s Scope, name, label string, tr T
 		if err != nil {
 			return nil, err
 		}
-		return func() { o.ErrorLogs, has[SignalLogs] = lines, len(one) > 0 }, nil
+		return func() { o.ErrorLogs, has[SignalLogs] = OrEmpty(lines), len(one) > 0 }, nil
 	})
 	reads.run(SignalMetrics, func() (func(), error) {
 		names, truncated, err := c.MetricNames(ctx, s, MetricFilter{Service: name}, tr, 100)
 		if err != nil {
 			return nil, err
 		}
-		return func() { o.Metrics, o.MetricsTruncated, has[SignalMetrics] = names, truncated, len(names) > 0 }, nil
+		return func() { o.Metrics, o.MetricsTruncated, has[SignalMetrics] = OrEmpty(names), truncated, len(names) > 0 }, nil
 	})
 	if err := reads.wait(ctx); err != nil {
 		return nil, err
