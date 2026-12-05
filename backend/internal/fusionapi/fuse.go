@@ -200,6 +200,11 @@ type fuseRun struct {
 	// narrowed to one), at most maxFusedResources. logServices is whose trace-linked lines are read.
 	looked      []*Resource
 	logServices []string
+	// appResources is, when the read is narrowed to an application, every resource of the trace that is part of it, before
+	// the span_* filters and the cut to maxFusedResources narrow looked. The trace's own lines and the system lines of its
+	// nodes are read for all of these: those cuts are about what is joined to each resource, and a line on a span the filters
+	// leave out must still be counted (logs.onFilteredSpans), as it is when the read is not narrowed.
+	appResources []*Resource
 	// window is the trace's time padded by pad, which logs and metrics are read over; step the metrics' step. qwin and qstep
 	// are the caller's queries' (promql_pad, promql_step), the same unless asked otherwise.
 	window, qwin TimeRange
@@ -287,6 +292,7 @@ func (r *fuseRun) chooseResources() {
 		var warns []string
 		looked, warns = focusResources(opts.Application, tr.Resources)
 		r.f.Warnings = append(r.f.Warnings, warns...)
+		r.appResources = looked
 		r.logServices = servicesOf(looked)
 	}
 	if opts.Spans.active() {

@@ -74,9 +74,12 @@ func (r *fuseRun) traceLogs() {
 			return
 		}
 		if narrowed {
-			// The read named the services; a line is kept only if it is from one of the joined resources' own places (a service of
-			// the same name in another namespace or cluster, on the same trace, is not part of what was asked for).
-			lines = slices.DeleteFunc(lines, func(l LogEntry) bool { return !fromOneOf(l, r.looked) })
+			// The read named the services; a line is kept only if it is from one of the application's resources' own places (a
+			// service of the same name in another namespace or cluster, on the same trace, is not part of what was asked for).
+			// It is the application's every resource, not looked: a resource whose spans the span_* filters all leave out, or one
+			// past the first maxFusedResources, still wrote lines on this trace, and those are counted as they are without
+			// application= (logs.onFilteredSpans), not dropped.
+			lines = slices.DeleteFunc(lines, func(l LogEntry) bool { return !fromOneOf(l, r.appResources) })
 		}
 		r.apply(func() {
 			r.f.Sources[SignalLogs] = SourceOK
@@ -144,9 +147,12 @@ func (r *fuseRun) systemLogs() {
 			"namespaces' lines on a node belong to no application, so they are not read")
 		return
 	}
+	// The nodes of every resource of the trace, or of every resource of the application: as for the trace's own lines, not
+	// only those the span_* filters keep or the first maxFusedResources (looked), which is what a read that is not narrowed
+	// does too.
 	nodesOf := r.f.Resources
 	if r.opts.Application != nil {
-		nodesOf = r.looked
+		nodesOf = r.appResources
 	}
 	r.start(func() {
 		sl, warns, err := r.c.systemLogs(r.ctx, r.s, nodesOf, r.opts, r.window, r.sem)
