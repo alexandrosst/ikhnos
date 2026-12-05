@@ -2,6 +2,8 @@ package chart
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -283,5 +285,31 @@ func TestFusionGatewayReportsItsOwnHealth(t *testing.T) {
 	}
 	if found < 3 {
 		t.Errorf("the delivery dashboard has %d gateway queries, want its health row", found)
+	}
+}
+
+// The cluster a piece of telemetry belongs to is whatever its sender wrote: the gateway checks a sender's certificate against
+// the operators' CA, never against the cluster its data claims. The API's page must say so plainly, and not that the labels a
+// token's scope relies on were stamped by someone it can trust, and the fix must stay on the deferred list until it is built.
+func TestFusionDocsSayASenderCanLabelDataAsAnotherCluster(t *testing.T) {
+	read := func(p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs-site", "docs", p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	api := read("architecture/fusion-api.md")
+	if strings.Contains(api, "which the agent stamped") {
+		t.Error("fusion-api.md says the stream labels were stamped by the agent, as if a sender could not choose them")
+	}
+	for _, want := range []string{"can label its data as another cluster's", "protects readers from each other", "custom collector build"} {
+		if !strings.Contains(api, want) {
+			t.Errorf("fusion-api.md does not say %q", want)
+		}
+	}
+	if !strings.Contains(read("contributing/deferred-work.md"), "A sender can label its data as another cluster's") {
+		t.Error("deferred-work.md does not keep the cluster-label fix on the list")
 	}
 }

@@ -32,6 +32,7 @@ Things that were found, designed or discussed and left for later on purpose. Eac
 - The batch size limit counts items, not bytes; large items can exceed the 4 MiB receive limit and be dropped.
 - Agent telemetry collectors now have liveness and readiness probes, and the host `filelog` keeps checkpoints in an `emptyDir`, so a container restart no longer leaves a gap in container logs. A replaced pod still starts from the end of each file, so each pod replacement does.
 - The central TLS private key is copied into Helm release history by the `lookup` idiom.
+- **A sender can label its data as another cluster's.** FUSION's cluster limit (a token limited to clusters, the dashboards' cluster picker) reads `ikhnos.cluster.id` from the resource, as the sender wrote it; the gateway checks only that the sender holds a certificate from the operators' CA, and overwrites only `ikhnos.org.id`. The scope therefore keeps readers apart, not a dishonest sender out (`fusion-api.md`, "What the cluster limit rests on"). The fix is the gateway stamping the cluster from the client certificate's subject (see "Gateway stamping and enforcement of the certificate name" above), which needs a custom collector build: collector 0.160.0 ships no authenticator that reads it.
 
 ## Commands and charts
 
