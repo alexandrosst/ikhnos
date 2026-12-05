@@ -685,10 +685,13 @@ telemetry:
     # deny-list, not an allow-list - it MASKS the VALUES of keys matching blockedKeyPatterns and leaves
     # every other attribute completely untouched. The alternative, allow_all_keys: false with an empty
     # allowed_keys list, would instead silently DROP every attribute - deliberately not used here.
+    # A pattern matches anywhere in a key unless anchored. The token one is anchored at the end ("…token": access_token,
+    # id_token, x-auth-token, csrftoken): unanchored it also masked counts such as gen_ai.usage.input_tokens and
+    # output_tokens, the token usage of every LLM call, which are numbers and no secret.
     redaction:
       enabled: true
       blockedKeyPatterns:
-        - ".*token.*"
+        - ".*token$"
         - ".*password.*"
         - ".*secret.*"
         - ".*api[_-]?key.*"

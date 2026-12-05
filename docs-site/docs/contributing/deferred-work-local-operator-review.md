@@ -15,10 +15,10 @@ printed commands that were deliberately not changed. Merge into `deferred-work.m
   reader) was not found for stock kubelets.
 - **Docker (cri-dockerd) log nodes.** Container logs are symlinks into `/var/lib/docker/containers`, which is not
   mounted; nodes using cri-dockerd produce no container logs.
-- **Scope spoofing.** Namespace identity comes from the pod that sent the data (k8sattributes by source address); an
-  application can still claim another namespace in its own payload. Records k8sattributes cannot attribute (hostNetwork
-  pods) pass an exclude-only scope.
-- **Redaction pattern `.*token.*`** is broader than intended and also redacts attributes such as `token_count`.
+- **Unattributed records.** An application can no longer claim another namespace in its own payload (the cluster
+  collector deletes the Kubernetes identity an OTLP sender writes, `transform/otlp_identity`, unless
+  `telemetry.receiver.trustSenderIdentity`), but records k8sattributes cannot attribute (hostNetwork pods, a gateway
+  forwarding for other pods) still pass an exclude-only scope.
 - **Replicas > 1 on the regional operator** need a rollout strategy decision (RollingUpdate plus PDB are rendered;
   per-replica queues are not shared).
 
@@ -100,5 +100,5 @@ Not verified on a live cluster (documented as such in the chart README, with the
 
 Left alone on purpose:
 
-- One agent release per cluster (cluster-scoped names), the deprecated collector component aliases, the `.*token.*`
-  redaction pattern, and the items in the earlier sections.
+- One agent release per cluster (cluster-scoped names), the deprecated collector component aliases, and the items in
+  the earlier sections.

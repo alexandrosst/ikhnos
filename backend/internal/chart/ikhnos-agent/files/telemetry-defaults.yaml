@@ -349,7 +349,7 @@ telemetry:
       spikeLimitPercentage: 20
     redaction:
       blockedKeyPatterns:
-      - .*token.*
+      - .*token$
       - .*password.*
       - .*secret.*
       - .*api[_-]?key.*

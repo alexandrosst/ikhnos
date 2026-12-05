@@ -54,7 +54,7 @@ data:
       
       redaction:
         allow_all_keys: true
-        blocked_key_patterns: [".*token.*",".*password.*",".*secret.*",".*api[_-]?key.*",".*authorization.*",".*cookie.*"]
+        blocked_key_patterns: [".*token$",".*password.*",".*secret.*",".*api[_-]?key.*",".*authorization.*",".*cookie.*"]
         summary: info
       
       
@@ -168,7 +168,7 @@ spec:
         
       annotations:
         linkerd.io/inject: disabled
-        checksum/config: a8da5806df37dbbf4bcd60122eece8102952c9d14fa75c08fc001c39dc3918fb
+        checksum/config: 4fd2dd23c62de1e471753362de6e86d4a94e14a25bb175d58badaf8d34c121ea
     spec:
       serviceAccountName: op-regional-operator
       automountServiceAccountToken: false
