@@ -211,6 +211,11 @@ func TestFusionPrometheusTakesOTLPAndKeepsTheJoinLabels(t *testing.T) {
 	if _, scraping := cfg["scrape_configs"]; scraping {
 		t.Error("nothing is scraped: every sample is pushed over OTLP")
 	}
+	// The dashboards, the API's queries and its category rule are written against underscore names with units and _total;
+	// the translation is pinned so a different default in a later Prometheus cannot rename every series under them.
+	if got := cfg["otlp"].(map[string]any)["translation_strategy"]; got != "UnderscoreEscapingWithSuffixes" {
+		t.Errorf("otlp.translation_strategy = %v, want UnderscoreEscapingWithSuffixes", got)
+	}
 }
 
 func TestFusionLokiAndTempoConfigs(t *testing.T) {

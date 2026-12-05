@@ -251,7 +251,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(count by (ikhnos_cluster_id) ({ikhnos_cluster_id=~\"$cluster\", ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})) or vector(0)",
+          "expr": "count(count by (ikhnos_cluster_id) (last_over_time(ikhnos:cluster_series:count{ikhnos_cluster_id=~\"$cluster\"}[2m]))) or vector(0)",
           "datasource": {
             "type": "prometheus",
             "uid": "fusion-metrics"
@@ -387,7 +387,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(time() - (max by (ikhnos_cluster_id) (timestamp({ikhnos_cluster_id=~\"$cluster\", ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})) or max by (ikhnos_cluster_id) (max_over_time(timestamp({ikhnos_cluster_id=~\"$cluster\", ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})[1d:5m]))))",
+          "expr": "max(time() - max by (ikhnos_cluster_id) (max_over_time(ikhnos:cluster_last_sample:max{ikhnos_cluster_id=~\"$cluster\"}[1d])))",
           "datasource": {
             "type": "prometheus",
             "uid": "fusion-metrics"
@@ -1027,7 +1027,7 @@
         },
         {
           "refId": "G",
-          "expr": "time() - (max by (ikhnos_cluster_id) (timestamp({ikhnos_cluster_id=~\"$cluster\", ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})) or max by (ikhnos_cluster_id) (max_over_time(timestamp({ikhnos_cluster_id=~\"$cluster\", ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})[1d:5m])))",
+          "expr": "time() - max by (ikhnos_cluster_id) (max_over_time(ikhnos:cluster_last_sample:max{ikhnos_cluster_id=~\"$cluster\"}[1d]))",
           "datasource": {
             "type": "prometheus",
             "uid": "fusion-metrics"
@@ -2150,7 +2150,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(count by (ikhnos_cluster_id) ({ikhnos_cluster_id=~\".+\", ikhnos_cluster_id=~\"$cluster\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})) * on (ikhnos_cluster_id) group_left (cluster_name) label_replace(topk by (cluster) (1, ikhnos_cluster_info), \"ikhnos_cluster_id\", \"$1\", \"cluster\", \"(.+)\") or ignoring (cluster_name) label_replace((count by (ikhnos_cluster_id) ({ikhnos_cluster_id=~\".+\", ikhnos_cluster_id=~\"$cluster\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})), \"cluster_name\", \"$1\", \"ikhnos_cluster_id\", \"(.+)\")",
+          "expr": "(sum by (ikhnos_cluster_id) (ikhnos:cluster_series:count{ikhnos_cluster_id=~\"$cluster\"})) * on (ikhnos_cluster_id) group_left (cluster_name) label_replace(topk by (cluster) (1, ikhnos_cluster_info), \"ikhnos_cluster_id\", \"$1\", \"cluster\", \"(.+)\") or ignoring (cluster_name) label_replace((sum by (ikhnos_cluster_id) (ikhnos:cluster_series:count{ikhnos_cluster_id=~\"$cluster\"})), \"cluster_name\", \"$1\", \"ikhnos_cluster_id\", \"(.+)\")",
           "datasource": {
             "type": "prometheus",
             "uid": "fusion-metrics"

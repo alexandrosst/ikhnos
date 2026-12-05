@@ -14,6 +14,12 @@ data:
     global:
       scrape_interval: 60s
     otlp:
+      # How OTLP names become Prometheus names: dots and other characters to underscores, with the unit and _total added
+      # (k8s.pod.cpu.usage -> k8s_pod_cpu_usage, otelcol_exporter_sent_spans -> otelcol_exporter_sent_spans_total). It is
+      # Prometheus 3.5's default, written down because every dashboard, the FUSION API's queries and its category rule
+      # (internal/fusionapi/category.go) are written against those names, and a later default (UTF-8 names kept as sent)
+      # would silently empty them all.
+      translation_strategy: UnderscoreEscapingWithSuffixes
       # Resource attributes that become labels (the rest are dropped: target_info is written only for a resource with a service.name or service.instance.id).
       promote_resource_attributes:
         {{- range $p.promoteResourceAttributes }}
@@ -23,4 +29,24 @@ data:
       tsdb:
         # A batching collector delivers samples slightly out of order.
         out_of_order_time_window: 30m
+    rule_files:
+      - /etc/prometheus/rules.yml
+  # "Is each cluster still sending, and how much?" is a question about every series there is: the dashboards asked it with
+  # timestamp() and count() over all of them, for every panel, every 30 seconds, for every person looking. These rules ask
+  # it once a minute and keep the answer as a handful of series per cluster and operator, which the panels read instead.
+  # Their own names start with "ikhnos:", and their selectors leave those out, so a rule never counts its own output; the
+  # info and self series the ikhnos server writes are left out too, since they say nothing about what a cluster sends.
+  # A rule sees a series for five minutes after its last sample (the lookback), so a cluster that stops sending keeps its
+  # two series for five minutes and then has none: "time since last data" reads the newest recorded value over a day.
+  rules.yml: |
+    groups:
+      - name: ikhnos-arrival
+        interval: 1m
+        rules:
+          # The time of the newest sample of each cluster and operator (Unix seconds).
+          - record: ikhnos:cluster_last_sample:max
+            expr: max by (ikhnos_cluster_id, ikhnos_operator_id, ikhnos_operator_name) (timestamp({{ include "fusion.arrivalSelector" . }}))
+          # How many series each cluster and operator has in the lookback.
+          - record: ikhnos:cluster_series:count
+            expr: count by (ikhnos_cluster_id, ikhnos_operator_id, ikhnos_operator_name) ({{ include "fusion.arrivalSelector" . }})
 {{- end }}

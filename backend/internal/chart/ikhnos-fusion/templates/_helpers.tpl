@@ -242,3 +242,10 @@ sending_queue:
 {{- else -}}{{- .values -}}{{- end -}}
 {{- else -}}{{- .values -}}{{- end -}}
 {{- end -}}
+
+{{/* The series the arrival rules (prometheus-config.yaml, rules.yml) read: every series that names a cluster, but not the
+     rules' own output (ikhnos:*) nor the info and self series the ikhnos server writes itself (ikhnos_application_info,
+     ikhnos_agent_self_*), which carry a cluster id without the cluster having sent anything. */}}
+{{- define "fusion.arrivalSelector" -}}
+{ikhnos_cluster_id!="", __name__!~"ikhnos:.*|ikhnos_application_info|ikhnos_agent_self_.*"}
+{{- end -}}

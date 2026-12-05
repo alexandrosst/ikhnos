@@ -1,12 +1,13 @@
 {{/* The one starter dashboard: what is arriving, from where. Built from the stores that are on, so a panel never points
      at a data source that does not exist. Only what the three stores promise on their own (labels the chart promotes,
-     Loki's default OTLP index labels) - nothing that depends on which signals a sender chose. */}}
+     Loki's default OTLP index labels) - nothing that depends on which signals a sender chose. The metrics panels read the
+     arrival rules' series (prometheus-config.yaml), not every series there is. */}}
 {{- define "fusion.arrivingDashboard" -}}
 {{- $panels := list -}}
 {{- $y := 0 -}}
 {{- if .Values.prometheus.enabled -}}
-{{- $panels = append $panels (dict "id" 1 "type" "stat" "title" "Clusters reporting" "datasource" (dict "type" "prometheus" "uid" "fusion-metrics") "gridPos" (dict "h" 5 "w" 6 "x" 0 "y" $y) "targets" (list (dict "refId" "A" "expr" "count(count by (ikhnos_cluster_id) ({ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})) or vector(0)" "instant" true)) "options" (dict "reduceOptions" (dict "calcs" (list "lastNotNull")))) -}}
-{{- $panels = append $panels (dict "id" 2 "type" "timeseries" "title" "Series by cluster" "datasource" (dict "type" "prometheus" "uid" "fusion-metrics") "gridPos" (dict "h" 5 "w" 18 "x" 6 "y" $y) "targets" (list (dict "refId" "A" "expr" "count by (ikhnos_cluster_id) ({ikhnos_cluster_id!=\"\", __name__!~\"ikhnos_application_info|ikhnos_agent_self_.*\"})" "legendFormat" "{{ikhnos_cluster_id}}" "interval" "5m"))) -}}
+{{- $panels = append $panels (dict "id" 1 "type" "stat" "title" "Clusters reporting" "datasource" (dict "type" "prometheus" "uid" "fusion-metrics") "gridPos" (dict "h" 5 "w" 6 "x" 0 "y" $y) "targets" (list (dict "refId" "A" "expr" "count(count by (ikhnos_cluster_id) (last_over_time(ikhnos:cluster_series:count[2m]))) or vector(0)" "instant" true)) "options" (dict "reduceOptions" (dict "calcs" (list "lastNotNull")))) -}}
+{{- $panels = append $panels (dict "id" 2 "type" "timeseries" "title" "Series by cluster" "datasource" (dict "type" "prometheus" "uid" "fusion-metrics") "gridPos" (dict "h" 5 "w" 18 "x" 6 "y" $y) "targets" (list (dict "refId" "A" "expr" "sum by (ikhnos_cluster_id) (ikhnos:cluster_series:count)" "legendFormat" "{{ikhnos_cluster_id}}" "interval" "5m"))) -}}
 {{- $y = add $y 5 -}}
 {{- end -}}
 {{- if .Values.loki.enabled -}}

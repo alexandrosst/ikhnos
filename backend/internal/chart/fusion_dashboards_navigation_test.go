@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	promparser "github.com/prometheus/prometheus/promql/parser"
+	"sigs.k8s.io/yaml"
+
 	"ikhnos/internal/fusionapi"
 	"ikhnos/internal/link"
 )
@@ -154,32 +157,105 @@ func TestFusionDashboardsAreOneSetThatNamesItsClusters(t *testing.T) {
 	}
 }
 
-// The series that count clusters as reporting must not count the ones the server writes about its agents: a cluster whose
-// telemetry stopped would look fresh because its agent is connected (and, with no resource labels, the agents' seven gauges
-// share one label set, which makes a timestamp() over all series fail).
-func TestFusionDashboardsThatTimeTheDataLeaveTheServersOwnSeriesOut(t *testing.T) {
+// "Is each cluster still sending, and how much?" reads every series there is, so it is asked once a minute by recording rules
+// and the panels read their output: no panel of the starter, delivery or fleet dashboards selects every series of a cluster.
+// The rules' own selector must leave out what the server writes about its agents (a cluster whose telemetry stopped would look
+// fresh because its agent is connected, and with no resource labels the agents' gauges share one label set, which makes a
+// timestamp() over all series fail) and the rules' own output, which carries the cluster id too.
+func TestFusionArrivalIsRecordedOnceAMinuteAndThePanelsReadIt(t *testing.T) {
 	r := fusionRender(t, "f")
-	// A selector with no metric name, which reads every series of the clusters, must leave the agents' gauges out by name.
-	nameless := regexp.MustCompile(`\{[^{}]*ikhnos_cluster_id[^{}]*\}`)
-	for _, n := range []string{"delivery", "fleet"} {
-		seen := 0
+	cm := r.configs["f-fusion-prometheus"]
+	if files := stringsOf(t, yamlInto(t, cm.Data["prometheus.yml"])["rule_files"]); !slices.Contains(files, "/etc/prometheus/rules.yml") {
+		t.Fatalf("rule_files = %v", files)
+	}
+	// The shape Prometheus reads (groups of rules, each a record and an expression); every expression is parsed below.
+	var groups struct {
+		Groups []struct {
+			Name     string `json:"name"`
+			Interval string `json:"interval"`
+			Rules    []struct {
+				Record string `json:"record"`
+				Expr   string `json:"expr"`
+			} `json:"rules"`
+		} `json:"groups"`
+	}
+	if err := yaml.Unmarshal([]byte(cm.Data["rules.yml"]), &groups); err != nil {
+		t.Fatalf("rules.yml: %v", err)
+	}
+	recorded := map[string]string{}
+	for _, g := range groups.Groups {
+		if g.Interval != "1m" {
+			t.Errorf("group %s runs every %q, want 1m", g.Name, g.Interval)
+		}
+		for _, rule := range g.Rules {
+			if !regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`).MatchString(rule.Record) {
+				t.Errorf("%q is not a metric name", rule.Record)
+			}
+			recorded[rule.Record] = rule.Expr
+		}
+	}
+	for _, name := range []string{"ikhnos:cluster_last_sample:max", "ikhnos:cluster_series:count"} {
+		e, ok := recorded[name]
+		if !ok {
+			t.Errorf("%s is not recorded (have %v)", name, mapKeys(recorded))
+			continue
+		}
+		if !strings.Contains(e, "by (ikhnos_cluster_id, ikhnos_operator_id, ikhnos_operator_name)") {
+			t.Errorf("%s does not keep the cluster and the operator: %s", name, e)
+		}
+		for _, n := range []string{"ikhnos:cluster_series:count", "ikhnos_application_info", "ikhnos_agent_self_rss_bytes", "ikhnos_agent_self_cpu_percent"} {
+			if selectorKeeps(t, e, n) {
+				t.Errorf("%s reads %s, which says nothing about what a cluster sends: %s", name, n, e)
+			}
+		}
+		if !selectorKeeps(t, e, "k8s_pod_cpu_usage") {
+			t.Errorf("%s does not read the clusters' own series: %s", name, e)
+		}
+	}
+	nameless := regexp.MustCompile(`\{[^{}]*ikhnos_(cluster|operator)_id[^{}]*\}`)
+	for _, n := range []string{"delivery", "fleet", "arriving"} {
+		reads := 0
 		for _, p := range loadAny(t, r, n).Panels {
 			for _, q := range p.Targets {
 				for _, sel := range nameless.FindAllString(q.Expr, -1) {
-					if !strings.Contains(sel, `ikhnos_cluster_id!=""`) && !strings.Contains(sel, `ikhnos_cluster_id=~".+"`) {
-						continue // a selector of a metric, not of every series
+					if i := strings.Index(q.Expr, sel); i > 0 && regexp.MustCompile(`[A-Za-z0-9_:]$`).MatchString(q.Expr[:i]) {
+						continue // the labels of a named metric
 					}
-					seen++
-					if !strings.Contains(sel, "__name__!~") || !strings.Contains(sel, "ikhnos_agent_self_") || !strings.Contains(sel, "ikhnos_application_info") {
-						t.Errorf("%s: %q: %s reads every series of a cluster, the server's own among them", n, p.Title, sel)
+					t.Errorf("%s: %q reads every series of a cluster: %s", n, p.Title, sel)
+				}
+				for name := range recorded {
+					if strings.Contains(q.Expr, name) {
+						reads++
 					}
 				}
 			}
 		}
-		if seen == 0 {
-			t.Errorf("%s: no query times the data of every series any more; has this test lost what it guards?", n)
+		if reads == 0 {
+			t.Errorf("%s reads none of the recorded series", n)
 		}
 	}
+}
+
+// selectorKeeps says whether the one selector of expr matches a series of that name with a cluster id.
+func selectorKeeps(t *testing.T, expr, name string) bool {
+	t.Helper()
+	e, err := promparser.ParseExpr(expr)
+	if err != nil {
+		t.Fatalf("%s: %v", expr, err)
+	}
+	keeps := false
+	promparser.Inspect(e, func(n promparser.Node, _ []promparser.Node) error {
+		if vs, ok := n.(*promparser.VectorSelector); ok {
+			all := true
+			for _, m := range vs.LabelMatchers {
+				v := map[string]string{"__name__": name, "ikhnos_cluster_id": "c1"}[m.Name]
+				all = all && m.Matches(v)
+			}
+			keeps = keeps || all
+		}
+		return nil
+	})
+	return keeps
 }
 
 // The fleet overview reads what the server writes (the cluster and application info series, the agents) and what the collectors
