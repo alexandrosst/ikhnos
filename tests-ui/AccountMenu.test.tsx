@@ -194,9 +194,32 @@ describe('AccountMenu: what opens from your name', () => {
     expect(screen.queryByTestId('two-factor-nudge')).toBeNull() // nothing sits in the sidebar until the menu is opened
     fireEvent.click(screen.getByTestId('account-button'))
     expect(screen.getByTestId('two-factor-nudge-setup')).toHaveAttribute('href', '/settings#account')
+    // It says the step is off, in the word Settings uses, and is put away with words: no bare cross beside it, which read as an error mark.
+    expect(screen.getByTestId('two-factor-state')).toHaveTextContent(/^Off$/)
+    expect(screen.getByTestId('two-factor-nudge-setup')).toHaveTextContent('Second sign-in stepOff')
+    expect(screen.getByTestId('two-factor-nudge-dismiss')).toHaveTextContent('Don\u2019t remind me')
+    expect(screen.getByTestId('two-factor-nudge').querySelector('svg.lucide-x')).toBeNull()
     fireEvent.click(screen.getByTestId('two-factor-nudge-dismiss'))
     expect(screen.queryByTestId('two-factor-nudge')).toBeNull()
     expect(screen.queryByTestId('two-factor-dot')).toBeNull()
     expect(localStorage.getItem('ikhnos:2fa-nudge-dismissed:u1')).toBe('1')
+  })
+
+  it('says nothing about a second step once one is on: the reminder is only for an account that has none', () => {
+    localStorage.clear()
+    seedConnected({ user: { ...user, twoFactorEnabled: false, passkeys: [{ id: 'p1', name: 'laptop', createdAt: new Date().toISOString() }] } })
+    renderMenu()
+    expect(screen.queryByTestId('two-factor-dot')).toBeNull()
+    fireEvent.click(screen.getByTestId('account-button'))
+    expect(screen.queryByTestId('two-factor-nudge')).toBeNull()
+  })
+
+  it('keeps the reminder reachable from the keyboard: the item and the way to put it away are both menu items', () => {
+    localStorage.clear()
+    seedConnected({ user: { ...user, twoFactorEnabled: false } })
+    renderMenu()
+    fireEvent.click(screen.getByTestId('account-button'))
+    const items = within(screen.getByTestId('account-menu')).getAllByRole('menuitem').map((i) => i.textContent?.trim())
+    expect(items).toEqual(['Acme', 'Second sign-in stepOff', 'Don\u2019t remind me', 'Members & access', 'Sign out'])
   })
 })

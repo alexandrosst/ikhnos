@@ -1035,9 +1035,9 @@ export function IpAddress({ ip, inline }: { ip?: string; inline?: boolean }) {
  *  icon/button, max-width/truncate, a tone color) - it is a full override of those two, not a merge, so a
  *  Pill around interactive content (a tag with its own remove button) or multi-part content (a dimmer key
  *  next to a brighter value) can still get the shared shape without fighting the default text styling. */
-export function Pill({ children, title, className }: { children: ReactNode; title?: string; className?: string }) {
+export function Pill({ children, title, className, 'data-testid': testId }: { children: ReactNode; title?: string; className?: string; 'data-testid'?: string }) {
   return (
-    <span title={title} className={clsx('inline-flex items-center whitespace-nowrap rounded-md border border-nb-800 bg-nb-930 px-2 py-0.5', className ?? 'text-xs text-nb-400')}>
+    <span title={title} data-testid={testId} className={clsx('inline-flex items-center whitespace-nowrap rounded-md border border-nb-800 bg-nb-930 px-2 py-0.5', className ?? 'text-xs text-nb-400')}>
       {children}
     </span>
   )
