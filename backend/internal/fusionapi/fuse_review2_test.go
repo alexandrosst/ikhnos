@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // namesOf is the metric names a resource carries, in order.
@@ -331,5 +332,57 @@ func TestTheTracesNewestLinesAreKept(t *testing.T) {
 	}
 	if !slices.Equal(lines, []string{"line 2", "line 3", "line 4"}) || got.Logs.Total != 3 || !got.Logs.Truncated {
 		t.Fatalf("lines %v, total %d, truncated %v", lines, got.Logs.Total, got.Logs.Truncated)
+	}
+}
+
+// A series says what it is and in what unit, as its name says, and a counter how much it rose over the range, a restart
+// counted from zero.
+func TestASeriesSaysItsKindUnitAndIncrease(t *testing.T) {
+	for _, tc := range []struct {
+		name, quantile, kind, unit string
+	}{
+		{"http_server_request_duration_seconds_bucket", "", KindHistogram, ""},
+		{"http_server_request_duration_seconds_count", "", KindCounter, ""},
+		{"http_server_request_duration_seconds_sum", "", KindCounter, "seconds"},
+		{"container_cpu_time_seconds_total", "", KindCounter, "seconds"},
+		{"http_requests_total", "", KindCounter, ""},
+		{"k8s_pod_memory_usage_bytes", "", KindGauge, "bytes"},
+		{"system_cpu_utilization_ratio", "", KindGauge, "ratio"},
+		{"rpc_latency_milliseconds", "0.99", KindSummary, "milliseconds"},
+		{"up", "", KindGauge, ""},
+		{"", "", KindUnknown, ""},
+	} {
+		lbls := map[string]string{}
+		if tc.quantile != "" {
+			lbls["quantile"] = tc.quantile
+		}
+		if kind, unit := metricKind(tc.name, lbls); kind != tc.kind || unit != tc.unit {
+			t.Errorf("%s: %s %q, want %s %q", tc.name, kind, unit, tc.kind, tc.unit)
+		}
+	}
+
+	f := newFake(t)
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		vals := [][]any{{1.0, "5"}, {2.0, "8"}, {3.0, "2"}, {4.0, "6"}} // +3, a restart (+2), +4
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{
+			map[string]any{"metric": map[string]string{"__name__": "requests_total"}, "values": vals},
+			map[string]any{"metric": map[string]string{"__name__": "memory_bytes"}, "values": vals},
+		}}})
+	}
+	series, _, err := f.client().MetricRange(context.Background(), AllSignals(), MetricFilter{}, rangeAll, time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gauge, counter := series[0], series[1]
+	if counter.Kind != KindCounter || counter.Increase == nil || *counter.Increase != 9 {
+		t.Fatalf("counter %+v", counter)
+	}
+	if gauge.Kind != KindGauge || gauge.Unit != "bytes" || gauge.Increase != nil {
+		t.Fatalf("gauge %+v", gauge)
+	}
+	// A span's cut of a counter has its own increase.
+	cut, ok := cutSeries(counter, 2, 4)
+	if !ok || cut.Kind != KindCounter || cut.Increase == nil || *cut.Increase != 6 {
+		t.Fatalf("cut %+v", cut)
 	}
 }

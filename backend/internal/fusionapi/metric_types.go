@@ -14,15 +14,22 @@ type Point [2]float64
 type MetricSeries struct {
 	Name string `json:"name"`
 	// Category is system, kubernetes or application, by the metric's name (see MetricCategory).
-	Category string            `json:"category,omitempty"`
-	Labels   map[string]string `json:"labels"`
-	Points   []Point           `json:"points,omitempty"`
+	Category string `json:"category,omitempty"`
+	// Kind (counter, gauge, histogram, summary or unknown) and Unit (seconds, milliseconds, bytes, ratio, percent, or none)
+	// are inferred from the name (see metricKind), not read from the store.
+	Kind   string            `json:"kind,omitempty"`
+	Unit   string            `json:"unit,omitempty"`
+	Labels map[string]string `json:"labels"`
+	Points []Point           `json:"points,omitempty"`
 	// Min, Max, Avg and Last summarise the points. They are absent (not zero) when the series has no usable point in the
 	// range: a pod that stopped reporting has no last value, which is not the same as an idle one.
 	Min  *float64 `json:"min,omitempty"`
 	Max  *float64 `json:"max,omitempty"`
 	Avg  *float64 `json:"avg,omitempty"`
 	Last *float64 `json:"last,omitempty"`
+	// Increase is, for a counter, how much it rose over the points, a fall taken for a restart from zero; absent for any
+	// other kind and with fewer than two points.
+	Increase *float64 `json:"increase,omitempty"`
 }
 
 // MetricFilter picks series. Every field is an exact match except NameRegex, which is a regular expression over the

@@ -62,7 +62,7 @@ func cutSeries(m MetricSeries, from, to float64) (out MetricSeries, ok bool) {
 	if len(in) == 0 {
 		return MetricSeries{}, false
 	}
-	out = MetricSeries{Name: m.Name, Category: m.Category, Labels: m.Labels, Points: in}
+	out = MetricSeries{Name: m.Name, Category: m.Category, Kind: m.Kind, Unit: m.Unit, Labels: m.Labels, Points: in}
 	out.summarise()
 	return out, true
 }

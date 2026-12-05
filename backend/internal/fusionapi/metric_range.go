@@ -69,6 +69,7 @@ func cutMatrix(rs []promSeries, s Scope, maxSeries int) (series []MetricSeries, 
 			continue
 		}
 		ms := MetricSeries{Name: r.Metric[lblName], Category: MetricCategory(r.Metric[lblName]), Labels: map[string]string{}}
+		ms.Kind, ms.Unit = metricKind(ms.Name, r.Metric)
 		for k, v := range r.Metric {
 			if k != lblName {
 				ms.Labels[k] = v
@@ -102,9 +103,12 @@ func cutMatrix(rs []promSeries, s Scope, maxSeries int) (series []MetricSeries, 
 }
 
 func (m *MetricSeries) summarise() {
-	m.Min, m.Max, m.Avg, m.Last = nil, nil, nil, nil
+	m.Min, m.Max, m.Avg, m.Last, m.Increase = nil, nil, nil, nil, nil
 	if len(m.Points) == 0 {
 		return
+	}
+	if m.Kind == KindCounter {
+		m.Increase = increase(m.Points)
 	}
 	lo, hi := math.Inf(1), math.Inf(-1)
 	var sum float64

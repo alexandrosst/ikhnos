@@ -1796,12 +1796,15 @@ export interface MetricRangeDoc {
 export interface MetricSeries {
   name: string
   category?: string
+  kind?: string
+  unit?: string
   labels: Record<string, string>
   points?: number[][]
   min?: number
   max?: number
   avg?: number
   last?: number
+  increase?: number
 }
 
 export interface MetricSeriesDoc {
