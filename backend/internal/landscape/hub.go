@@ -218,10 +218,8 @@ func (h *Hub) Retire(reason string) {
 	if err := h.C.Store.DeleteSnapshots(ctx, keys...); err != nil {
 		h.Log.Error("a deleted organisation's snapshots could not be removed again", "err", err)
 	}
-	// The organisation's own rows (tombstones, identities, history, events) a save wrote in the same window go the same way.
-	if err := h.C.Store.DeleteOrg(ctx, h.C.OrgID); err != nil {
-		h.Log.Error("a deleted organisation's rows could not be removed again", "err", err)
-	}
+	// The organisation's own rows (tombstones, identities, history, events) a save wrote in the same window are deleted again
+	// by whoever deleted the organisation, once this returns (accounts.Service.DeleteOrg).
 }
 
 // whileLive runs save unless the hub was retired, and keeps Retire waiting while it runs. It reports whether save ran. save must not

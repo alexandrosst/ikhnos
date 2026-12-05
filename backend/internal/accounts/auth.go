@@ -1303,7 +1303,13 @@ func (c *Service) DeleteOrg(ctx context.Context, p Principal, confirm string) er
 		return err
 	}
 	if c.OnOrgDeleted != nil {
+		// The callback retires what the server still runs for the organisation: it ends its agents' streams and waits for
+		// any save already under way. A save that ran between the delete above and then wrote rows again, so they are
+		// deleted once more, now that nothing can write them.
 		c.OnOrgDeleted(o.ID)
+		if err := c.Store.DeleteOrg(ctx, c.OrgID); err != nil {
+			c.Log.Error("a deleted organisation's rows could not be removed again", "org", o.ID, "err", err)
+		}
 	}
 	return nil
 }

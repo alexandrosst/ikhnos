@@ -61,16 +61,10 @@ func TOTPAt(secret string, counter uint64) (string, error) {
 	return fmt.Sprintf("%0*d", totpDigits, code%mod), nil
 }
 
-// VerifyTOTP checks a 6-digit code against the secret, allowing ±totpSkew steps of clock drift. An
-// unparsable secret or a code that is not exactly totpDigits digits is simply not a match - never an error a
-// caller has to remember to check, since a stored secret is always one this package wrote.
-func VerifyTOTP(secret, code string, now time.Time) bool {
-	_, ok := matchTOTP(secret, code, now)
-	return ok
-}
-
-// matchTOTP is VerifyTOTP that also says which time step the code belongs to, so that the caller can refuse it the second time:
-// a code stays valid for up to three steps, and a code seen once (over a shoulder, in a screen recording) must not sign in again.
+// matchTOTP checks a 6-digit code against the secret, allowing ±totpSkew steps of clock drift, and says which time step the
+// code belongs to, so that the caller can refuse it the second time (an unparsable secret or a code that is not exactly
+// totpDigits digits is simply not a match). A code stays valid for up to three steps, and a code seen once (over a shoulder, in
+// a screen recording) must not sign in again.
 func matchTOTP(secret, code string, now time.Time) (step uint64, ok bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits {
