@@ -3,6 +3,9 @@ package chart
 import (
 	"strings"
 	"testing"
+
+	"ikhnos/internal/fusion"
+	"ikhnos/internal/operators"
 )
 
 // The gateway stamps the organisation FUSION belongs to on everything it takes in: from the settings the server writes when
@@ -46,5 +49,28 @@ func TestTheGatewayStampsTheOrganisation(t *testing.T) {
 	}
 	if _, err := fusionTemplate(t, "f", "--set", "central.orgId=a b"); err == nil {
 		t.Fatal("an organisation id that is not one is refused")
+	}
+}
+
+// Data that names no operator reached the gateway without passing a regional operator, so the gateway, which is the central
+// operator, names itself: the id and name the server lists it under. An operator a regional operator wrote is kept.
+func TestTheGatewayNamesItselfAsTheOperatorOfDataThatNamesNone(t *testing.T) {
+	tr := sub(t, centralConfig(t), "processors", "transform/org")
+	for _, key := range []string{"metric_statements", "log_statements", "trace_statements"} {
+		var stmts []string
+		for _, c := range tr[key].([]any) {
+			if c.(map[string]any)["context"] != "resource" {
+				t.Errorf("%s: transform/org must work on the resource, where the stores read provenance", key)
+			}
+			for _, s := range c.(map[string]any)["statements"].([]any) {
+				stmts = append(stmts, s.(string))
+			}
+		}
+		all := strings.Join(stmts, "\n")
+		id := `set(attributes["ikhnos.operator.id"], "` + operators.CentralOperatorID + `") where attributes["ikhnos.operator.id"] == nil or attributes["ikhnos.operator.id"] == ""`
+		name := `set(attributes["ikhnos.operator.name"], "` + fusion.CentralOperatorName + `") where attributes["ikhnos.operator.id"] == "` + operators.CentralOperatorID + `" and (attributes["ikhnos.operator.name"] == nil or attributes["ikhnos.operator.name"] == "")`
+		if i, j := strings.Index(all, id), strings.Index(all, name); i < 0 || j < 0 || j < i {
+			t.Errorf("%s: want the central operator's id where none is set, then its name:\n%s", key, all)
+		}
 	}
 }

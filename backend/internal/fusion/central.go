@@ -42,6 +42,10 @@ func (c central) ServiceName() string { return c.f.ServiceName() }
 func (c central) Namespace() string   { return c.f.Namespace }
 func (c central) ClusterUID() string  { return c.f.ClusterUID }
 
+// CentralOperatorName is the central operator's name in the operator list, and the ikhnos.operator.name the central gateway
+// writes on data that reaches it without naming an operator (the chart's transform/org; a chart test keeps the two the same).
+const CentralOperatorName = "Central (FUSION)"
+
 // EnsureCentralOperator makes sure the central operator exists in this organisation and issues a fresh server
 // certificate for its receiver (valid for hosts) from the operator's own CA. The first call mints the operator and its
 // CA; later calls only reissue the certificate, which is safe because senders trust the CA, not one certificate.
@@ -59,7 +63,7 @@ func (c *Service) EnsureCentralOperator(ctx context.Context, actor string, dest 
 			return store.Operator{}, operators.OperatorTLSBundle{}, kernel.Errf(kernel.KindInternal, "could not mint the central operator's certificates: %v", err)
 		}
 		op = store.Operator{
-			ID: operators.CentralOperatorID, OrgID: c.OrgID, Name: "Central (FUSION)", Status: store.OperatorActive,
+			ID: operators.CentralOperatorID, OrgID: c.OrgID, Name: CentralOperatorName, Status: store.OperatorActive,
 			Destination: dest, ReceiverAuth: store.ReceiverAuthMTLS,
 			ClientCACertPEM: bundle.CACertPEM, ClientCAKeyPEM: caKeyPEM,
 			CreatedBy: actor, CreatedAt: c.Now(),

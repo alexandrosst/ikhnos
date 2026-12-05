@@ -68,6 +68,10 @@ data:
       # The organisation is the one provenance the gateway does vouch for: FUSION belongs to one, and only its senders hold
       # a certificate this gateway trusts, so it is written here on the resource (IKHNOS_ORG_ID, from the server's
       # settings), whatever a sender said. With none set, the sender's stands.
+      # Data that names no operator came to this gateway without passing a regional operator (an agent routed straight to
+      # FUSION, which is the central operator), so its operator is this one: op-central, as the server lists it
+      # (operators.CentralOperatorID, fusion.CentralOperatorName). Without it such data had no operator at all, and the
+      # dashboards' "by operator" views left it out. What a regional operator wrote is kept.
       transform/org:
         error_mode: ignore
         {{- range $kind := list "metric" "log" "trace" }}
@@ -75,6 +79,8 @@ data:
           - context: resource
             statements:
               - set(attributes["ikhnos.org.id"], "${env:IKHNOS_ORG_ID}") where "${env:IKHNOS_ORG_ID}" != ""
+              - set(attributes["ikhnos.operator.id"], "op-central") where attributes["ikhnos.operator.id"] == nil or attributes["ikhnos.operator.id"] == ""
+              - set(attributes["ikhnos.operator.name"], "Central (FUSION)") where attributes["ikhnos.operator.id"] == "op-central" and (attributes["ikhnos.operator.name"] == nil or attributes["ikhnos.operator.name"] == "")
         {{- end }}
       # What a signal is about: system (the host and the collectors), kubernetes (the cluster's own objects) or application
       # (everything else), as one ikhnos.category attribute so Grafana, PromQL, LogQL and TraceQL can filter on it with no
