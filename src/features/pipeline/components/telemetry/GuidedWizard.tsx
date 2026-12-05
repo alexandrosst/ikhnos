@@ -127,8 +127,8 @@ export default function GuidedWizard({
   const scopeNarrowed = APP_SCOPED.some((k) => scopeNarrows(value[SCOPE_OF[k]]))
   const moreEdited = value.tags.length > 0 || value.extraProcessors.length > 0 || value.resourceDetection || value.debugVerbosity !== ''
 
-  // Where to send: a modality-filtered merge of FUSION, the regional operators, external-backend presets and already-quick-started
-  // backends (see destinationCatalog.ts). An administrator reads the operators and FUSION's own state; an editor reads the same
+  // Where to send: a modality-filtered merge of FUSION, receivers found in the cluster, the regional operators and external-backend
+  // presets (see destinationCatalog.ts). An administrator reads the operators and FUSION's own state; an editor reads the same
   // thing as a read model (GET /operator-destinations). Both are polled, so a health dot that changes while this is open changes on it.
   const isAdmin = useServer((s) => atLeast(s.role, 'admin'))
   const operatorList = useOperators(isAdmin)

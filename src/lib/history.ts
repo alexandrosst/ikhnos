@@ -18,14 +18,6 @@ export type AppSettings = Narrowed<
 
 export type ProbeTarget = W.ProbeTarget
 
-export type QuickStartKind = W.BackendKind
-
-/** A quick-start observability backend a person set up from the telemetry destination picker - see
- * quickStartBackends.ts for what each kind's install command actually does. The server never deploys or
- * dials any of this; it's a note kept so the picker can offer it again and "open this tool" has somewhere
- * to go once toolUrl is filled in. */
-export type QuickStartBackend = W.QuickStartBackend
-
 export const DEFAULT_SETTINGS: AppSettings = {
   snapshotMinutes: 5,
   retentionDays: 30,
@@ -39,8 +31,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   measureObserved: false,
   probeTargets: [],
   links: [],
-  allowedBackendKinds: [],
-  quickStartBackends: [],
   deciderUrl: '',
   deciderName: '',
   deciderTimeoutSec: 10,
@@ -53,7 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 export function normalizeSettings(s: Partial<AppSettings> | null | undefined): AppSettings {
-  return { ...DEFAULT_SETTINGS, ...s, probeTargets: s?.probeTargets ?? [], links: s?.links ?? [], allowedBackendKinds: s?.allowedBackendKinds ?? [], quickStartBackends: s?.quickStartBackends ?? [], imageDefaults: { ...DEFAULT_SETTINGS.imageDefaults, ...s?.imageDefaults } }
+  return { ...DEFAULT_SETTINGS, ...s, probeTargets: s?.probeTargets ?? [], links: s?.links ?? [], imageDefaults: { ...DEFAULT_SETTINGS.imageDefaults, ...s?.imageDefaults } }
 }
 
 /** Event retention is opt-in: off means "keep forever" (0, always valid, whatever text is left in the box).

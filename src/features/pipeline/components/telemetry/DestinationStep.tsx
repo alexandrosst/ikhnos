@@ -52,7 +52,7 @@ export default function DestinationStep({
   testIdPrefix: string
   catalog: DestinationCatalog
   /** False while regional operators are still being fetched - the default pick below waits for it,
-   *  so it never picks a quick-started backend a moment before the organisation's operator turns up. */
+   *  so it never picks a preset or a detected receiver a moment before the organisation's operator turns up. */
   catalogReady: boolean
   /** The cluster this telemetry is for, when known - lets the list recommend the operator that already receives it. */
   clusterId?: string

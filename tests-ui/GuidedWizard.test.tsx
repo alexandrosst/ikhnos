@@ -4,13 +4,13 @@ import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import GuidedWizard from '@/features/pipeline/components/telemetry/GuidedWizard'
-import { DEFAULT_SETTINGS, type AppSettings, type QuickStartBackend } from '@/lib/history'
+import { DEFAULT_SETTINGS, type AppSettings } from '@/lib/history'
 import { emptyTelemetry, type TelemetryInput } from '@/lib/install'
 import type { FusionStatus } from '@/lib/api'
 import type { OperatorDestinationEntry, RegionalOperator } from '@/lib/types'
 
-// GuidedWizard's "Where to send" step (between What to collect and Review) merges regional operators, the built-in
-// export presets and this org's own already-quick-started backends into one pickable catalog
+// GuidedWizard's "Where to send" step (between What to collect and Review) merges FUSION, receivers found in the
+// cluster, regional operators and the built-in export presets into one pickable catalog
 // (destinationCatalog.ts), plus the two "deploy new" entry points. Every assertion below is about what
 // renders and what the step writes into the TelemetryInput draft - never about anything actually
 // reaching a cluster or the real network.
@@ -242,10 +242,8 @@ describe('GuidedWizard: moving between the three steps', () => {
 })
 
 describe('GuidedWizard destination step: the merged catalog', () => {
-  test('a backend quick-started earlier is not offered: this wizard no longer deploys backends, only picks a destination', async () => {
+  test('traces only, with nothing of its own: nothing is picked for the person, and the Jaeger preset is offered', async () => {
     const user = userEvent.setup()
-    const backend: QuickStartBackend = { id: 'qsb-1', kind: 'jaeger', modality: 'traces', namespace: 'obs', retention: '72h', label: 'Jaeger (traces)' }
-    settings = { ...DEFAULT_SETTINGS, quickStartBackends: [backend] }
     renderWizard()
     await user.click(screen.getByTestId('t-traces'))
     await user.click(screen.getByTestId('t-guided-continue')) // What to collect -> Where to send
@@ -253,7 +251,6 @@ describe('GuidedWizard destination step: the merged catalog', () => {
     // Nothing of the organisation's own fits, so nothing is picked for the person: they choose from the list.
     expect(screen.queryByTestId('t-guided-destination-summary')).not.toBeInTheDocument()
     expect(screen.getByTestId('t-guided-continue')).toBeDisabled()
-    expect(screen.queryByTestId('t-guided-destination-quickstart-qsb-1')).not.toBeInTheDocument()
     expect(screen.getByTestId('t-guided-destination-external-preset-jaeger')).toBeInTheDocument()
   })
 

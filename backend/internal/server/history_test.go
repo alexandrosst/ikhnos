@@ -158,105 +158,30 @@ func TestSettingsProbeTargetsAndDeciderURLAreChecked(t *testing.T) {
 	}
 }
 
-func TestSettingsQuickStartBackendsAreChecked(t *testing.T) {
-	bad := map[string]kernel.Settings{
-		"unknown kind":           {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "tempo", Modality: "traces", Namespace: "observability", Retention: "72h"}}},
-		"zipkin is traces only":  {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "zipkin", Modality: "logs", Namespace: "observability", Retention: "500000"}}},
-		"modality mismatch":      {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "jaeger", Modality: "metrics", Namespace: "observability", Retention: "72h"}}},
-		"no namespace":           {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "jaeger", Modality: "traces", Retention: "72h"}}},
-		"bad namespace":          {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "jaeger", Modality: "traces", Namespace: "Not_Valid!", Retention: "72h"}}},
-		"no retention":           {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "prometheus", Modality: "metrics", Namespace: "observability"}}},
-		"bad tool url":           {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "jaeger", Modality: "traces", Namespace: "observability", Retention: "72h", ToolURL: "not a url"}}},
-		"ftp tool url":           {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "jaeger", Modality: "traces", Namespace: "observability", Retention: "72h", ToolURL: "ftp://x/y"}}},
-		"duplicate ids":          {QuickStartBackends: []kernel.QuickStartBackend{{ID: "a", Kind: "jaeger", Modality: "traces", Namespace: "observability", Retention: "72h"}, {ID: "a", Kind: "prometheus", Modality: "metrics", Namespace: "observability", Retention: "15d"}}},
-		"loki modality mismatch": {QuickStartBackends: []kernel.QuickStartBackend{{Kind: "loki", Modality: "traces", Namespace: "observability", Retention: "168h"}}},
+// Settings saved when an organisation could keep quick-start backends still load, and a page of that version can still save: the two
+// keys are dropped.
+func TestSettingsWithTheRetiredQuickStartBackendsStillLoadAndSave(t *testing.T) {
+	a := newAdminRig(t)
+	_, admin := a.user(t, "ada", accounts.RoleAdmin)
+	old := `{"snapshotMinutes":7,"allowedBackendKinds":["jaeger","custom"],"quickStartBackends":[{"id":"qsb-1","kind":"jaeger","modality":"traces","namespace":"obs","retention":"72h","label":"Jaeger (traces)"}]}`
+	if err := a.st.PutSettings(a.ctx, "org-1", []byte(old), time.Now()); err != nil {
+		t.Fatal(err)
 	}
-	for name, s := range bad {
-		if _, err := s.Normalize(); err == nil {
-			t.Errorf("%s was accepted", name)
-		}
+	c := NewCore(a.st, a.core.CA, "org-1", nil)
+	c.LoadSettings(a.ctx)
+	if got := c.Settings().SnapshotMinutes; got != 7 {
+		t.Fatalf("the stored settings did not load: snapshotMinutes %d", got)
 	}
-
-	many := kernel.Settings{}
-	for i := 0; i < 21; i++ {
-		many.QuickStartBackends = append(many.QuickStartBackends, kernel.QuickStartBackend{Kind: "jaeger", Modality: "traces", Namespace: "observability", Retention: "72h"})
+	body := map[string]any{"snapshotMinutes": 9, "allowedBackendKinds": []string{}, "quickStartBackends": []any{}}
+	r := a.do("PUT", "/api/v1/settings", body, withCookie(admin))
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"snapshotMinutes":9`) {
+		t.Fatalf("a save that still carries the retired keys: %d %s", r.Code, r.Body.String())
 	}
-	if _, err := many.Normalize(); err == nil {
-		t.Error("21 quick-start backends were accepted")
+	if strings.Contains(r.Body.String(), "quickStartBackends") || strings.Contains(r.Body.String(), "allowedBackendKinds") {
+		t.Errorf("the answer still names a retired key: %s", r.Body.String())
 	}
-
-	ok, err := (kernel.Settings{QuickStartBackends: []kernel.QuickStartBackend{
-		{Kind: "jaeger", Modality: "traces", Namespace: "observability", Retention: "72h"},
-		{Kind: "prometheus", Modality: "metrics", Namespace: "observability", Retention: "15d", ToolURL: "http://localhost:9090"},
-		{Kind: "loki", Modality: "logs", Namespace: "observability", Retention: "168h"},
-		{Kind: "zipkin", Modality: "traces", Namespace: "observability", Retention: "500000"},
-	}}).Normalize()
-	if err != nil {
-		t.Fatalf("four valid quick-start backends were refused: %v", err)
-	}
-	if len(ok.QuickStartBackends) != 4 {
-		t.Fatalf("quick-start backends = %+v", ok.QuickStartBackends)
-	}
-	for _, b := range ok.QuickStartBackends {
-		if b.ID == "" {
-			t.Error("a quick-start backend without an id was not given one")
-		}
-	}
-	if ok.QuickStartBackends[1].ToolURL != "http://localhost:9090" {
-		t.Errorf("tool url was not kept: %+v", ok.QuickStartBackends[1])
-	}
-}
-
-func TestSettingsAllowedBackendKindsGateQuickStartBackends(t *testing.T) {
-	// A custom backend is refused by default: "custom" is not in defaultAllowedBackendKinds.
-	if _, err := (kernel.Settings{QuickStartBackends: []kernel.QuickStartBackend{
-		{Kind: "custom", Modality: "traces", Namespace: "observability", Retention: "n/a", Label: "My APM", ToolURL: "https://apm.example.com"},
-	}}).Normalize(); err == nil {
-		t.Error("a custom backend was accepted although \"custom\" is not allowed by default")
-	}
-	// Once "custom" is allowed, a custom backend needs a label and a tool URL (there being no catalog
-	// entry to fall back to), but any of the three modalities is fine.
-	if _, err := (kernel.Settings{
-		AllowedBackendKinds: []kernel.BackendKind{"custom"},
-		QuickStartBackends:  []kernel.QuickStartBackend{{Kind: "custom", Modality: "traces", Namespace: "observability", Retention: "n/a"}},
-	}).Normalize(); err == nil {
-		t.Error("a custom backend without a label was accepted")
-	}
-	if _, err := (kernel.Settings{
-		AllowedBackendKinds: []kernel.BackendKind{"custom"},
-		QuickStartBackends:  []kernel.QuickStartBackend{{Kind: "custom", Modality: "traces", Namespace: "observability", Retention: "n/a", Label: "My APM"}},
-	}).Normalize(); err == nil {
-		t.Error("a custom backend without a tool URL was accepted")
-	}
-	ok, err := (kernel.Settings{
-		AllowedBackendKinds: []kernel.BackendKind{"custom"},
-		QuickStartBackends:  []kernel.QuickStartBackend{{Kind: "custom", Modality: "logs", Namespace: "observability", Retention: "n/a", Label: "My APM", ToolURL: "https://apm.example.com"}},
-	}).Normalize()
-	if err != nil {
-		t.Fatalf("a well-formed custom backend was refused: %v", err)
-	}
-	if len(ok.QuickStartBackends) != 1 || ok.QuickStartBackends[0].Kind != "custom" {
-		t.Fatalf("custom backend not kept: %+v", ok.QuickStartBackends)
-	}
-	// Narrowing the allow-list away from a built-in kind refuses a backend of that kind, even though it
-	// would be fine on its own (the modality mismatch tests above already cover the unrestricted default).
-	if _, err := (kernel.Settings{
-		AllowedBackendKinds: []kernel.BackendKind{"prometheus", "loki"},
-		QuickStartBackends:  []kernel.QuickStartBackend{{Kind: "jaeger", Modality: "traces", Namespace: "observability", Retention: "72h"}},
-	}).Normalize(); err == nil {
-		t.Error("a jaeger backend was accepted although jaeger was removed from the allow-list")
-	}
-	// An unknown kind in the allow-list itself is refused.
-	if _, err := (kernel.Settings{AllowedBackendKinds: []kernel.BackendKind{"tempo"}}).Normalize(); err == nil {
-		t.Error("an unknown allowed backend kind was accepted")
-	}
-	// The allow-list is de-duplicated rather than rejected for repeats.
-	allow, err := (kernel.Settings{AllowedBackendKinds: []kernel.BackendKind{"jaeger", "jaeger", "loki"}}).Normalize()
-	if err != nil {
-		t.Fatalf("a repeated allowed kind was refused: %v", err)
-	}
-	if len(allow.AllowedBackendKinds) != 2 {
-		t.Fatalf("allowed backend kinds not de-duplicated: %+v", allow.AllowedBackendKinds)
+	if r := a.do("PUT", "/api/v1/settings", map[string]any{"snapshotMinutes": 9, "noSuchSetting": true}, withCookie(admin)); r.Code != 400 {
+		t.Errorf("a key that never existed is still refused: %d", r.Code)
 	}
 }
 

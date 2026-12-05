@@ -117,6 +117,7 @@ history > model
 history > store
 httpkit > accounts
 httpkit > kernel
+httpkit > retired
 installcfg > chart
 installcfg > install
 installcfg > kernel

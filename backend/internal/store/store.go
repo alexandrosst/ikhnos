@@ -340,7 +340,7 @@ const (
 // applicationMetrics, systemLogs, kubernetesEvents, applicationLogs, traces, accelerators) but is opaque
 // to this package - nothing here validates it against that list. Source says where the grant came from:
 // "builtin" (a signal the chart turns on by default), "existing" (already running before this intent), or
-// "bundle-<tool>" (installed alongside a named quick-start tool).
+// "bundle-<tool>" (a tool deployed with the agent: bundle-kepler, bundle-dcgm).
 type SignalGrant struct {
 	ID     string
 	Source string

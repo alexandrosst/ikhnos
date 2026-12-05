@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process'
 import { describe, expect, test } from 'vitest'
 import { addressCommands, connectionCheckCommand } from '@/features/pipeline/components/operators/OperatorAddress'
 import { serverAddressUpgradeCommand } from '@/features/settings/lib/exposure'
-import { quickStartProblems, quickStartSpec } from '@/lib/quickStartBackends'
 
 const hasBash = spawnSync('bash', ['--version']).status === 0
 
@@ -32,31 +31,11 @@ describe.skipIf(!hasBash)('a line that has typed text in it, run in bash', () =>
     expect(r.stderr).toBe('')
     expect(r.args).toContain('agent.publicAddress=host:8443 & echo hi')
   })
-
-  test('quick-start commands carry the namespace and retention as one word each', () => {
-    const spec = quickStartSpec('prometheus')
-    const r = words(spec.command('obs', '15d').split('\n').filter((l) => l.startsWith('helm upgrade')).join('\n') + ' \\\n  --set x=y', ['helm'])
-    expect(r.stderr).toBe('')
-    expect(r.args).toContain('obs')
-  })
 })
 
 describe('the helm upgrade the cluster owner runs', () => {
   test('uses --reset-then-reuse-values, never --reuse-values, and the agent\'s own release and namespace', () => {
     expect(serverAddressUpgradeCommand(undefined, '')).toContain('--reset-then-reuse-values')
     expect(serverAddressUpgradeCommand(undefined, '')).not.toMatch(/--reuse-values/)
-  })
-})
-
-describe('quick-start fields', () => {
-  test('a namespace must be a namespace name and the retention a duration (a span count for Zipkin)', () => {
-    expect(quickStartProblems('loki', 'observability', '168h')).toEqual({})
-    expect(quickStartProblems('prometheus', 'obs', '15d')).toEqual({})
-    expect(quickStartProblems('jaeger', 'obs', '1h30m')).toEqual({})
-    expect(quickStartProblems('zipkin', 'obs', '500000')).toEqual({})
-    expect(quickStartProblems('loki', 'obs; x', '168h').namespace).toBeDefined()
-    expect(quickStartProblems('loki', '', '168h').namespace).toBeDefined()
-    expect(quickStartProblems('loki', 'obs', "1h' ; rm").retention).toBeDefined()
-    expect(quickStartProblems('zipkin', 'obs', '72h').retention).toBeDefined()
   })
 })

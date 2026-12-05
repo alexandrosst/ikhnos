@@ -3,11 +3,10 @@ import { applyDestination, buildDestinationCatalog, defaultDestination, destinat
 import { detectBackends, imageRepository } from '@/lib/detectBackends'
 import type { FusionStatus } from '@/lib/api'
 import { emptyTelemetry, type Modality } from '@/lib/install'
-import type { QuickStartBackend } from '@/lib/history'
 import type { RegionalOperator, Service } from '@/lib/types'
 
 // Pure-logic test for the guided wizard's destination step (GuidedWizard.tsx): buildDestinationCatalog
-// merges regional operators, external-backend presets and already-quick-started backends into one
+// merges FUSION, receivers found in the cluster, regional operators and external-backend presets into one
 // modality-filtered list, never touching the network itself - every assertion below is about what comes
 // out of the merge, never about anything actually fetched.
 
@@ -23,22 +22,11 @@ const operator = (overrides: Partial<RegionalOperator> = {}): RegionalOperator =
   ...overrides,
 })
 
-const backend = (overrides: Partial<QuickStartBackend> = {}): QuickStartBackend => ({
-  id: 'qsb-1',
-  kind: 'jaeger',
-  modality: 'traces',
-  namespace: 'observability',
-  retention: '72h',
-  label: 'Jaeger (traces)',
-  ...overrides,
-})
-
 describe('buildDestinationCatalog: regional operators', () => {
   test('an operator with no acceptedModalities at all is always compatible, whatever is enabled', () => {
     const { entries } = buildDestinationCatalog({
       operators: [operator()],
       enabledModalities: new Set(['metrics', 'logs', 'traces']),
-      quickStartBackends: [],
       isAdmin: true,
     })
     const op = entries.find((e) => e.kind === 'operator')
@@ -50,7 +38,6 @@ describe('buildDestinationCatalog: regional operators', () => {
     const { entries } = buildDestinationCatalog({
       operators: [operator({ acceptedModalities: ['traces'] })],
       enabledModalities: new Set(['metrics']),
-      quickStartBackends: [],
       isAdmin: true,
     })
     const op = entries.find((e) => e.kind === 'operator')
@@ -63,7 +50,6 @@ describe('buildDestinationCatalog: regional operators', () => {
     const { entries } = buildDestinationCatalog({
       operators: [operator({ acceptedModalities: ['traces'] })],
       enabledModalities: new Set(['traces']),
-      quickStartBackends: [],
       isAdmin: true,
     })
     expect(entries.find((e) => e.kind === 'operator')!.compatible).toBe(true)
@@ -73,7 +59,6 @@ describe('buildDestinationCatalog: regional operators', () => {
     const { entries } = buildDestinationCatalog({
       operators: [operator({ status: 'revoked' })],
       enabledModalities: new Set(['metrics']),
-      quickStartBackends: [],
       isAdmin: true,
     })
     expect(entries.find((e) => e.kind === 'operator')).toBeUndefined()
@@ -83,7 +68,6 @@ describe('buildDestinationCatalog: regional operators', () => {
     const { entries } = buildDestinationCatalog({
       operators: [operator({ id: 'op-eu' })],
       enabledModalities: new Set(['metrics']),
-      quickStartBackends: [],
       isAdmin: true,
     })
     const op = entries.find((e) => e.kind === 'operator')
@@ -96,7 +80,6 @@ describe('buildDestinationCatalog: external presets', () => {
     const { entries } = buildDestinationCatalog({
       operators: [],
       enabledModalities: new Set(['metrics', 'logs', 'traces']),
-      quickStartBackends: [],
       isAdmin: false,
     })
     expect(entries.find((e) => e.kind === 'external-preset' && e.id === 'honeycomb')).toBeDefined()
@@ -106,7 +89,6 @@ describe('buildDestinationCatalog: external presets', () => {
     const { entries } = buildDestinationCatalog({
       operators: [],
       enabledModalities: new Set(['metrics']),
-      quickStartBackends: [],
       isAdmin: false,
     })
     const jaeger = entries.find((e) => e.kind === 'external-preset' && e.id === 'jaeger')
@@ -119,7 +101,6 @@ describe('buildDestinationCatalog: external presets', () => {
     const { entries } = buildDestinationCatalog({
       operators: [],
       enabledModalities: new Set(['traces']),
-      quickStartBackends: [],
       isAdmin: false,
     })
     const jaeger = entries.find((e) => e.kind === 'external-preset' && e.id === 'jaeger')
@@ -128,57 +109,10 @@ describe('buildDestinationCatalog: external presets', () => {
   })
 })
 
-describe('buildDestinationCatalog: already quick-started backends', () => {
-  test('a saved backend whose modality is not enabled at all cannot carry what is enabled, and says so', () => {
-    const { entries } = buildDestinationCatalog({
-      operators: [],
-      enabledModalities: new Set(['metrics']),
-      quickStartBackends: [backend({ modality: 'traces' })],
-      isAdmin: false,
-    })
-    expect(entries.find((e) => e.kind === 'quickstart')).toMatchObject({ compatible: false, reason: 'Does not accept metrics.' })
-  })
-
-  test('a saved backend whose modality is enabled, alone, is compatible and carries its computed endpoint', () => {
-    const { entries } = buildDestinationCatalog({
-      operators: [],
-      enabledModalities: new Set(['traces']),
-      quickStartBackends: [backend({ namespace: 'obs' })],
-      isAdmin: false,
-    })
-    const qs = entries.find((e) => e.kind === 'quickstart')
-    expect(qs).toBeDefined()
-    expect(qs!.compatible).toBe(true)
-    expect(qs).toMatchObject({ exportEndpoint: 'jaeger-quickstart.obs.svc:4317', exportProtocol: 'grpc' })
-  })
-
-  test('a saved backend is shown disabled (not hidden) once a second modality it cannot carry is also enabled', () => {
-    const { entries } = buildDestinationCatalog({
-      operators: [],
-      enabledModalities: new Set(['traces', 'metrics']),
-      quickStartBackends: [backend()],
-      isAdmin: false,
-    })
-    const qs = entries.find((e) => e.kind === 'quickstart')
-    expect(qs).toBeDefined()
-    expect(qs!.compatible).toBe(false)
-  })
-
-  test('a "custom" backend never appears - it has no catalog spec, so no endpoint this step could fill in', () => {
-    const { entries } = buildDestinationCatalog({
-      operators: [],
-      enabledModalities: new Set(['traces']),
-      quickStartBackends: [backend({ kind: 'custom', id: 'qsb-custom', label: 'Elastic APM' })],
-      isAdmin: false,
-    })
-    expect(entries.find((e) => e.kind === 'quickstart')).toBeUndefined()
-  })
-})
-
 describe('buildDestinationCatalog: the regional-operator entry point', () => {
   test('canDeployOperator mirrors isAdmin exactly - creating a regional operator is adminRole-gated server-side', () => {
-    expect(buildDestinationCatalog({ operators: [], enabledModalities: new Set(), quickStartBackends: [], isAdmin: false }).canDeployOperator).toBe(false)
-    expect(buildDestinationCatalog({ operators: [], enabledModalities: new Set(), quickStartBackends: [], isAdmin: true }).canDeployOperator).toBe(true)
+    expect(buildDestinationCatalog({ operators: [], enabledModalities: new Set(), isAdmin: false }).canDeployOperator).toBe(false)
+    expect(buildDestinationCatalog({ operators: [], enabledModalities: new Set(), isAdmin: true }).canDeployOperator).toBe(true)
   })
 })
 
@@ -186,16 +120,16 @@ describe('layoutDestinations', () => {
   const enabled = new Set(['metrics'] as const)
 
   test('the organisation\'s own destinations lead and are all that is shown by default; presets wait behind "more"', () => {
-    const catalog = buildDestinationCatalog({ operators: [operator()], enabledModalities: new Set(['traces']), quickStartBackends: [backend()], isAdmin: true })
+    const catalog = buildDestinationCatalog({ operators: [operator(), operator({ id: 'op-2', name: 'US regional operator' })], enabledModalities: new Set(['traces']), isAdmin: true })
     const layout = layoutDestinations(catalog)
-    expect(layout.known.map(destinationKey)).toEqual(['operator-op-1', 'quickstart-qsb-1'])
-    expect(layout.primary.map(destinationKey)).toEqual(['operator-op-1', 'quickstart-qsb-1'])
+    expect(layout.known.map(destinationKey)).toEqual(['operator-op-1', 'operator-op-2'])
+    expect(layout.primary.map(destinationKey)).toEqual(['operator-op-1', 'operator-op-2'])
     expect(layout.all.length).toBeGreaterThan(layout.primary.length)
-    expect(layout.all.slice(0, 2).map(destinationKey)).toEqual(['operator-op-1', 'quickstart-qsb-1'])
+    expect(layout.all.slice(0, 2).map(destinationKey)).toEqual(['operator-op-1', 'operator-op-2'])
   })
 
   test('with nothing of its own, the first three of each preset group are what is shown by default', () => {
-    const layout = layoutDestinations(buildDestinationCatalog({ operators: [], enabledModalities: enabled, quickStartBackends: [], isAdmin: false }))
+    const layout = layoutDestinations(buildDestinationCatalog({ operators: [], enabledModalities: enabled, isAdmin: false }))
     expect(layout.known).toEqual([])
     expect(layout.sections.map((s) => s.group)).toEqual(['self', 'cloud'])
     for (const s of layout.sections) expect(s.shown).toHaveLength(3)
@@ -204,7 +138,7 @@ describe('layoutDestinations', () => {
   })
 
   test('an entry that cannot carry what is enabled is "unavailable", never in primary or all', () => {
-    const layout = layoutDestinations(buildDestinationCatalog({ operators: [operator({ acceptedModalities: ['traces'] })], enabledModalities: enabled, quickStartBackends: [], isAdmin: true }))
+    const layout = layoutDestinations(buildDestinationCatalog({ operators: [operator({ acceptedModalities: ['traces'] })], enabledModalities: enabled, isAdmin: true }))
     // Metrics-only presets (Prometheus...) are fine; the traces-only and logs-only ones are unavailable too.
     expect(layout.unavailable.map(destinationKey)).toContain('operator-op-1')
     expect(layout.unavailable.map(destinationKey)).toContain('external-preset-jaeger')
@@ -219,7 +153,6 @@ describe('layoutDestinations: recommended', () => {
     const catalog = buildDestinationCatalog({
       operators: [operator({ id: 'op-a', name: 'A' }), operator({ id: 'op-b', name: 'B', sourceClusterIds: ['cl-1'] })],
       enabledModalities: new Set(['metrics']),
-      quickStartBackends: [],
       isAdmin: true,
     })
     const layout = layoutDestinations(catalog, { clusterId: 'cl-1' })
@@ -228,7 +161,7 @@ describe('layoutDestinations: recommended', () => {
   })
 
   test('with no cluster known, nothing is recommended and the order is the catalog\'s own', () => {
-    const catalog = buildDestinationCatalog({ operators: [operator({ id: 'op-a' }), operator({ id: 'op-b', sourceClusterIds: ['cl-1'] })], enabledModalities: new Set(['metrics']), quickStartBackends: [], isAdmin: true })
+    const catalog = buildDestinationCatalog({ operators: [operator({ id: 'op-a' }), operator({ id: 'op-b', sourceClusterIds: ['cl-1'] })], enabledModalities: new Set(['metrics']), isAdmin: true })
     const layout = layoutDestinations(catalog)
     expect(layout.recommended.size).toBe(0)
     expect(layout.known.map(destinationKey)).toEqual(['operator-op-a', 'operator-op-b'])
@@ -237,7 +170,7 @@ describe('layoutDestinations: recommended', () => {
 
 describe('applyDestination', () => {
   test('a preset carries its endpoint pattern, protocol and credential header', () => {
-    const catalog = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['metrics']), quickStartBackends: [], isAdmin: false })
+    const catalog = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['metrics']), isAdmin: false })
     const grafana = catalog.entries.find((e) => e.kind === 'external-preset' && e.id === 'grafana-cloud')!
     const next = applyDestination(emptyTelemetry, grafana)
     expect(next.exportEndpoint).toBe('otlp-gateway-<region>.grafana.net/otlp')
@@ -247,7 +180,7 @@ describe('applyDestination', () => {
   })
 
   test('an operator carries its in-cluster receiver over gRPC, records its id, and drops what only an external endpoint uses', () => {
-    const catalog = buildDestinationCatalog({ operators: [operator()], enabledModalities: new Set(['metrics']), quickStartBackends: [], isAdmin: true })
+    const catalog = buildDestinationCatalog({ operators: [operator()], enabledModalities: new Set(['metrics']), isAdmin: true })
     const op = catalog.entries.find((e) => e.kind === 'operator')!
     const leftover = { ...emptyTelemetry, exportProtocol: 'http' as const, exportInsecure: true, exportAuthHeaderName: 'x-honeycomb-team', exportAuthSecretName: 'honeycomb-token', exportAuthSecretKey: 'k' }
     const next = applyDestination(leftover, op)
@@ -265,12 +198,13 @@ describe('applyDestination', () => {
     const catalog = buildDestinationCatalog({
       operators: [operator()],
       enabledModalities: new Set(['traces']),
-      quickStartBackends: [backend()],
       isAdmin: true,
+      services: [svc({ name: 'jaeger', image: 'jaegertracing/jaeger:2', ports: [4317] })],
+      clusterId: 'cl-1',
     })
     const picked = applyDestination(emptyTelemetry, catalog.entries.find((e) => e.kind === 'operator')!)
     expect(picked.exportOperatorId).toBe('op-1')
-    for (const kind of ['external-preset', 'quickstart'] as const) {
+    for (const kind of ['external-preset', 'detected'] as const) {
       const e = catalog.entries.find((x) => x.kind === kind)!
       expect(applyDestination(picked, e).exportOperatorId, kind).toBe('')
     }
@@ -318,7 +252,7 @@ describe('Zipkin', () => {
   })
 
   test('the catalog carries Zipkin as a traces-only self-hosted destination that picks the zipkin protocol', () => {
-    const { entries } = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['traces']), quickStartBackends: [], isAdmin: false })
+    const { entries } = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['traces']), isAdmin: false })
     const z = entries.find((e) => e.id === 'zipkin')!
     expect(z.kind).toBe('external-preset')
     expect(z.compatible).toBe(true)
@@ -327,27 +261,16 @@ describe('Zipkin', () => {
     expect(picked.exportProtocol).toBe('zipkin')
     expect(picked.exportInsecure).toBe(true)
     // With metrics also on it is greyed out, with the reason, like Jaeger.
-    const mixed = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['traces', 'metrics']), quickStartBackends: [], isAdmin: false }).entries.find((e) => e.id === 'zipkin')!
+    const mixed = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['traces', 'metrics']), isAdmin: false }).entries.find((e) => e.id === 'zipkin')!
     expect(mixed.compatible).toBe(false)
     expect(mixed.reason).toBe('Does not accept metrics.')
   })
 
-  test('a quick-started Zipkin exports natively: its own host:port and the zipkin protocol', () => {
-    const { entries } = buildDestinationCatalog({
-      operators: [],
-      enabledModalities: new Set(['traces']),
-      quickStartBackends: [backend({ id: 'qsb-z', kind: 'zipkin', label: 'Zipkin (traces)' })],
-      isAdmin: false,
-    })
-    const q = entries.find((e) => e.kind === 'quickstart')!
-    if (q.kind !== 'quickstart') throw new Error('expected a quick-start entry')
-    expect([q.exportEndpoint, q.exportProtocol]).toEqual(['zipkin-quickstart.observability.svc:9411', 'zipkin'])
-  })
 })
 
 describe('buildDestinationCatalog: found in the cluster', () => {
   const catalog = (enabled: Array<'metrics' | 'logs' | 'traces'>, clusterId = 'cl-1') =>
-    buildDestinationCatalog({ operators: [], enabledModalities: new Set(enabled), quickStartBackends: [], isAdmin: false, services: [svc({})], clusterId })
+    buildDestinationCatalog({ operators: [], enabledModalities: new Set(enabled), isAdmin: false, services: [svc({})], clusterId })
 
   test('a detected receiver leads its own group and carries the signals it takes', () => {
     const entry = catalog(['logs']).entries.find((e) => e.kind === 'detected')!
@@ -360,7 +283,7 @@ describe('buildDestinationCatalog: found in the cluster', () => {
   })
 
   test('with no cluster named nothing is detected', () => {
-    const none = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['logs']), quickStartBackends: [], isAdmin: false, services: [svc({})] })
+    const none = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['logs']), isAdmin: false, services: [svc({})] })
     expect(none.entries.some((e) => e.kind === 'detected')).toBe(false)
   })
 
@@ -379,7 +302,7 @@ describe('buildDestinationCatalog: found in the cluster', () => {
 
 describe('self-hosted presets', () => {
   test('they form their own group, plain in-cluster, and only the ones that take what is turned on are usable', () => {
-    const catalog = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['logs']), quickStartBackends: [], isAdmin: false })
+    const catalog = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['logs']), isAdmin: false })
     const loki = catalog.entries.find((e) => e.kind === 'external-preset' && e.id === 'loki')!
     expect(destinationGroup(loki)).toBe('self')
     expect(loki.compatible).toBe(true)
@@ -393,7 +316,7 @@ describe('self-hosted presets', () => {
 })
 
 describe('searchDestinations', () => {
-  const catalog = buildDestinationCatalog({ operators: [operator()], enabledModalities: new Set(['logs']), quickStartBackends: [], isAdmin: true })
+  const catalog = buildDestinationCatalog({ operators: [operator()], enabledModalities: new Set(['logs']), isAdmin: true })
 
   test('matches name, address, group and signals, every word having to match', () => {
     const ids = (q: string) => searchDestinations(catalog, q).usable.map(destinationKey)
@@ -446,12 +369,12 @@ describe('defaultDestination: what a wizard that was not told picks on its own',
 })
 
 describe('applyDestination: the sender-chosen operator address', () => {
-  const entryFor = (id: string) => buildDestinationCatalog({ operators: [operator({ id })], enabledModalities: new Set(['metrics']), quickStartBackends: [], isAdmin: true }).entries.find((e) => e.kind === 'operator')!
+  const entryFor = (id: string) => buildDestinationCatalog({ operators: [operator({ id })], enabledModalities: new Set(['metrics']), isAdmin: true }).entries.find((e) => e.kind === 'operator')!
   test('is kept when the same operator is picked again, and dropped for another operator or a different kind of destination', () => {
     const withAddress = { ...emptyTelemetry, exportOperatorId: 'op-1', exportOperatorAddress: '10.20.0.14:31317' }
     expect(applyDestination(withAddress, entryFor('op-1')).exportOperatorAddress).toBe('10.20.0.14:31317')
     expect(applyDestination(withAddress, entryFor('op-2')).exportOperatorAddress).toBe('')
-    const preset = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['metrics']), quickStartBackends: [], isAdmin: true }).entries.find((e) => e.kind === 'external-preset')!
+    const preset = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['metrics']), isAdmin: true }).entries.find((e) => e.kind === 'external-preset')!
     expect(applyDestination(withAddress, preset).exportOperatorAddress).toBe('')
   })
 })

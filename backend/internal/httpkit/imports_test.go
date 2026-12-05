@@ -10,12 +10,13 @@ import (
 	"testing"
 )
 
-// The HTTP kit stands on the kernel and on the accounts' vocabulary of who is calling (the leaf every module already stands on), and on
-// nothing else of this repository: not the server, and not another module. What a handler needs from a module it is given, so that the
+// The HTTP kit stands on the kernel, on the accounts' vocabulary of who is calling (the leaf every module already stands on) and on the
+// leaf that drops retired keys from a body, and on nothing else of this repository: not the server, and not another module. What a handler needs from a module it is given, so that the
 // line between them is the compiler's and not a habit.
 var allowedRepoImports = map[string]bool{
 	"ikhnos/internal/kernel":   true,
 	"ikhnos/internal/accounts": true,
+	"ikhnos/internal/retired":  true,
 }
 
 func TestTheKitImportsOnlyTheKernelAndTheAccounts(t *testing.T) {

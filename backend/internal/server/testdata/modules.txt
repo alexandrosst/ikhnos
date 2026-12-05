@@ -14,7 +14,7 @@
 # landscape        what the server knows about the world: the hub, the per-agent views, the twin built from them, the history recorded as it
 #               changes, the applications graph, the saved workspace. It is the package internal/landscape, the top of the hub cluster; its
 #               HTTP half is the shell's, and no file of it is left here.
-# telemetry     telemetry intents and the quick-start backends. It is the package internal/telemetry; its HTTP half is the shell's.
+# telemetry     telemetry intents. It is the package internal/telemetry; its HTTP half is the shell's.
 # operators     regional operators: their certificates, senders, addresses, heartbeat. It is the package internal/operators; their HTTP half
 #               is the package internal/operatorsapi, apart from the address candidates and the server's cluster, which read the hub's
 #               facts and are in internal/landscape, the heartbeat receiver (open, authenticated by its own secret) and the node probe of the

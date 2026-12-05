@@ -4,16 +4,14 @@ import type { ExportProtocol, Modality, TelemetryInput } from '../../../lib/inst
 import { EXPORT_PRESETS, type ExportPreset } from '../../../lib/exportPresets'
 import { operatorReceiverEndpoint } from '../../../lib/operatorReceiver'
 import { CENTRAL_OPERATOR_ID, type FusionKind, fusionSentence } from '../../fusion/lib/fusionStatus'
-import type { QuickStartBackend } from '../../../lib/history'
-import { hasQuickStartSpec, quickStartSpec } from '../../../lib/quickStartBackends'
 import type { OperatorDestinationEntry, RegionalOperator, Service } from '../../../lib/types'
 
 const ALL_MODALITIES: Modality[] = ['metrics', 'logs', 'traces']
 
 /**
  * One pickable destination in the guided telemetry wizard's destination step (GuidedWizard.tsx) - a
- * receiver discovery already found in the cluster, a regional operator already active in this org, a
- * backend this org already quick-started, or a known self-hosted/cloud backend preset. Each carries enough
+ * receiver discovery already found in the cluster, a regional operator already active in this org, or a
+ * known self-hosted/cloud backend preset. Each carries enough
  * to fill in `TelemetryInput.exportEndpoint`/`exportProtocol` directly, the same two fields the flat grid's
  * own ComboField already sets (TelemetryFields.tsx) - this is a friendlier way to pick one of those same
  * two fields, not a new destination concept.
@@ -52,12 +50,6 @@ export type DestinationCatalogEntry =
   | (EntryBase & {
       kind: 'external-preset'
       preset: ExportPreset
-    })
-  | (EntryBase & {
-      kind: 'quickstart'
-      backend: QuickStartBackend
-      exportEndpoint: string
-      exportProtocol: ExportProtocol
     })
   | (EntryBase & {
       kind: 'detected'
@@ -189,9 +181,9 @@ function cannotCarry(accepts: Modality[], enabled: Set<Modality>): string | unde
 }
 
 /**
- * Merges four sources into one catalog for the guided wizard's destination step: receivers found running in
- * the cluster, regional operators already active in this org, backends this org already quick-started, and
- * the built-in self-hosted and cloud presets - plus the two "deploy new" entry points' eligibility. A pure
+ * Merges four sources into one catalog for the guided wizard's destination step: FUSION, receivers found
+ * running in the cluster, regional operators already active in this org, and the built-in self-hosted and
+ * cloud presets - plus the two "deploy new" entry points' eligibility. A pure
  * function over already-fetched data (never fetches anything itself) so the guided wizard owns when/whether
  * to call api.listOperators (gated on `isAdmin`, since GET /operators is adminRole-only - see admin.go) and
  * this stays trivially testable with plain data.
@@ -199,9 +191,6 @@ function cannotCarry(accepts: Modality[], enabled: Set<Modality>): string | unde
 export function buildDestinationCatalog(opts: {
   operators: RegionalOperator[]
   enabledModalities: Set<Modality>
-  /** Backends set up through the quick-start wizard. The local operator's wizard no longer offers to set one up,
-   *  so it passes none; the code is kept for the FUSION work, which deploys stores the same way. */
-  quickStartBackends?: QuickStartBackend[]
   isAdmin: boolean
   /** Discovered workloads, and the cluster to look in - together they switch on the "found in your
    *  cluster" group. Without a cluster there is nowhere to look, so nothing is detected. */
@@ -211,7 +200,7 @@ export function buildDestinationCatalog(opts: {
    *  and the central operator is not offered as a plain regional one either. */
   fusion?: { offer: FusionOffer; central: RegionalOperator }
 }): DestinationCatalog {
-  const { enabledModalities, quickStartBackends = [], isAdmin, services, clusterId, fusion } = opts
+  const { enabledModalities, isAdmin, services, clusterId, fusion } = opts
   const operators = opts.operators.filter((o) => o.id !== CENTRAL_OPERATOR_ID)
 
   const detectedEntries: DestinationCatalogEntry[] =
@@ -275,32 +264,8 @@ export function buildDestinationCatalog(opts: {
     return { kind: 'external-preset', id: preset.id, label: preset.label, compatible: reason === undefined, reason, accepts, preset }
   })
 
-  // Only a backend with a catalog spec of its own (jaeger/prometheus/loki, never "custom" - see
-  // hasQuickStartSpec) has a computable OTLP endpoint to offer here; a "custom" backend only ever carries
-  // a person-supplied toolUrl, nothing this step could fill `exportEndpoint` with.
-  const quickstartEntries: DestinationCatalogEntry[] = quickStartBackends
-    .filter((b) => hasQuickStartSpec(b.kind))
-    .map((backend) => {
-      const spec = quickStartSpec(backend.kind)
-      // A backend that only ever carries one modality can't be the one shared exportEndpoint once a second
-      // modality is also turned on.
-      const accepts: Modality[] = [backend.modality]
-      const reason = cannotCarry(accepts, enabledModalities)
-      return {
-        kind: 'quickstart',
-        id: backend.id,
-        label: backend.label,
-        compatible: reason === undefined,
-        reason,
-        accepts,
-        backend,
-        exportEndpoint: spec.exportEndpoint(backend.namespace),
-        exportProtocol: spec.exportProtocol,
-      }
-    })
-
   return {
-    entries: [...fusionEntries, ...detectedEntries, ...operatorEntries, ...quickstartEntries, ...presetEntries],
+    entries: [...fusionEntries, ...detectedEntries, ...operatorEntries, ...presetEntries],
     canDeployOperator: isAdmin,
   }
 }
@@ -316,13 +281,13 @@ export const destinationKey = (e: DestinationCatalogEntry): string => `${e.kind}
 export const destinationEndpoint = (e: DestinationCatalogEntry): string => (e.kind === 'external-preset' ? e.preset.endpointPattern : e.exportEndpoint)
 
 /** Whether `e` expects a credential header - only a known external preset says so; an operator authenticates
- *  by mTLS and a quick-started or detected in-cluster backend carries none by default. */
+ *  by mTLS and a detected in-cluster backend carries none by default. */
 export const destinationNeedsCredential = (e: DestinationCatalogEntry): boolean => e.kind === 'external-preset' && !!e.preset.headerName
 
 /** An in-cluster receiver that speaks plain text: the draft turns "skip TLS verification" on for it, which
  *  for this chart's exporter is what selects http:// (or a plaintext gRPC channel). A regional operator is
  *  mutual TLS and a cloud service is verified TLS, so neither is. */
-export const destinationIsPlain = (e: DestinationCatalogEntry): boolean => e.kind === 'quickstart' || e.kind === 'detected' || (e.kind === 'external-preset' && !!e.preset.plain)
+export const destinationIsPlain = (e: DestinationCatalogEntry): boolean => e.kind === 'detected' || (e.kind === 'external-preset' && !!e.preset.plain)
 
 /** The draft with `e` picked as the destination: its endpoint, its protocol, and (for a preset that names
  *  one) its credential header - the same three fields the flat form's own preset picker fills in.
@@ -383,7 +348,7 @@ export const GROUP_TITLE: Record<DestinationGroup, string> = {
 export function destinationGroup(e: DestinationCatalogEntry): DestinationGroup {
   if (e.kind === 'fusion') return 'fusion'
   if (e.kind === 'detected') return 'cluster'
-  if (e.kind === 'operator' || e.kind === 'quickstart') return 'org'
+  if (e.kind === 'operator') return 'org'
   return e.preset.group === 'self-hosted' ? 'self' : 'cloud'
 }
 
@@ -403,7 +368,7 @@ export interface DestinationSection {
 /**
  * How the destination step lays the catalog out: what is offered up front, what waits behind "show more",
  * and what can't be used right now and why. What this organisation or this cluster already has (found in
- * the cluster, a regional operator, a backend it quick-started) comes first and is all that is shown by
+ * the cluster, a regional operator) comes first and is all that is shown by
  * default; the self-hosted and cloud presets only lead, a few each, when there is nothing of the
  * organisation's own to offer, and otherwise sit behind "show more". Entries that exist but can't carry the
  * signals turned on stay visible, as `unavailable` with their reason.
@@ -417,9 +382,9 @@ export function layoutDestinations(catalog: DestinationCatalog, opts: { clusterI
   all: DestinationCatalogEntry[]
   /** Exists, but can't carry what is turned on - always with a reason. */
   unavailable: DestinationCatalogEntry[]
-  /** What is already in this organisation or cluster: found in the cluster, operators, quick-started backends. */
+  /** What is already in this organisation or cluster: found in the cluster, FUSION when usable, operators. */
   known: DestinationCatalogEntry[]
-  /** The organisation's own usable destinations only (operators and quick-started backends) - the ones
+  /** The organisation's own usable destinations only (FUSION when usable, and operators) - the ones
    *  worth picking for someone, since a detected address is a guess from a workload's name. */
   own: DestinationCatalogEntry[]
   /** Keys of the entries worth recommending - see `isRecommended`. Always a subset of `known`. */

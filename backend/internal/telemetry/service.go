@@ -1,5 +1,5 @@
 // Package telemetry is the server's side of what an agent is allowed to send out: the telemetry intents (which signals, from which
-// namespaces, to which destination, and the commands that follow), and the quick-start backends an intent can point at.
+// namespaces, to which destination, and the commands that follow).
 //
 // An intent's destination may be a regional operator, so this package asks the operators two things (Operators) and knows nothing else
 // of them; operators know nothing of it.

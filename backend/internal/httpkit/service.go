@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"ikhnos/internal/accounts"
 	"ikhnos/internal/kernel"
+	"ikhnos/internal/retired"
 )
 
 // WriteJSON writes v as the body of the answer, with the status code.
@@ -98,6 +100,26 @@ func Decode(r *http.Request, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return kernel.Errf(kernel.KindInvalid, "invalid request body")
 	}
+	return nil
+}
+
+// DecodeWithout is Decode for a body an older page may still send with keys this version retired (see DropRetired): any other unknown
+// key is still refused.
+func DecodeWithout(r *http.Request, v any, paths ...string) error {
+	if err := DropRetired(r, paths...); err != nil {
+		return err
+	}
+	return Decode(r, v)
+}
+
+// DropRetired takes the keys at the dotted paths given out of the body of r (see retired.WithoutKeys), for a route that reads its body
+// strictly and that an older page may still send keys this version retired.
+func DropRetired(r *http.Request, paths ...string) error {
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return kernel.Errf(kernel.KindInvalid, "invalid request body")
+	}
+	r.Body = io.NopCloser(bytes.NewReader(retired.WithoutKeys(data, paths...)))
 	return nil
 }
 

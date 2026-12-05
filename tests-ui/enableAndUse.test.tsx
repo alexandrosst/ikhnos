@@ -37,7 +37,7 @@ describe('DestinationPicker', () => {
     const eu: RegionalOperator = { id: 'op-eu', orgId: 'o', name: 'eu-regional', status: 'active', sourceClusterIds: [], destination: { kind: 'external', endpoint: 'x:1' }, createdAt: '', createdBy: '' }
     const status: FusionStatus = { available: true, state: 'off', components: [{ component: 'central', label: 'Central', desired: 0, ready: 0 }] }
     const catalog = buildDestinationCatalog({
-      operators: [eu], enabledModalities: new Set(['metrics', 'logs', 'traces']), quickStartBackends: [], isAdmin: true,
+      operators: [eu], enabledModalities: new Set(['metrics', 'logs', 'traces']), isAdmin: true,
       fusion: fusionForCatalog({ status, operators: [], destinations: [], isAdmin: true }),
     })
     const fusion: FusionControls = { busy: false, enable: vi.fn(async () => undefined), cancel: vi.fn() }

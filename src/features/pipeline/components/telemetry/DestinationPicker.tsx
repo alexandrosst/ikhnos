@@ -61,7 +61,6 @@ function EntryMeta({ entry }: { entry: DestinationCatalogEntry }) {
       </span>
     )
   }
-  if (entry.kind === 'quickstart') return <>Quick-started here · {entry.backend.modality}</>
   if (entry.kind === 'detected') return <>{entry.exportEndpoint} · {imageRepository(entry.detected.service.image)}</>
   const proto = entry.preset.httpOnly ? 'OTLP/HTTP only' : entry.preset.protocol === 'http' ? 'OTLP/HTTP' : 'OTLP/gRPC'
   if (entry.preset.group === 'self-hosted') return <>{proto} · {entry.preset.endpointPattern}</>

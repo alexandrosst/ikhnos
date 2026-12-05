@@ -78,7 +78,7 @@ func (h *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		expect = &v
 	}
 	var body saveSettingsRequest
-	if err := httpkit.Decode(r, &body); err != nil {
+	if err := httpkit.DecodeWithout(r, &body, retiredSettingsKeys...); err != nil {
 		httpkit.WriteErr(w, 400, err.Error())
 		return
 	}
@@ -107,3 +107,8 @@ func (h *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	d.ImageDefaults = h.ImageDefaults()
 	httpkit.WriteJSON(w, 200, d)
 }
+
+// retiredSettingsKeys are settings an earlier version kept and an open page of that version still sends back: the quick-start
+// backends and which kinds of them were allowed. Nothing reads them any more; a stored document that has them loads as if it had
+// not (unknown keys are ignored there), and they are dropped from a save before it is read strictly, so such a save still works.
+var retiredSettingsKeys = []string{"allowedBackendKinds", "quickStartBackends"}

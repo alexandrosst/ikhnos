@@ -459,10 +459,6 @@ export interface Autoscaler {
   targets?: string[]
 }
 
-export type BackendKind = 'jaeger' | 'zipkin' | 'prometheus' | 'loki' | 'custom'
-
-export type BackendModality = 'traces' | 'metrics' | 'logs'
-
 export interface BeginPasskeyLoginRequest {
   pending: string
 }
@@ -2265,16 +2261,6 @@ export interface QueryResult {
   error?: string
 }
 
-export interface QuickStartBackend {
-  id: string
-  kind: BackendKind
-  modality: BackendModality
-  namespace: string
-  retention: string
-  toolUrl?: string
-  label: string
-}
-
 export interface Rate {
   id: string
   avgBytesPerSec: number
@@ -2520,8 +2506,6 @@ export interface SaveSettingsRequest {
   measureObserved: boolean
   probeTargets: ProbeTarget[]
   links: LinkSetting[]
-  allowedBackendKinds: BackendKind[]
-  quickStartBackends: QuickStartBackend[]
   deciderUrl: string
   deciderName: string
   deciderTimeoutSec: number
@@ -2769,8 +2753,6 @@ export interface SettingsConflictDoc {
   measureObserved: boolean
   probeTargets: ProbeTarget[]
   links: LinkSetting[]
-  allowedBackendKinds: BackendKind[]
-  quickStartBackends: QuickStartBackend[]
   deciderUrl: string
   deciderName: string
   deciderTimeoutSec: number
@@ -2799,8 +2781,6 @@ export interface SettingsDoc {
   measureObserved: boolean
   probeTargets: ProbeTarget[]
   links: LinkSetting[]
-  allowedBackendKinds: BackendKind[]
-  quickStartBackends: QuickStartBackend[]
   deciderUrl: string
   deciderName: string
   deciderTimeoutSec: number

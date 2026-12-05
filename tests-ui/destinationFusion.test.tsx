@@ -70,7 +70,7 @@ describe('the catalog with FUSION', () => {
 
   test('FUSION is a row whatever its state, takes every signal, and dials the same name an operator would', () => {
     const fusion = fusionForCatalog({ status: status({ state: 'off', components: [{ ...part(0), desired: 0 }] }), operators: [], destinations: [], isAdmin: true })
-    const { entries } = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['metrics', 'logs', 'traces']), quickStartBackends: [], isAdmin: true, fusion })
+    const { entries } = buildDestinationCatalog({ operators: [], enabledModalities: new Set(['metrics', 'logs', 'traces']), isAdmin: true, fusion })
     const row = entries.find((e) => e.kind === 'fusion')
     expect(row).toMatchObject({ id: 'op-central', label: 'FUSION - this server', compatible: true })
     expect(row?.kind === 'fusion' && row.fusion.usable).toBe(false)
