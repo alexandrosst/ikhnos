@@ -121,16 +121,27 @@ type NodeRecord struct {
 	Replaced bool
 }
 
+// LastSeenSaveEvery is how stale the stored LastSeen of an identity may get while its node is still being seen. LastSeen moves on
+// every resolve, which is far too often to write; it is written when it has moved this far since it last was, so that what the
+// store holds is never more than this behind, and an identity whose node went away is forgotten after the retention from there.
+const LastSeenSaveEvery = time.Hour
+
 // Registry remembers, per cluster, which record id each node identity was given. It is safe for concurrent use.
 type Registry struct {
 	mu      sync.Mutex
 	entries map[string]map[string]*store.Identity // cluster -> ident -> entry
 	owner   map[string]map[string]string          // cluster -> record id -> ident
 	dirty   map[string]map[string]bool            // cluster -> ident
+	// saved is the LastSeen the store holds for each entry (as loaded, or as last handed out by Dirty), so that Resolve can tell
+	// when it has moved far enough to be written again.
+	saved map[string]map[string]time.Time // cluster -> ident -> LastSeen
+	// deleted are the entries Sweep forgot that the store still holds, until Deleted hands them out.
+	deleted map[store.IdentityKey]bool
 }
 
 func NewRegistry() *Registry {
-	return &Registry{entries: map[string]map[string]*store.Identity{}, owner: map[string]map[string]string{}, dirty: map[string]map[string]bool{}}
+	return &Registry{entries: map[string]map[string]*store.Identity{}, owner: map[string]map[string]string{}, dirty: map[string]map[string]bool{},
+		saved: map[string]map[string]time.Time{}, deleted: map[store.IdentityKey]bool{}}
 }
 
 // Load fills the registry from what the store kept.
@@ -140,7 +151,15 @@ func (r *Registry) Load(ids []store.Identity) {
 	for i := range ids {
 		e := ids[i]
 		r.put(&e)
+		r.noteSaved(&e)
 	}
+}
+
+func (r *Registry) noteSaved(e *store.Identity) {
+	if r.saved[e.ClusterID] == nil {
+		r.saved[e.ClusterID] = map[string]time.Time{}
+	}
+	r.saved[e.ClusterID][e.Ident] = e.LastSeen
 }
 
 func (r *Registry) put(e *store.Identity) {
@@ -195,6 +214,9 @@ func (r *Registry) Resolve(cluster string, nodes []*ikhnosv1.NodeFacts, now time
 				r.mark(cluster, key)
 			}
 			e.LastSeen = now
+			if now.Sub(r.saved[cluster][key]) >= LastSeenSaveEvery {
+				r.mark(cluster, key) // still seen: the store must not keep a LastSeen the sweep would read as long gone
+			}
 			out[n.Key] = rec
 			taken[rec.ID] = true
 			continue
@@ -210,6 +232,7 @@ func (r *Registry) Resolve(cluster string, nodes []*ikhnosv1.NodeFacts, now time
 		rec.ID = cand
 		e := &store.Identity{ClusterID: cluster, Ident: key, RecordID: cand, Name: n.Name, FirstSeen: now, LastSeen: now}
 		r.put(e)
+		delete(r.deleted, store.IdentityKey{ClusterID: cluster, Ident: key}) // forgotten, and back before the store was told
 		r.mark(cluster, key)
 		out[n.Key] = rec
 		taken[cand] = true
@@ -233,6 +256,7 @@ func (r *Registry) Dirty() []store.Identity {
 		for ident := range m {
 			if e := r.entries[c][ident]; e != nil {
 				out = append(out, *e)
+				r.noteSaved(e)
 			}
 		}
 	}
@@ -247,6 +271,62 @@ func (r *Registry) Requeue(ids []store.Identity) {
 	defer r.mu.Unlock()
 	for _, e := range ids {
 		r.mark(e.ClusterID, e.Ident)
+	}
+}
+
+// Sweep forgets every identity last seen before cutoff: a node that has not been in any picture the server holds for that long is
+// gone, and without this the registry, in memory and in the store, kept every machine that ever joined a cluster. The caller
+// resolves every picture it holds first, so that no node still in one is forgotten. It returns how many it forgot; Deleted hands
+// them out for the store.
+func (r *Registry) Sweep(cutoff time.Time) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for c, m := range r.entries {
+		for ident, e := range m {
+			if !e.LastSeen.Before(cutoff) {
+				continue
+			}
+			delete(m, ident)
+			if r.owner[c][e.RecordID] == ident {
+				delete(r.owner[c], e.RecordID)
+			}
+			delete(r.dirty[c], ident)
+			delete(r.saved[c], ident)
+			r.deleted[store.IdentityKey{ClusterID: c, Ident: ident}] = true
+			n++
+		}
+		if len(m) == 0 {
+			delete(r.entries, c)
+			delete(r.owner, c)
+			delete(r.dirty, c)
+			delete(r.saved, c)
+		}
+	}
+	return n
+}
+
+// Deleted returns the identities swept since the last call, for the caller to delete from the store.
+func (r *Registry) Deleted() []store.IdentityKey {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]store.IdentityKey, 0, len(r.deleted))
+	for k := range r.deleted {
+		out = append(out, k)
+	}
+	r.deleted = map[store.IdentityKey]bool{}
+	sort.Slice(out, func(i, j int) bool { return out[i].ClusterID+out[i].Ident < out[j].ClusterID+out[j].Ident })
+	return out
+}
+
+// RequeueDeleted hands swept identities out again after a failed delete, except one that came back in the meantime.
+func (r *Registry) RequeueDeleted(keys []store.IdentityKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, k := range keys {
+		if r.entries[k.ClusterID][k.Ident] == nil {
+			r.deleted[k] = true
+		}
 	}
 }
 

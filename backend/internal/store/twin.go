@@ -81,6 +81,9 @@ type Identity struct {
 	LastSeen  time.Time
 }
 
+// IdentityKey names one stored identity inside an organisation.
+type IdentityKey struct{ ClusterID, Ident string }
+
 // ModelState is the last published version of an organisation's effective model.
 type ModelState struct {
 	Version     int64
@@ -296,6 +299,23 @@ func (s *SQLite) PutIdentities(ctx context.Context, org string, ids []Identity) 
 		if _, err := tx.ExecContext(ctx, `INSERT INTO identities(org_id, cluster_id, ident, record_id, name, aliases, first_seen, last_seen) VALUES(?,?,?,?,?,?,?,?)
 			ON CONFLICT(org_id, cluster_id, ident) DO UPDATE SET record_id=excluded.record_id, name=excluded.name, aliases=excluded.aliases, last_seen=excluded.last_seen`,
 			org, i.ClusterID, i.Ident, i.RecordID, i.Name, joinAliases(i.Aliases), ms(i.FirstSeen), ms(i.LastSeen)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLite) DeleteIdentities(ctx context.Context, org string, keys []IdentityKey) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, k := range keys {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM identities WHERE org_id=? AND cluster_id=? AND ident=?`, org, k.ClusterID, k.Ident); err != nil {
 			return err
 		}
 	}

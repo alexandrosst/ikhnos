@@ -165,3 +165,80 @@ func TestRegistrySurvivesARestart(t *testing.T) {
 		t.Errorf("%+v", again)
 	}
 }
+
+// LastSeen moved on every resolve but was written only on a rename or a first sighting, so what the store held was the day a machine
+// joined, whatever happened after. It is now written when it has moved by LastSeenSaveEvery, and not more often.
+func TestLastSeenIsSavedWhenItMovesAnHour(t *testing.T) {
+	r := NewRegistry()
+	p := "aws:///eu/i-0abc123def"
+	r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("n1", p, "", "")}, t0)
+	if saved := r.Dirty(); len(saved) != 1 || !saved[0].LastSeen.Equal(t0) {
+		t.Fatalf("first sighting: %+v", saved)
+	}
+	r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("n1", p, "", "")}, t0.Add(10*time.Minute))
+	if saved := r.Dirty(); len(saved) != 0 {
+		t.Fatalf("written again ten minutes later: %+v", saved)
+	}
+	later := t0.Add(LastSeenSaveEvery + time.Minute)
+	r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("n1", p, "", "")}, later)
+	if saved := r.Dirty(); len(saved) != 1 || !saved[0].LastSeen.Equal(later) {
+		t.Fatalf("an hour later: %+v", saved)
+	}
+	r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("n1", p, "", "")}, later.Add(time.Minute))
+	if saved := r.Dirty(); len(saved) != 0 {
+		t.Fatalf("written again a minute after that: %+v", saved)
+	}
+
+	// After a restart, the LastSeen loaded counts as written: an old one is written as soon as the node is seen.
+	r2 := NewRegistry()
+	r2.Load([]store.Identity{{ClusterID: "cl-1", Ident: IdentityOf(node("n1", p, "", "")).String(), RecordID: "nd-1", Name: "n1", FirstSeen: t0, LastSeen: t0}})
+	r2.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("n1", p, "", "")}, t0.Add(2*time.Minute))
+	if saved := r2.Dirty(); len(saved) != 0 {
+		t.Fatalf("written right after loading: %+v", saved)
+	}
+	r2.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("n1", p, "", "")}, t0.Add(3*time.Hour))
+	if saved := r2.Dirty(); len(saved) != 1 {
+		t.Fatalf("a loaded LastSeen hours old was not written: %+v", saved)
+	}
+}
+
+// The registry kept every machine that ever joined a cluster. An identity whose node has not been seen since the cutoff is forgotten,
+// in memory and (through Deleted) in the store, and its name's id is free again; the node still seen is kept.
+func TestSweepForgetsIdentitiesNotSeenSinceTheCutoff(t *testing.T) {
+	r := NewRegistry()
+	live, gone := "aws:///eu/i-0000000001", "aws:///eu/i-0000000002"
+	recs := r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("a", live, "", ""), node("b", gone, "", "")}, t0)
+	r.Dirty()
+	week := 7 * 24 * time.Hour
+	now := t0.Add(week + time.Hour)
+	r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("a", live, "", "")}, now)
+	if n := r.Sweep(now.Add(-week)); n != 1 {
+		t.Fatalf("swept %d, want 1", n)
+	}
+	keys := r.Deleted()
+	if len(keys) != 1 || keys[0] != (store.IdentityKey{ClusterID: "cl-1", Ident: IdentityOf(node("b", gone, "", "")).String()}) {
+		t.Fatalf("to delete: %+v", keys)
+	}
+	if len(r.Deleted()) != 0 {
+		t.Fatal("Deleted must reset")
+	}
+	again := r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("a", live, "", ""), node("b", "aws:///eu/i-0000000003", "", "")}, now)
+	if again["a"].ID != recs["a"].ID {
+		t.Fatalf("the node still seen lost its id: %+v vs %+v", again["a"], recs["a"])
+	}
+	if again["b"].ID != recs["b"].ID || again["b"].Replaced {
+		t.Fatalf("the name of a forgotten machine is still held: %+v", again["b"])
+	}
+
+	// A swept identity that comes back before the store was told is not deleted, and a failed delete is retried unless it came back.
+	r.Sweep(now.Add(week + time.Minute)) // everything
+	r.Resolve("cl-1", []*ikhnosv1.NodeFacts{node("a", live, "", "")}, now.Add(week+2*time.Minute))
+	keys = r.Deleted()
+	if len(keys) != 1 || keys[0].Ident != IdentityOf(node("b", "aws:///eu/i-0000000003", "", "")).String() {
+		t.Fatalf("to delete after one came back: %+v", keys)
+	}
+	r.RequeueDeleted(append(keys, store.IdentityKey{ClusterID: "cl-1", Ident: IdentityOf(node("a", live, "", "")).String()}))
+	if again := r.Deleted(); len(again) != 1 || again[0] != keys[0] {
+		t.Fatalf("requeued: %+v", again)
+	}
+}

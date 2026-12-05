@@ -327,6 +327,61 @@ func TestRenamedNodeKeepsItsIdAndReplacedNodeGetsANewOne(t *testing.T) {
 	}
 }
 
+// Node identities were never forgotten: the registry and its table kept every machine that ever joined a cluster. One whose node has
+// not been in any picture for the tombstone retention is now forgotten, in memory and in the store. A node still in a picture never
+// is, even when no model was built for longer than the retention, and even after a restart, when what the store holds is old.
+func TestNodeIdentitiesUnseenForTheRetentionAreForgottenAndLiveOnesNeverAre(t *testing.T) {
+	r := newHubRig(t)
+	h := r.hub
+	h.TombstoneRetention = 24 * time.Hour
+	a := twinAgent(t, r.env, h, testkit.FP)
+	live, old := testkit.TwinNode("live", "4f1c0a9b2d7e4c3a8b6d5e2f1a0b9c8d"), testkit.TwinNode("old", "aaaaaaaabbbbccccddddeeeeffff0000")
+	h.ApplySync(a, testkit.TwinFull(testkit.FP, []*ikhnosv1.NodeFacts{live, old}), false)
+	if _, err := h.State(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.Flush(r.ctx)
+	names := func() map[string]time.Time {
+		ids, err := r.st.ListIdentities(r.ctx, "org-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]time.Time{}
+		for _, i := range ids {
+			out[i.Name] = i.LastSeen
+		}
+		return out
+	}
+	if got := names(); len(got) != 2 {
+		t.Fatalf("stored identities: %v", got)
+	}
+
+	// "old" leaves the cluster, and two days pass without a model being built.
+	h.ApplySync(a, testkit.TwinFull(testkit.FP, []*ikhnosv1.NodeFacts{live}), true)
+	*r.now = r.now.Add(48 * time.Hour)
+	h.Flush(r.ctx)
+	got := names()
+	if _, ok := got["old"]; ok || len(got) != 1 {
+		t.Fatalf("after the retention the stored identities are %v, want only the live node's", got)
+	}
+	if got["live"].UnixMilli() != r.now.UnixMilli() {
+		t.Fatalf("the live node's stored LastSeen is %v, want %v", got["live"], *r.now)
+	}
+
+	// A restart two more days later: the stored LastSeen is older than the retention, and the node is still in the picture held.
+	*r.now = r.now.Add(48 * time.Hour)
+	h2 := NewHub(h.C)
+	h2.TombstoneRetention = h.TombstoneRetention
+	h.Mu.Lock()
+	h2.Views[a.ID] = h.Views[a.ID]
+	h.Mu.Unlock()
+	h2.twinLoad(r.ctx)
+	h2.Flush(r.ctx)
+	if got := names(); got["live"].UnixMilli() != r.now.UnixMilli() || len(got) != 1 {
+		t.Fatalf("after a restart the stored identities are %v, want the live node's, seen now", got)
+	}
+}
+
 // TestStateForCachesTopologyButNeverAgentDocsOrAudit is a regression test for a real bug caught while
 // adding stateFor's cache: narrowing an agent's access tier (SetAgentTier) never bumps tw.gen, because
 // nothing needed it to before this cache existed. Caching the per-agent AgentDoc list the same way as

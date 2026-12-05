@@ -893,6 +893,8 @@ type Store interface {
 	DeleteTombstones(ctx context.Context, org string, keys []TombstoneKey) error
 	ListIdentities(ctx context.Context, org string) ([]Identity, error)
 	PutIdentities(ctx context.Context, org string, ids []Identity) error
+	// DeleteIdentities forgets identities whose node has not been seen for the retention (missing ones are fine).
+	DeleteIdentities(ctx context.Context, org string, keys []IdentityKey) error
 	// GetModelState returns ErrNotFound when the organisation's model has never been versioned.
 	GetModelState(ctx context.Context, org string) (ModelState, error)
 	PutModelState(ctx context.Context, org string, m ModelState) error

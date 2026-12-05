@@ -61,6 +61,8 @@ type TwinRT struct {
 	declared   workspace.Declared
 	declaredA  time.Time
 	declaredK  bool
+	// swept is when the registry last forgot identities unseen for the retention (see sweepIdentities).
+	swept time.Time
 
 	// gen changes whenever an input of the model changes without the clock (a sync, a revocation, a saved workspace).
 	gen atomic.Uint64
@@ -319,11 +321,52 @@ func (h *Hub) flush(ctx context.Context) {
 		// Try again next tick, against what is held by then: a record that came back in between keeps its tombstone gone.
 		tw.tombs.Requeue(failedPut, failedDel)
 	}
+	h.sweepIdentities(ctx, h.C.Now())
+	// Deletions first: an identity swept and then seen again was taken off the list of deletions when it came back, so what is
+	// put after this is never deleted by it.
+	if keys := tw.reg.Deleted(); len(keys) > 0 {
+		if err := h.C.Store.DeleteIdentities(ctx, h.C.OrgID, keys); err != nil {
+			h.Log.Error("twin: identities could not be deleted", "err", err)
+			tw.reg.RequeueDeleted(keys)
+		}
+	}
 	if ids := tw.reg.Dirty(); len(ids) > 0 {
 		if err := h.C.Store.PutIdentities(ctx, h.C.OrgID, ids); err != nil {
 			h.Log.Error("twin: identities could not be saved", "err", err)
 			tw.reg.Requeue(ids)
 		}
+	}
+}
+
+// sweepIdentities forgets, at most once per twin.LastSeenSaveEvery, the node identities not seen for the tombstone retention (the
+// time a node that disappeared stays shown as gone). It first resolves the nodes of every picture the hub holds, connected or not,
+// so that their LastSeen is now whether or not a model was built lately: a node still in a picture is never forgotten, even right
+// after a restart, when the stored LastSeen of every identity may be older than the retention.
+func (h *Hub) sweepIdentities(ctx context.Context, now time.Time) {
+	tw := h.Tw
+	tw.mu.Lock()
+	due := now.Sub(tw.swept) >= twin.LastSeenSaveEvery
+	if due {
+		tw.swept = now
+	}
+	tw.mu.Unlock()
+	if !due {
+		return
+	}
+	agentList, err := h.C.Store.ListAgents(ctx, h.C.OrgID)
+	if err != nil {
+		h.Log.Warn("twin: identities were not swept: the agents could not be read", "err", err)
+		return
+	}
+	h.Mu.Lock()
+	for _, a := range agentList {
+		if v := h.Views[a.ID]; v != nil && v.State != nil && a.ClusterID != "" {
+			h.nodeRecords(a.ClusterID, v.State, now)
+		}
+	}
+	h.Mu.Unlock()
+	if n := tw.reg.Sweep(now.Add(-h.retention())); n > 0 {
+		h.Log.Info("twin: forgot the identities of nodes not seen for the retention", "count", n)
 	}
 }
 

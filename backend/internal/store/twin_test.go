@@ -200,6 +200,22 @@ func TestTombstonesIdentitiesAndModelStateRoundTrip(t *testing.T) {
 	if other, _ := st.ListIdentities(ctx, "b"); len(other) != 0 {
 		t.Errorf("identities are per organisation: %+v", other)
 	}
+	// Deleting is per organisation too, and a key that is not there is fine.
+	if err := st.DeleteIdentities(ctx, "b", []IdentityKey{{ClusterID: "cl-1", Ident: "provider-id:ab"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := st.ListIdentities(ctx, "a"); len(ids) != 1 {
+		t.Fatalf("another organisation's delete removed %+v", ids)
+	}
+	if err := st.DeleteIdentities(ctx, "a", []IdentityKey{{ClusterID: "cl-1", Ident: "provider-id:ab"}, {ClusterID: "cl-9", Ident: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := st.ListIdentities(ctx, "a"); len(ids) != 0 {
+		t.Fatalf("identities left after deleting them: %+v", ids)
+	}
+	if err := st.PutIdentities(ctx, "a", []Identity{{ClusterID: "cl-1", Ident: "provider-id:ab", RecordID: "nd-1", Name: "n2", Aliases: []string{"n1", "n0"}, FirstSeen: now, LastSeen: now}}); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := st.GetModelState(ctx, "a"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
