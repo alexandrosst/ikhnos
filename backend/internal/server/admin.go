@@ -160,6 +160,10 @@ func (a *Admin) tn(r *http.Request) *Tenant {
 
 func (a *Admin) core(r *http.Request) *Core { return a.tn(r).C }
 
+// openBodyLimit bounds the body of a route open to anyone (sign-in, registration, an invite's preview): each of them takes a
+// few short fields, and a caller nobody has authenticated must not be able to make the server read more than that.
+const openBodyLimit = 4 << 10
+
 func (a *Admin) Handler() http.Handler {
 	a.authRL = kernel.NewLimiter(30, 10)
 	a.hbFailRL = kernel.NewLimiter(30, 10)
@@ -177,7 +181,14 @@ func (a *Admin) Handler() http.Handler {
 	route := func(pattern string, n httpkit.Need, h http.HandlerFunc) {
 		a.handle(api, pattern, n.String(), a.guard(n, h))
 	}
-	open := func(pattern string, h http.HandlerFunc) { a.handle(api, pattern, accessPublic, h) }
+	// An open route reads its body before anyone is known to be calling, so it is bounded here once for all of them rather
+	// than by each handler remembering to: guard() does the same for the guarded routes below, with its larger limits.
+	open := func(pattern string, h http.HandlerFunc) {
+		a.handle(api, pattern, accessPublic, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, openBodyLimit)
+			h(w, r)
+		}))
+	}
 	credential := func(pattern string, h http.Handler) { a.handle(api, pattern, accessFusionCredential, h) }
 	routes := routeFuncs{route, open, credential}
 	(&accountsapi.API{

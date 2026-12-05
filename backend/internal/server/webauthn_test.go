@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -206,15 +207,14 @@ func TestPasskeyRegistrationRejectsAForgedResponse(t *testing.T) {
 	}
 }
 
-// finishPasskeyLogin has no session yet for guard() to bound the body of the way every other route is, so it
-// needs its own explicit limit the same as its sibling beginPasskeyLogin - this is a regression test for that
-// (it was briefly missing). The oversized body is rejected while it's still being read, before pending or
+// finishPasskeyLogin has no session yet for guard() to bound the body of, so it relies on the open mount's
+// limit - this is a regression test for that (it was briefly missing). The oversized body is rejected while it's still being read, before pending or
 // response are ever inspected, so a made-up pending token is enough here.
 func TestFinishPasskeyLoginRejectsAnOversizedBody(t *testing.T) {
 	a := newAdminRig(t)
 	a.base.Accounts.SetWebAuthn(&fakeWebAuthn{})
 	huge := []byte(`{"pending":"x","response":"` + strings.Repeat("a", 1<<20) + `"}`)
-	if r := a.do("POST", "/api/v1/auth/login/2fa/webauthn/finish", huge, fromIP("10.9.6.3")); r.Code != 400 && r.Code != 413 {
+	if r := a.do("POST", "/api/v1/auth/login/2fa/webauthn/finish", huge, fromIP("10.9.6.3")); r.Code != 413 {
 		t.Fatalf("oversized finish body: %d %s", r.Code, r.Body.String())
 	}
 }
@@ -235,4 +235,20 @@ func (a *adminRig) accountID(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return u.ID
+}
+
+// Every open route that reads a body is bounded by the open mount itself (openBodyLimit), not by each handler remembering to: a
+// body just over the limit is refused as too large on each of them, before anything in it is looked at.
+func TestEveryOpenRouteRefusesABodyOverTheOpenLimit(t *testing.T) {
+	a := newAdminRig(t)
+	a.base.Accounts.SetWebAuthn(&fakeWebAuthn{})
+	over := []byte(`{"username":"` + strings.Repeat("a", openBodyLimit) + `"}`)
+	for i, path := range []string{
+		"/api/v1/auth/login", "/api/v1/auth/login/2fa", "/api/v1/auth/login/2fa/email", "/api/v1/auth/login/2fa/webauthn/begin",
+		"/api/v1/auth/login/2fa/webauthn/finish", "/api/v1/auth/register", "/api/v1/invites/preview",
+	} {
+		if r := a.do("POST", path, over, fromIP(fmt.Sprintf("10.9.7.%d", i+1))); r.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: %d %s", path, r.Code, r.Body.String())
+		}
+	}
 }

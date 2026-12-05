@@ -237,6 +237,7 @@ const OrgPath = "/api/v1/orgs/{org}"
 // route that skips either.
 type Router interface {
 	Handle(pattern string, n Need, h http.HandlerFunc)
-	// Open mounts a route that asks nothing of the caller: sign-in, registration, what the server says of itself.
+	// Open mounts a route that asks nothing of the caller: sign-in, registration, what the server says of itself. The server
+	// bounds the body of such a route to a few KiB before the handler runs, so a handler does not bound it again.
 	Open(pattern string, h http.HandlerFunc)
 }

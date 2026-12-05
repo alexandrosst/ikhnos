@@ -193,7 +193,6 @@ func toAPITokenDoc(t store.APIToken) apiTokenDoc {
 }
 
 func (h *API) login(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req loginRequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
@@ -213,7 +212,6 @@ func (h *API) login(w http.ResponseWriter, r *http.Request) {
 
 // login2FA finishes a sign-in login left pending on a two-factor code.
 func (h *API) login2FA(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req login2FARequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
@@ -246,7 +244,6 @@ func (h *API) ssoLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *API) register(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req registerRequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
@@ -339,7 +336,6 @@ func (h *API) disable2FA(w http.ResponseWriter, r *http.Request) {
 // instead of typing one from an authenticator app; login2FA then accepts the mailed code back exactly like
 // a TOTP one. No session exists yet at this point, same as login and login2FA themselves.
 func (h *API) requestLoginEmailCode(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req requestLoginEmailCodeRequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
@@ -435,7 +431,6 @@ func (h *API) finishPasskeyRegistration(w http.ResponseWriter, r *http.Request) 
 // beginPasskeyLogin starts the passkey half of a pending two-factor sign-in. No session exists yet, same as
 // login and login2FA.
 func (h *API) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req beginPasskeyLoginRequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
@@ -452,10 +447,6 @@ func (h *API) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 // finishPasskeyLogin completes a passkey sign-in and, unlike login2FA, opens the session itself: a passkey's
 // response is a signed assertion object, not a short code that fits login2FA's single field.
 func (h *API) finishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
-	// Unlike finishPasskeyRegistration this has no session yet for guard() to bound the body of, so it needs
-	// its own limit the same way its sibling beginPasskeyLogin, login and login2FA do - otherwise an
-	// unauthenticated caller could hand this a response of any size before WebAuthn verification ever runs.
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req finishPasskeyLoginRequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
@@ -560,7 +551,6 @@ func (h *API) createOrg(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *API) previewInvite(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var req previewInviteRequest
 	if err := httpkit.Decode(r, &req); err != nil {
 		h.fail(w, err)
