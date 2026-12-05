@@ -1279,18 +1279,20 @@ telemetry:
 
   # Which namespaces application-scoped signals (applicationMetrics, applicationLogs, traces) are collected
   # from. Reuses the same shape as "scope" above rather than inventing new vocabulary; empty means every
-  # namespace already covered by "scope" above. Has no effect on infrastructure-scoped signals (resourceUsage,
-  # energy, kubernetesState, nodeRuntime, kubernetesEvents), which are node- or cluster-wide by nature and
-  # always unfiltered by this. systemLogs is the exception: it reads every container's output, so it follows
-  # namespaces and exclude here (and telemetry.scope.infra's own lists first, where set).
+  # namespace already covered by "scope" above. Has no effect on resourceUsage, kubernetesState, nodeRuntime and
+  # kubernetesEvents, which are node- or cluster-wide by nature and follow telemetry.scope.infra below instead (when it is
+  # set). The exceptions follow this block itself: systemLogs reads every container's output, so it follows namespaces
+  # and exclude here (and telemetry.scope.infra's own lists first, where set); energy (bundled Kepler) and accelerators
+  # follow namespaces and exclude whenever this is set (their applyScope, auto), by the namespace of each pod's series.
   #   - namespaces: keep only these (drop everything else app-scoped)
   #   - exclude: drop these specifically (keep everything else app-scoped)
   #   - selector is NOT implemented: filtering already-received telemetry by an arbitrary Kubernetes label
   #     selector isn't something the collector can do cleanly after the fact (it only has the resource
   #     attributes k8sattributes extracted, not a live label-selector evaluation against the API) - setting
   #     it fails the release rather than being silently ignored. Use namespaces/exclude instead.
-  #   - accelerators (GPU metrics) and energy (bundled Kepler) follow this block whenever it is set (applyScope: auto);
-  #     their node-level series, which name no namespace, always pass.
+  #   - accelerators (GPU metrics) and energy (bundled Kepler) follow this block whenever it is set (applyScope: auto).
+  #     Energy's node-level series, which name no namespace, pass; a GPU no pod holds names none either and, like any
+  #     application record without one, is dropped by a namespaces allow-list (an exclude-only scope keeps it).
   scope:
     namespaces: []
     exclude: []

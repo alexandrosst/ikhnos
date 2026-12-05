@@ -1,7 +1,8 @@
 {{- if include "agent.telemetryClusterEnabled" . }}
 {{/* Infra pipelines: cluster-wide object watching and anything inherently node/cluster-scoped (Kepler,
-     an existing energy endpoint). Never filtered by telemetry.scope - that only ever applies to genuinely
-     application-scoped data, see the app pipelines below. */}}
+     dcgm-exporter, an existing energy or GPU endpoint, the cluster links). Not filtered by the application scope filters
+     below: cluster state and events follow telemetry.scope.infra, and only energy and accelerators follow telemetry.scope
+     itself (their applyScope), by the namespace of each pod's series - see $accConditions and $enConditions. */}}
 {{- $cMetricsInfra := list }}
 {{- if .Values.telemetry.kubernetesState.metrics.enabled }}{{ $cMetricsInfra = append $cMetricsInfra "k8s_cluster" }}{{ end }}
 {{- if or .Values.telemetry.energy.metrics.enabled .Values.telemetry.accelerators.metrics.enabled .Values.telemetry.clusterLinks.metrics.enabled }}{{ $cMetricsInfra = append $cMetricsInfra "prometheus/infra" }}{{ end }}
@@ -257,9 +258,9 @@ data:
       {{- end }}
       {{- if or .Values.telemetry.energy.metrics.enabled .Values.telemetry.accelerators.metrics.enabled .Values.telemetry.clusterLinks.metrics.enabled }}
       # Infra-scoped: Kepler and/or dcgm-exporter (this collector's own bundled DaemonSets) and/or an
-      # existing energy/accelerator endpoint. Kept separate from prometheus/app below so telemetry.scope's
-      # namespace filter, which only ever applies to application-scoped data, can never accidentally touch
-      # either of these.
+      # existing energy/accelerator endpoint. Kept separate from prometheus/app below so the application scope
+      # filters never touch these; energy and accelerators follow telemetry.scope only through their own filters
+      # (applyScope), by the namespace of each pod's series.
       prometheus/infra:
         config:
           scrape_configs:
