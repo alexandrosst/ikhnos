@@ -79,10 +79,14 @@ func (op Op) CheckQuery(q url.Values) error {
 	for _, p := range op.Params {
 		allowed[p] = true
 	}
-	if op.Body != "" { // a batch takes its options in the body, and as defaults in the query string
+	if op.Body != "" {
+		// A batch takes its options in the body, and as defaults in the query string: every option of a fused read, and the
+		// application its joins are narrowed to, which the body takes too (TraceBatch). (fused is let through to be refused by
+		// the handler with the reason: a batch is always fused.)
 		for _, p := range fusionapi.FuseParamNames {
 			allowed[p] = true
 		}
+		allowed["application"] = true
 	}
 	for k, vs := range q {
 		if !allowed[k] {
@@ -139,6 +143,10 @@ func (op Op) whyExcluded(a, b string) string {
 }
 
 func takes(op Op) string {
+	if op.Body != "" {
+		// (the options of a fused read are too many to list, and the description gives them under the body)
+		return strings.Join(append(slices.Clone(op.Params), "application", "and the options of a fused read the body takes, as defaults"), ", ")
+	}
 	if len(op.Params) == 0 {
 		return "no parameters"
 	}

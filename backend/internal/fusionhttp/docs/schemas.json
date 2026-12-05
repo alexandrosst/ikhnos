@@ -225,7 +225,7 @@
     "type": {"type": "string", "description": "Only on the first line of an NDJSON answer: `traces`."},
     "results": {"type": "array", "items": {"$ref": "#/components/schemas/BulkItem"}}, "summary": {"$ref": "#/components/schemas/BulkSummary"},
     "warnings": {"type": "array", "items": {"type": "string"}, "description": "What you must know about how the answer was read: with `application`, that an application in more than 20 places is matched by the union of its names, namespaces and clusters."}}},
-  "BatchRequest": {"type": "object", "required": ["ids"], "description": "`ids` and any parameter of the fused read, as JSON: lists as arrays, durations as strings, numbers as numbers.", "properties": {
+  "BatchRequest": {"type": "object", "required": ["ids"], "description": "`ids` and any parameter of the fused read, as JSON: lists as arrays, durations as strings, numbers as numbers. A field that is null, or an empty string where it is not a list, is refused (400), as an empty parameter is: leave it out instead.", "properties": {
     "ids": {"type": "array", "maxItems": 25, "items": {"type": "string"}},
     "include": {"type": "array", "items": {"type": "string", "enum": ["logs", "context_logs", "system_logs", "metrics", "topology", "changes", "all", "none"]}},
     "pad": {"type": "string"}, "span_pad": {"type": "string"}, "metric": {"type": "string"}, "metric_scope": {"type": "array", "items": {"type": "string", "enum": ["app", "pod", "node"]}},

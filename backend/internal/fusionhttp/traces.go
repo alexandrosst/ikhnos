@@ -169,6 +169,12 @@ func (g *Guard) TraceBatch(w http.ResponseWriter, r *http.Request, c *fusionapi.
 			g.Err(w, &fusionapi.Error{Status: http.StatusBadRequest, Msg: "a batch is always fused; use include=none for the traces alone"})
 			return
 		}
+		if v == nil {
+			// null says nothing the field could mean; read as "", it would widen the read it was meant to narrow (a null
+			// application reads every resource), where the query string refuses an empty parameter. Told, not guessed at.
+			g.Err(w, &fusionapi.Error{Status: http.StatusBadRequest, Msg: fmt.Sprintf("%s is null; leave it out rather than send it with no value", k)})
+			return
+		}
 		if k == fusionapi.ParamPromQL { // queries hold commas, so they are not a comma-joined list
 			qs, err := promqlValues(v)
 			if err != nil {
@@ -181,6 +187,13 @@ func (g *Guard) TraceBatch(w http.ResponseWriter, r *http.Request, c *fusionapi.
 		str, err := paramString(v)
 		if err != nil {
 			g.Err(w, &fusionapi.Error{Status: http.StatusBadRequest, Msg: fmt.Sprintf("%s: %v", k, err)})
+			return
+		}
+		if !ParamDefs[k].List && strings.TrimSpace(str) == "" {
+			// An empty value of a field that is not a list (application, span_service, log_severity ...) would read as not
+			// given, which widens the read; the query string refuses it (Op.CheckQuery), and so does the body. (A list may be
+			// empty: [] is the list with nothing in it, which each list option reads as it reads one left out.)
+			g.Err(w, &fusionapi.Error{Status: http.StatusBadRequest, Msg: fmt.Sprintf("%s is empty; leave it out rather than send it with no value", k)})
 			return
 		}
 		q.Set(k, str)
