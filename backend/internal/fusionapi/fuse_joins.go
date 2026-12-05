@@ -137,14 +137,7 @@ func (r *fuseRun) contextLogsOf(res *Resource) error {
 // systemLogs reads the system namespaces' lines on the nodes the trace's pods (or, narrowed, the application's) ran on
 // (include=system_logs).
 func (r *fuseRun) systemLogs() {
-	if !r.allowed(r.opts.SystemLogs, SourceSystemLogs, SignalLogs) {
-		return
-	}
-	if r.s.AppLimited {
-		// The lines of the system namespaces are about everything on a node, and carry no service of an application.
-		r.setSource(SourceSystemLogs, SourceNotAllowed)
-		r.note("system_logs: a token limited to ikhnos applications sees only its applications' own telemetry, and the system " +
-			"namespaces' lines on a node belong to no application, so they are not read")
+	if !r.systemLogsAllowed() {
 		return
 	}
 	// The nodes of every resource of the trace, or of every resource of the application: as for the trace's own lines, not
@@ -167,6 +160,22 @@ func (r *fuseRun) systemLogs() {
 			r.f.Warnings = append(r.f.Warnings, warns...)
 		})
 	})
+}
+
+// systemLogsAllowed says whether the system lines were asked for and may be read, recording why not when they may not: the
+// caller must read logs, and not be limited to applications.
+func (r *fuseRun) systemLogsAllowed() bool {
+	if !r.allowed(r.opts.SystemLogs, SourceSystemLogs, SignalLogs) {
+		return false
+	}
+	if r.s.AppLimited {
+		// The lines of the system namespaces are about everything on a node, and carry no service of an application.
+		r.setSource(SourceSystemLogs, SourceNotAllowed)
+		r.note("system_logs: a token limited to ikhnos applications sees only its applications' own telemetry, and the system " +
+			"namespaces' lines on a node belong to no application, so they are not read")
+		return false
+	}
+	return true
 }
 
 // metrics reads each looked-up resource's series over the window (include=metrics); attachToSpans later cuts them to the spans.

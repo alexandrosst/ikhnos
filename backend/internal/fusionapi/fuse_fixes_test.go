@@ -271,6 +271,44 @@ func TestATraceWithNoTimedSpanJoinsNothing(t *testing.T) {
 	}
 }
 
+// A trace with no window still says "not allowed" of a part the caller may not read, as a trace with one does: "ok" would say
+// the part was read and held nothing, which the token could not have read at all.
+func TestATraceWithNoTimedSpanSaysWhatTheTokenMayNotRead(t *testing.T) {
+	untimed := func(attrs ...any) map[string]any {
+		return map[string]any{"trace": map[string]any{"resourceSpans": []any{map[string]any{
+			"resource":   map[string]any{"attributes": attrs},
+			"scopeSpans": []any{map[string]any{"spans": []any{map[string]any{"traceId": traceHex, "spanId": "0000000000000002", "name": "x", "startTimeUnixNano": json.Number("0"), "endTimeUnixNano": json.Number("0")}}}},
+		}}}}
+	}
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, untimed(kv("service.name", "web"))) }
+	qs, err := ParsePromQueries([]string{"up=up"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := FuseOptions{Logs: true, ContextLogs: true, SystemLogs: true, Metrics: true, PromQL: qs}
+	got, err := f.client().FuseTrace(context.Background(), Scope{Signals: []string{SignalTraces}}, traceHex, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{SignalLogs, SourceContextLogs, SourceSystemLogs, SignalMetrics, SourcePromQL} {
+		if got.Sources[k] != SourceNotAllowed {
+			t.Errorf("a token that reads traces alone: %s is %q, want %q", k, got.Sources[k], SourceNotAllowed)
+		}
+	}
+	// A token limited to applications reads logs, but not the system namespaces' lines, which belong to no application.
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, untimed(kv("service.name", "cart"), kv("k8s.namespace.name", "shop"), kv("ikhnos.cluster.id", "cl-1")))
+	}
+	got, err = f.client().FuseTrace(context.Background(), shopOnly(t), traceHex, FuseOptions{Logs: true, SystemLogs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Sources[SignalLogs] != SourceOK || got.Sources[SourceSystemLogs] != SourceNotAllowed {
+		t.Errorf("a token limited to applications: %v", got.Sources)
+	}
+}
+
 func TestAPlaceWithNoNameIsNoPlace(t *testing.T) {
 	g := &AppGroup{Members: []AppMember{{Name: "api", Namespace: "shop"}, {Namespace: "data"}}}
 	if p := g.places(); len(p) != 1 || p[0].Namespace != "shop" {

@@ -146,14 +146,20 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 		// No span says when it ran, so there is no window to read anything in (it would be read around the year 1). Only what
 		// needs no window, the topology as of now, is joined; the rest is said to be what it is: read, with nothing in it.
 		run.note("the trace has no span with a start time, so nothing read in a window around it is joined: no logs, metrics, queries or changes")
+		// A part is "ok" (read, with nothing in it) only if it could have been read: one the caller may not read is "not
+		// allowed" here as it is when the trace has a window, so that the answer does not depend on the trace to say what the
+		// token may do. The changes are ikhnos' own and need no signal.
 		for _, k := range []struct {
-			asked  bool
-			source string
-		}{{opts.Logs, SignalLogs}, {opts.ContextLogs, SourceContextLogs}, {opts.SystemLogs, SourceSystemLogs}, {opts.Metrics, SignalMetrics},
-			{len(opts.PromQL) > 0, SourcePromQL}, {opts.Changes, SourceChanges}} {
-			if k.asked {
+			asked          bool
+			source, signal string
+		}{{opts.Logs, SignalLogs, SignalLogs}, {opts.ContextLogs, SourceContextLogs, SignalLogs}, {opts.Metrics, SignalMetrics, SignalMetrics},
+			{len(opts.PromQL) > 0, SourcePromQL, SignalMetrics}, {opts.Changes, SourceChanges, ""}} {
+			if k.asked && (k.signal == "" || run.allowed(true, k.source, k.signal)) {
 				run.setSource(k.source, SourceOK)
 			}
+		}
+		if run.systemLogsAllowed() {
+			run.setSource(SourceSystemLogs, SourceOK)
 		}
 		if opts.Topology {
 			untimed := opts
