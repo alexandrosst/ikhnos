@@ -32,6 +32,14 @@ const server = {
   puts: 0,
   putsTo: [] as string[],
   mustChange: false,
+  // "org-3" only exists when a test turns it on; its workspace is never written, so it has no document of its own.
+  third: false,
+  role3: 'viewer' as Role,
+  // Milliseconds an organisation's /info, or the list of organisations, takes to answer: lets a test make one switch slower than the next.
+  infoDelay: {} as Record<string, number>,
+  orgsDelay: 0,
+  putDelay: 0,
+  wsGets: [] as string[],
   reset() {
     this.ws = { rev: 0, updatedBy: '', updatedAt: '' }
     this.role = 'admin'
@@ -44,14 +52,22 @@ const server = {
     this.puts = 0
     this.putsTo = []
     this.mustChange = false
+    this.third = false
+    this.role3 = 'viewer'
+    this.infoDelay = {}
+    this.orgsDelay = 0
+    this.putDelay = 0
+    this.wsGets = []
   },
   orgs() {
     return [
       ...(this.member1 ? [{ id: 'org-1', name: 'Org One', role: this.role }] : []),
       ...(this.second ? [{ id: 'org-2', name: 'Org Two', role: this.role2 }] : []),
+      ...(this.third ? [{ id: 'org-3', name: 'Org Three', role: this.role3 }] : []),
     ]
   },
 }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const user = () => ({ id: 'u-1', username: 'alex', mustChangePassword: server.mustChange, createdAt: '2026-01-01T00:00:00Z' })
 const session = () => ({ user: user(), orgs: server.orgs() })
@@ -89,7 +105,12 @@ const session = () => ({ user: user(), orgs: server.orgs() })
     server.invite = null
     return json(200, { id: 'org-2', name: 'Org Two', role: server.role2 })
   }
-  if (p === '/api/v1/orgs') return json(200, server.orgs())
+  if (p === '/api/v1/orgs') {
+    const orgs = server.orgs() // the list as it was when asked for, however late it arrives
+    if (server.orgsDelay) await sleep(server.orgsDelay)
+    return json(200, orgs)
+  }
+  if (method === 'PUT' && server.putDelay) await sleep(server.putDelay)
 
   // Everything else is about one organisation, and must say which.
   const m = /^\/api\/v1\/orgs\/([^/]+)(\/.*)$/.exec(p)
@@ -100,9 +121,12 @@ const session = () => ({ user: user(), orgs: server.orgs() })
   if (!mine) return json(404, { error: 'no such organisation' })
   const doc = () => (org === 'org-1' ? server.ws : server.ws2)
   const setDoc = (d: Doc) => (org === 'org-1' ? (server.ws = d) : (server.ws2 = d))
+  if (p === '/api/v1/info' && server.infoDelay[org]) await sleep(server.infoDelay[org])
   if (p === '/api/v1/info') return json(200, { orgId: org, orgName: mine.name, role: mine.role, agentAddress: 'x:1', caPin: 'ab', version: 'test', implementedTier: 2 })
   if (p === '/api/v1/state') return json(200, { generatedAt: new Date().toISOString(), agents: [], topology: { clusters: [], nodes: [], namespaces: [], services: [], suggestions: [] }, auditLog: [] })
   if (p === '/api/v1/workspace' && method === 'GET') {
+    server.wsGets.push(org)
+    if (org === 'org-3') return json(200, { rev: 0, updatedBy: '', updatedAt: '' })
     const { data, ...meta } = doc()
     return json(200, url.searchParams.get('meta') || doc().rev === 0 ? meta : { ...meta, data })
   }
@@ -519,6 +543,72 @@ await test('being removed from the organisation in use moves the person to one t
   await useServer.getState().refresh()
   await new Promise((r) => setTimeout(r, 50))
   assert.equal(useServer.getState().orgId, 'org-2')
+})
+
+await test('switching organisation twice quickly ends in the second one, with its own role and workspace, when the first answers last', async () => {
+  fresh()
+  server.second = true
+  server.third = true
+  server.role2 = 'owner'
+  server.role3 = 'viewer'
+  server.signedIn = false
+  await useServer.getState().connect('')
+  await useServer.getState().signIn('alex', 'right password!')
+  await useServer.getState().selectOrg('org-1')
+  server.wsGets = []
+  server.infoDelay = { 'org-2': 80 }
+  const toTwo = useServer.getState().selectOrg('org-2')
+  await sleep(10)
+  const toThree = useServer.getState().selectOrg('org-3')
+  await Promise.all([toTwo, toThree])
+  await sleep(120)
+  const s = useServer.getState()
+  assert.equal(s.orgId, 'org-3')
+  assert.equal(s.info?.orgId, 'org-3', 'the info shown is the organisation in use')
+  assert.equal(s.role, 'viewer', 'the role is the one in the organisation in use, not the owner role of the one left')
+  assert.equal(status(), 'readonly', 'the workspace open is the viewer\'s, read-only')
+  assert.ok(server.wsGets.length > 0 && server.wsGets.every((o) => o === 'org-3'), `no workspace was loaded for the organisation that was switched away from (${server.wsGets.join(', ')})`)
+  assert.equal(s.conn()?.org, 'org-3')
+})
+
+await test('a 404 while polling does not switch away from an organisation the person is already switching to', async () => {
+  fresh()
+  server.second = true
+  server.third = true
+  server.signedIn = false
+  await useServer.getState().connect('')
+  await useServer.getState().signIn('alex', 'right password!')
+  await useServer.getState().selectOrg('org-1')
+  // An unsaved edit: leaving org-1 flushes it first, which takes a while.
+  addCluster('unsaved')
+  server.putDelay = 80
+  server.orgsDelay = 20
+  // Were the stale answer to open the first organisation left in the list, that one's slow info would land last and win.
+  server.infoDelay = { 'org-2': 150 }
+  server.member1 = false // removed by an administrator: the next poll gets a 404 and asks where the person still belongs
+  await useServer.getState().refresh()
+  const toThree = useServer.getState().selectOrg('org-3')
+  await toThree
+  await sleep(250)
+  const s = useServer.getState()
+  assert.equal(s.orgId, 'org-3', 'the organisation the person chose stays open')
+  assert.equal(s.role, 'viewer')
+  assert.equal(s.info?.orgId, 'org-3')
+})
+
+await test('the organisation\'s info read again just before a switch is not shown in the organisation switched to', async () => {
+  fresh()
+  server.third = true
+  server.signedIn = false
+  await useServer.getState().connect('')
+  await useServer.getState().signIn('alex', 'right password!')
+  await useServer.getState().selectOrg('org-1')
+  server.infoDelay = { 'org-1': 60 }
+  const again = useServer.getState().reloadInfo()
+  await useServer.getState().selectOrg('org-3')
+  await again
+  assert.equal(useServer.getState().orgId, 'org-3')
+  assert.equal(useServer.getState().info?.orgId, 'org-3')
 })
 
 assert.equal(SCHEMA_VERSION >= 3, true)

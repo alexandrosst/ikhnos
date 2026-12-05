@@ -151,6 +151,11 @@ let stateTag: { key: string; etag: string | undefined } | undefined
 // back to a caller that wants the one just entered, or that caller gets nothing (its result is dropped as stale).
 let refreshingKey: string | undefined
 let boostTimer: ReturnType<typeof setTimeout> | undefined
+// Which switch of organisation is the newest: activate() takes the next number and stops after any await at which it is no longer the
+// newest. Without it, switching twice quickly let the first switch, whose answers came back last, write its organisation's info and role
+// over the second one's and start its workspace, so the page showed one organisation with another's role and shared topology.
+// Leaving (sign-out, disconnect, an ended session) takes a number too, so a switch still in flight does not reopen what was just left.
+let activation = 0
 
 export const useServer = create<ServerStore>((set, get) => {
   const wipeLocal = () => {
@@ -162,7 +167,10 @@ export const useServer = create<ServerStore>((set, get) => {
 
   /** Make one organisation the one in use: load its info, its shared workspace, then what its agents found. */
   const activate = async (orgId: string | undefined) => {
+    const mine = ++activation
+    const superseded = () => mine !== activation
     await useWorkspace.getState().stop(true)
+    if (superseded()) return
     const { url, orgs } = get()
     const org = orgs.find((o) => o.id === orgId)
     if (!org) {
@@ -188,10 +196,20 @@ export const useServer = create<ServerStore>((set, get) => {
     write(ORG_KEY, org.id)
     const c: Conn = { url, org: org.id }
     set({ orgId: org.id, role: org.role, state: undefined, info: undefined, error: undefined })
-    const info = await api.info(c)
+    let info: ServerInfo
+    try {
+      info = await api.info(c)
+    } catch (e) {
+      // A failure for an organisation already left behind says nothing about the one in use now.
+      if (superseded()) return
+      throw e
+    }
+    if (superseded()) return
     set({ info, role: info.role, status: 'connected' })
     await useWorkspace.getState().start(c, atLeast(info.role, 'editor'))
+    if (superseded()) return
     await get().refresh()
+    if (superseded()) return
     void useSettings.getState().load(c)
   }
 
@@ -220,6 +238,7 @@ export const useServer = create<ServerStore>((set, get) => {
   }
 
   const leave = async (flush: boolean) => {
+    activation++
     await useWorkspace.getState().stop(flush)
   }
 
@@ -405,9 +424,13 @@ export const useServer = create<ServerStore>((set, get) => {
 
     reloadOrgs: async (prefer) => {
       const c = { url: get().url }
+      const started = activation
       try {
         const orgs = await api.orgs(c)
         set({ orgs })
+        // A switch (or a sign-out) while the list was being read has already decided which organisation is open: this answer, about
+        // the one in use when it was asked for (say a 404 while polling it), must not switch away from it or overwrite its role.
+        if (started !== activation) return
         const cur = get().orgId
         const want = prefer ?? (orgs.some((o) => o.id === cur) ? cur : orgs[0]?.id)
         if (want !== cur) await activate(want)
@@ -603,7 +626,10 @@ export const useServer = create<ServerStore>((set, get) => {
       const c = get().conn()
       if (get().status !== 'connected' || !c || !get().orgId) return
       try {
-        set({ info: await api.info(c) })
+        const info = await api.info(c)
+        // The organisation may have been switched while this was read: its info must not be shown as the one now in use.
+        if (get().conn()?.org !== c.org) return
+        set({ info })
       } catch {
         // the copy already held stays; the next poll or sign-in reads it again
       }
