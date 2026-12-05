@@ -322,10 +322,6 @@ telemetry:
       enabled: false
       interval: 30s
       source: builtin
-  networkLatency:
-    metrics:
-      enabled: false
-      source: builtin
   nodeRuntime:
     metrics:
       enabled: false

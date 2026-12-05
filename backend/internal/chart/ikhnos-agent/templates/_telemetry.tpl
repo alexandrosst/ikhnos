@@ -45,7 +45,7 @@
 {{- define "agent.telemetryClusterEnabled" -}}
 {{- include "agent.telemetryDefaults" . -}}
 {{- $t := .Values.telemetry -}}
-{{- if or $t.energy.metrics.enabled $t.accelerators.metrics.enabled $t.kubernetesState.metrics.enabled $t.kubernetesEvents.logs.enabled $t.applicationMetrics.metrics.enabled $t.applicationLogs.logs.enabled $t.traces.traces.enabled $t.networkLatency.metrics.enabled $t.clusterLinks.metrics.enabled -}}true{{- end -}}
+{{- if or $t.energy.metrics.enabled $t.accelerators.metrics.enabled $t.kubernetesState.metrics.enabled $t.kubernetesEvents.logs.enabled $t.applicationMetrics.metrics.enabled $t.applicationLogs.logs.enabled $t.traces.traces.enabled $t.clusterLinks.metrics.enabled -}}true{{- end -}}
 {{- end -}}
 {{- define "agent.telemetryEnabled" -}}
 {{- if or (include "agent.telemetryHostEnabled" .) (include "agent.telemetryClusterEnabled" .) -}}true{{- end -}}
@@ -68,7 +68,7 @@
 
 {{- define "agent.telemetryOtlpReceiverEnabled" -}}
 {{- $t := .Values.telemetry -}}
-{{- if or $t.applicationMetrics.metrics.enabled $t.applicationLogs.logs.enabled $t.traces.traces.enabled $t.networkLatency.metrics.enabled -}}true{{- end -}}
+{{- if or $t.applicationMetrics.metrics.enabled $t.applicationLogs.logs.enabled $t.traces.traces.enabled -}}true{{- end -}}
 {{- end -}}
 
 {{/* A duration written as the chart's values write them ("90s", "1m30s", "100ms", "2h") in milliseconds; 0 for "0", "" or anything else.
@@ -82,7 +82,7 @@
 {{- end -}}
 
 {{/* Validates the parts of telemetry that cross signals: an export endpoint is required once anything
-     is enabled, and networkLatency has nothing to re-emit unless the underlying measurement is itself on. */}}
+     is enabled. */}}
 {{- define "agent.telemetryValidate" -}}
 {{- include "agent.telemetryDefaults" . -}}
 {{- include "agent.telemetryHostValidate" . -}}
@@ -193,9 +193,6 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- end -}}
-{{- if and .Values.telemetry.networkLatency.metrics.enabled (not .Values.measurements.enabled) -}}
-{{- fail "telemetry.networkLatency.metrics.enabled requires measurements.enabled: true - there is nothing to re-emit otherwise" -}}
 {{- end -}}
 {{- if and .Values.telemetry.energy.metrics.enabled (eq .Values.telemetry.energy.metrics.source "existing") (not .Values.telemetry.energy.metrics.existing.prometheusEndpoint) -}}
 {{- fail "telemetry.energy.metrics.source=existing requires telemetry.energy.metrics.existing.prometheusEndpoint" -}}
@@ -312,7 +309,7 @@
                             name k8sattributes put on the record); listed with no names keeps nothing of it.
                             Workload names are restricted to [a-z0-9-] by values.schema.json for the same
                             no-escaping reason.
-       exempt               appended to every condition (networkLatency's standing exemption)
+       exempt               appended to every condition (what a filter must never drop, such as a Node's events)
        guard                true for infrastructure signals: a record carrying no namespace at all (a node, the
                             host's own CPU) is never dropped, only one whose namespace is out of scope.
                             Application signals: with a namespaces allow-list a record with no namespace is dropped (it
@@ -703,7 +700,6 @@ client_ca_file: /receiver-tls/{{ . }}
 {{- if $t.accelerators.metrics.enabled }}{{ $n = append $n "accelerators" }}{{ end -}}
 {{- if $t.kubernetesState.metrics.enabled }}{{ $n = append $n "kubernetesState" }}{{ end -}}
 {{- if $t.nodeRuntime.metrics.enabled }}{{ $n = append $n "nodeRuntime" }}{{ end -}}
-{{- if $t.networkLatency.metrics.enabled }}{{ $n = append $n "networkLatency" }}{{ end -}}
 {{- if $t.clusterLinks.metrics.enabled }}{{ $n = append $n "clusterLinks" }}{{ end -}}
 {{- if $t.applicationMetrics.metrics.enabled }}{{ $n = append $n "applicationMetrics" }}{{ end -}}
 {{- if $t.systemLogs.logs.enabled }}{{ $n = append $n "systemLogs" }}{{ end -}}
@@ -819,7 +815,7 @@ livenessProbe:
 {{- $host := or (eq .scope "host") (eq .scope "all") -}}
 {{- $cluster := or (eq .scope "cluster") (eq .scope "all") -}}
 {{- $l := list -}}
-{{- if or (and $host (or $t.resourceUsage.metrics.enabled $t.nodeRuntime.metrics.enabled)) (and $cluster (or $t.energy.metrics.enabled $t.accelerators.metrics.enabled $t.kubernetesState.metrics.enabled $t.applicationMetrics.metrics.enabled $t.networkLatency.metrics.enabled $t.clusterLinks.metrics.enabled)) -}}{{- $l = append $l "metrics" -}}{{- end -}}
+{{- if or (and $host (or $t.resourceUsage.metrics.enabled $t.nodeRuntime.metrics.enabled)) (and $cluster (or $t.energy.metrics.enabled $t.accelerators.metrics.enabled $t.kubernetesState.metrics.enabled $t.applicationMetrics.metrics.enabled $t.clusterLinks.metrics.enabled)) -}}{{- $l = append $l "metrics" -}}{{- end -}}
 {{- if or (and $host $t.systemLogs.logs.enabled) (and $cluster (or $t.kubernetesEvents.logs.enabled $t.applicationLogs.logs.enabled)) -}}{{- $l = append $l "logs" -}}{{- end -}}
 {{- if and $cluster $t.traces.traces.enabled -}}{{- $l = append $l "traces" -}}{{- end -}}
 {{- toJson $l -}}

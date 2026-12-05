@@ -288,24 +288,6 @@ describe('TelemetryPanel with a regional operator destination', () => {
     expect(screen.getByTestId('tp-operator-command').textContent).toContain('kubectl create secret generic op-eu-export-mtls')
   })
 
-  test('whether path measurements run on the agent is sent with the draft, since network latency reports nothing without them', async () => {
-    const diagnostics = {
-      reportedAt: '2026-10-06T12:09:00Z', agentVersion: '1', uptimeSeconds: 1, installedTier: 2, approvedTier: 2, effectiveTier: 2, pausedCollectors: [], excludedNamespaces: 0,
-      collectors: [{ name: 'measure', enabled: true }], informers: [], problems: [], installedTelemetry: [],
-    } as unknown as React.ComponentProps<typeof TelemetryPanel>['diagnostics']
-    const user = userEvent.setup()
-    render(
-      <MemoryRouter>
-        <TelemetryPanel standalone testIdPrefix="tp" agentId="agent-1" clusterId="cl-1" diagnostics={diagnostics} />
-      </MemoryRouter>,
-    )
-    await pickOperator(user)
-    await toRun(user)
-    await user.click(await generateButton())
-    await screen.findByTestId('tp-operator-command')
-    expect(getTelemetryIntentCommand).toHaveBeenCalledWith(CONN, 'ti-1', expect.objectContaining({ measurementsOn: true }))
-  })
-
   test('a draft the server finds unfit to write is shown as it says, with no command', async () => {
     getTelemetryIntentCommand.mockResolvedValue(answer({ command: undefined, installFragment: '', secretCommands: [], problems: ['Traces sampling must be between 0 and 100'] }))
     const user = userEvent.setup()

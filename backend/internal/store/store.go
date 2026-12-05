@@ -336,7 +336,7 @@ const (
 
 // SignalGrant is one telemetry signal a TelemetryIntent asks an agent's bundled local operator (the
 // OTel-collector telemetry extractors in the ikhnos-agent chart) to collect. ID matches the frontend's
-// TELEMETRY_SIGNALS vocabulary (resourceUsage, energy, kubernetesState, nodeRuntime, networkLatency,
+// TELEMETRY_SIGNALS vocabulary (resourceUsage, energy, kubernetesState, nodeRuntime, clusterLinks,
 // applicationMetrics, systemLogs, kubernetesEvents, applicationLogs, traces, accelerators) but is opaque
 // to this package - nothing here validates it against that list. Source says where the grant came from:
 // "builtin" (a signal the chart turns on by default), "existing" (already running before this intent), or

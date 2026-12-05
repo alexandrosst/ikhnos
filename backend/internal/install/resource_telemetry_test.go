@@ -13,7 +13,7 @@ import (
 // the Helm values a resource's telemetry makes are the values the panel's command states, for drafts that use every part of it.
 
 func drafts() map[string]Telemetry {
-	all := Signals{ResourceUsage: true, Energy: true, KubernetesState: true, NodeRuntime: true, NetworkLatency: true, ClusterLinks: true,
+	all := Signals{ResourceUsage: true, Energy: true, KubernetesState: true, NodeRuntime: true, ClusterLinks: true,
 		ApplicationMetrics: true, SystemLogs: true, KubernetesEvents: true, ApplicationLogs: true, Traces: true, Accelerators: true}
 	scoped := valid()
 	scoped.Signals = Signals{ApplicationMetrics: true, ApplicationLogs: true, Traces: true, KubernetesEvents: true}
@@ -64,10 +64,10 @@ func TestTheValuesOfAResourcesTelemetryAreTheValuesOfThePanelsCommand(t *testing
 			if err := json.Unmarshal(b, &back); err != nil {
 				t.Fatal(err)
 			}
-			if p := back.Problems(2, true); len(p) > 0 {
+			if p := back.Problems(2); len(p) > 0 {
 				t.Fatalf("%v\n%s", p, b)
 			}
-			got, err := back.Values(2, true)
+			got, err := back.Values(2)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestTurningTelemetryOffIsAResourceWithNone(t *testing.T) {
 		t.Fatalf("%v %v", r, err)
 	}
 	// And a resource whose signals are all off installs nothing of telemetry.
-	vs, err := ResourceTelemetry{}.Values(2, false)
+	vs, err := ResourceTelemetry{}.Values(2)
 	if err != nil || len(vs) != 0 {
 		t.Fatalf("%v %v", vs, err)
 	}
@@ -129,26 +129,24 @@ func TestWhatAResourceCannotStateIsRefusedInWordsThatSendThePersonToHelm(t *test
 
 func TestAResourceThatAsksForWhatTheAgentCannotDoIsRefused(t *testing.T) {
 	ok := ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: &ResourceDestination{Endpoint: "otel.example.com:4317"}}
-	if p := ok.Problems(0, false); len(p) != 0 {
+	if p := ok.Problems(0); len(p) != 0 {
 		t.Fatalf("%v", p)
 	}
 	for name, c := range map[string]struct {
-		r           ResourceTelemetry
-		tier        int
-		measurement bool
-		want        string
+		r    ResourceTelemetry
+		tier int
+		want string
 	}{
-		"no destination":                   {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}}, 2, false, "export endpoint is required"},
-		"cluster links below tier 2":       {ResourceTelemetry{Signals: ResourceSignals{ClusterLinks: true}, Destination: ok.Destination}, 1, false, "tier 2"},
-		"network latency without measures": {ResourceTelemetry{Signals: ResourceSignals{NetworkLatency: true}, Destination: ok.Destination}, 2, false, "path measurements"},
-		"a source nobody knows":            {ResourceTelemetry{Signals: ResourceSignals{Energy: true}, Energy: &ResourceSource{Kind: "mystery"}, Destination: ok.Destination}, 2, false, "energy.kind"},
-		"a protocol nobody knows":          {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: &ResourceDestination{Endpoint: "x:1", Protocol: "carrier-pigeon"}}, 2, false, "protocol"},
-		"a debug level nobody knows":       {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: ok.Destination, Processing: &ResourceProcessing{Debug: "loud"}}, 2, false, "debug"},
-		"a hostile endpoint":               {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: &ResourceDestination{Endpoint: "a b"}}, 2, false, "endpoint"},
-		"a tag under the reserved prefix":  {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: ok.Destination, Processing: &ResourceProcessing{Tags: []Tag{{Key: "ikhnos.x", Value: "1"}}}}, 2, false, "reserved"},
-		"a sampling percentage over 100":   {ResourceTelemetry{Signals: ResourceSignals{Traces: true}, Destination: ok.Destination, Processing: &ResourceProcessing{TracesSamplingPercent: pct(120)}}, 2, false, "between 0 and 100"},
+		"no destination":                  {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}}, 2, "export endpoint is required"},
+		"cluster links below tier 2":      {ResourceTelemetry{Signals: ResourceSignals{ClusterLinks: true}, Destination: ok.Destination}, 1, "tier 2"},
+		"a source nobody knows":           {ResourceTelemetry{Signals: ResourceSignals{Energy: true}, Energy: &ResourceSource{Kind: "mystery"}, Destination: ok.Destination}, 2, "energy.kind"},
+		"a protocol nobody knows":         {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: &ResourceDestination{Endpoint: "x:1", Protocol: "carrier-pigeon"}}, 2, "protocol"},
+		"a debug level nobody knows":      {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: ok.Destination, Processing: &ResourceProcessing{Debug: "loud"}}, 2, "debug"},
+		"a hostile endpoint":              {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: &ResourceDestination{Endpoint: "a b"}}, 2, "endpoint"},
+		"a tag under the reserved prefix": {ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: ok.Destination, Processing: &ResourceProcessing{Tags: []Tag{{Key: "ikhnos.x", Value: "1"}}}}, 2, "reserved"},
+		"a sampling percentage over 100":  {ResourceTelemetry{Signals: ResourceSignals{Traces: true}, Destination: ok.Destination, Processing: &ResourceProcessing{TracesSamplingPercent: pct(120)}}, 2, "between 0 and 100"},
 	} {
-		p := c.r.Problems(c.tier, c.measurement)
+		p := c.r.Problems(c.tier)
 		if len(p) == 0 || !strings.Contains(strings.Join(p, "; "), c.want) {
 			t.Errorf("%s: %v (wanted %q)", name, p, c.want)
 		}
@@ -184,7 +182,7 @@ func TestEveryFieldOfThePanelsTelemetryIsOnTheResourceOrIsSaidNotToBe(t *testing
 		resource reflect.Type
 		not      []string
 	}{
-		{"Telemetry", reflect.TypeOf(Telemetry{}), reflect.TypeOf(ResourceTelemetry{}), []string{"kept", "hadTelemetry", "measurementsOn"}},
+		{"Telemetry", reflect.TypeOf(Telemetry{}), reflect.TypeOf(ResourceTelemetry{}), []string{"kept", "hadTelemetry"}},
 		{"Signals", reflect.TypeOf(Signals{}), reflect.TypeOf(ResourceSignals{}), nil},
 		{"Source", reflect.TypeOf(Source{}), reflect.TypeOf(ResourceSource{}), nil},
 		{"Accelerators", reflect.TypeOf(Accelerators{}), reflect.TypeOf(ResourceAccelerators{}), nil},
@@ -242,12 +240,12 @@ func TestAnOperatorDestinationIsOnAResourceAsMutualTLSWhenTheServerSaysHowToReac
 	if d.Protocol != "" || d.Insecure || d.AuthSecret != "" {
 		t.Errorf("what an earlier destination left in the draft reached the resource: %+v", d)
 	}
-	if p := r.Problems(2, true); len(p) != 0 {
+	if p := r.Problems(2); len(p) != 0 {
 		t.Fatalf("the resource is refused: %v", p)
 	}
 
 	// The release the controller installs states the same as the server's own command does for an operator.
-	vals, err := r.Values(2, true)
+	vals, err := r.Values(2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,11 +270,11 @@ func TestAnOperatorDestinationIsOnAResourceAsMutualTLSWhenTheServerSaysHowToReac
 
 func TestAnMTLSDestinationOfAResourceNeedsItsSecretAndEndpoint(t *testing.T) {
 	r := ResourceTelemetry{Signals: ResourceSignals{ResourceUsage: true}, Destination: &ResourceDestination{Endpoint: "x:4317", MTLS: &ResourceMTLS{}}}
-	if p := r.Problems(0, false); len(p) == 0 || !strings.Contains(strings.Join(p, " "), "mtls.secretName") {
+	if p := r.Problems(0); len(p) == 0 || !strings.Contains(strings.Join(p, " "), "mtls.secretName") {
 		t.Errorf("an mTLS destination without a Secret is accepted: %v", p)
 	}
 	r.Destination = &ResourceDestination{MTLS: &ResourceMTLS{SecretName: "s"}}
-	if p := r.Problems(0, false); len(p) == 0 {
+	if p := r.Problems(0); len(p) == 0 {
 		t.Errorf("an mTLS destination without an endpoint is accepted")
 	}
 }

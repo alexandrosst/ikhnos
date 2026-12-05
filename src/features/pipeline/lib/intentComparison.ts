@@ -26,8 +26,8 @@ export interface IntentDifference {
 
 const signalLabel = (id: string) => TELEMETRY_SIGNALS.find((s) => s.id === id)?.label ?? id
 const signalModality = (id: string): Modality | undefined => TELEMETRY_SIGNALS.find((s) => s.id === id)?.modality
-/** A signal the chart has nothing that emits: never offered and never asked for, so it is no difference when one side lists it. */
-const emitsNothing = (id: string) => !!TELEMETRY_SIGNALS.find((s) => s.id === id)?.noEmitter
+/** A signal this page does not know, such as the retired networkLatency an older intent or install may still list: no difference either way. */
+const unknown = (id: string) => !TELEMETRY_SIGNALS.some((s) => s.id === id)
 const list = (ids: string[]) => ids.map(signalLabel).join(', ')
 
 /** An address as it is compared: without a scheme or trailing slash, in lower case. */
@@ -59,8 +59,8 @@ const MODALITY_WORDS: Record<Modality, string> = { metrics: 'metrics', logs: 'lo
 const andList = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 function signalDifferences(intent: TelemetryIntent, installed: string[]): IntentDifference[] {
-  const asked = intent.signals.map((s) => s.id).filter((id) => !emitsNothing(id))
-  const have = installed.filter((id) => !emitsNothing(id))
+  const asked = intent.signals.map((s) => s.id).filter((id) => !unknown(id))
+  const have = installed.filter((id) => !unknown(id))
   const missing = asked.filter((id) => !have.includes(id))
   const extra = have.filter((id) => !asked.includes(id))
   const out: IntentDifference[] = []

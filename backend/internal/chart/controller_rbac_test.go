@@ -88,11 +88,10 @@ func (c choice) String() string {
 	return fmt.Sprintf("tier %d probe=%v flow=%v measure=%v purge=%v telemetry=%v", c.tier, c.nodeProbe, c.flow, c.measure, c.purge, c.telemetry)
 }
 
-// everyTelemetry is a resource's telemetry with every signal the choice can have on: cluster links need the traffic observer's tier,
-// and network latency the measurements.
+// everyTelemetry is a resource's telemetry with every signal the choice can have on: cluster links need the traffic observer's tier.
 func everyTelemetry(c choice) *install.ResourceTelemetry {
 	return &install.ResourceTelemetry{
-		Signals: install.ResourceSignals{ResourceUsage: true, Energy: true, KubernetesState: true, NodeRuntime: true, NetworkLatency: c.measure, ClusterLinks: c.tier >= 2,
+		Signals: install.ResourceSignals{ResourceUsage: true, Energy: true, KubernetesState: true, NodeRuntime: true, ClusterLinks: c.tier >= 2,
 			ApplicationMetrics: true, SystemLogs: true, KubernetesEvents: true, ApplicationLogs: true, Traces: true, Accelerators: true},
 		ClusterLinks: &install.ResourceClusterLinks{Probe: true, Throughput: true},
 		// Reached over mutual TLS, which makes the agent chart add the Role that lets the agent renew the certificate in the Secret.

@@ -23,7 +23,6 @@ type Signals struct {
 	Energy             bool `json:"energy"`
 	KubernetesState    bool `json:"kubernetesState"`
 	NodeRuntime        bool `json:"nodeRuntime"`
-	NetworkLatency     bool `json:"networkLatency"`
 	ClusterLinks       bool `json:"clusterLinks"`
 	ApplicationMetrics bool `json:"applicationMetrics"`
 	SystemLogs         bool `json:"systemLogs"`
@@ -33,9 +32,16 @@ type Signals struct {
 	Accelerators       bool `json:"accelerators"`
 }
 
+// RetiredTelemetryKeys are the keys of a telemetry draft, under the dotted path where the draft is in a request, that an earlier version
+// wrote and nothing reads any more: the network-latency signal, which nothing emitted, and whether path measurements were on, which only
+// that signal needed. An open page of that version still sends them; a request read strictly drops them first (httpkit.DecodeWithout).
+func RetiredTelemetryKeys(under string) []string {
+	return []string{under + ".signals.networkLatency", under + ".measurementsOn"}
+}
+
 // Any is whether a signal is on: the destination, and every setting about how telemetry is processed, matter only then.
 func (s Signals) Any() bool {
-	return s.ResourceUsage || s.Energy || s.KubernetesState || s.NodeRuntime || s.NetworkLatency || s.ClusterLinks ||
+	return s.ResourceUsage || s.Energy || s.KubernetesState || s.NodeRuntime || s.ClusterLinks ||
 		s.ApplicationMetrics || s.SystemLogs || s.KubernetesEvents || s.ApplicationLogs || s.Traces || s.Accelerators
 }
 
@@ -43,7 +49,7 @@ func (s Signals) Any() bool {
 func (s Signals) Modalities() map[Modality]bool {
 	on := map[Modality]bool{}
 	for m, b := range map[Modality][]bool{
-		Metrics: {s.ResourceUsage, s.Energy, s.KubernetesState, s.NodeRuntime, s.NetworkLatency, s.ClusterLinks, s.ApplicationMetrics, s.Accelerators},
+		Metrics: {s.ResourceUsage, s.Energy, s.KubernetesState, s.NodeRuntime, s.ClusterLinks, s.ApplicationMetrics, s.Accelerators},
 		Logs:    {s.SystemLogs, s.KubernetesEvents, s.ApplicationLogs},
 		Traces:  {s.Traces},
 	} {
@@ -215,9 +221,6 @@ type Telemetry struct {
 	// HadTelemetry is whether the install already has telemetry configured. Only then does the command have something to clear: a
 	// setting it does not name keeps its old value, so every signal is stated, and an unset route is stated empty.
 	HadTelemetry bool `json:"hadTelemetry"`
-	// MeasurementsOn is whether the path-measurements collector is, or will be, on, when the caller controls that; nil when it does
-	// not. Network latency re-emits those measurements and reports nothing without them.
-	MeasurementsOn *bool `json:"measurementsOn"`
 }
 
 func (t Telemetry) kept(group string) bool {
@@ -286,7 +289,6 @@ var signalFlags = []string{
 	"telemetry.energy.metrics.enabled",
 	"telemetry.kubernetesState.metrics.enabled",
 	"telemetry.nodeRuntime.metrics.enabled",
-	"telemetry.networkLatency.metrics.enabled",
 	"telemetry.clusterLinks.metrics.enabled",
 	// The prober needs the metrics switch above: left on while that goes off, the chart would refuse to render.
 	"telemetry.clusterLinks.probe.enabled",

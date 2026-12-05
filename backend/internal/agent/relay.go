@@ -68,7 +68,6 @@ type fullSignals struct {
 	Energy             bool `json:"energy"`
 	KubernetesState    bool `json:"kubernetesState"`
 	NodeRuntime        bool `json:"nodeRuntime"`
-	NetworkLatency     bool `json:"networkLatency"`
 	ClusterLinks       bool `json:"clusterLinks"`
 	ApplicationMetrics bool `json:"applicationMetrics"`
 	SystemLogs         bool `json:"systemLogs"`
@@ -149,7 +148,7 @@ func requestOf(c *ikhnosv1.Config) *relay.Request {
 	if s := t.Signals; s != nil {
 		out.Signals = &relay.Signals{
 			ResourceUsage: s.ResourceUsage, Energy: s.Energy, KubernetesState: s.KubernetesState, NodeRuntime: s.NodeRuntime,
-			NetworkLatency: s.NetworkLatency, ClusterLinks: s.ClusterLinks, ApplicationMetrics: s.ApplicationMetrics, SystemLogs: s.SystemLogs,
+			ClusterLinks: s.ClusterLinks, ApplicationMetrics: s.ApplicationMetrics, SystemLogs: s.SystemLogs,
 			KubernetesEvents: s.KubernetesEvents, ApplicationLogs: s.ApplicationLogs, Traces: s.Traces, Accelerators: s.Accelerators,
 		}
 	}

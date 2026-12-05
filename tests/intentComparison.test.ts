@@ -28,8 +28,10 @@ test('compareIntent: a signal asked for and not installed, and one installed and
   const d = compareIntent(asked, ['resourceUsage', 'systemLogs'], undefined)
   assert.deepEqual(d.map((x) => x.text), ['Asked for Traces, Energy, which are not installed', 'Running System logs, which was not asked for'])
   assert.equal(differenceSentence(d), 'Asked for Traces, Energy, which are not installed. Running System logs, which was not asked for.')
-  // A signal the chart has nothing that emits is on neither side's account.
+  // A signal this page does not know (the retired networkLatency, which an older intent or install may still list) is on neither side's account.
   assert.deepEqual(compareIntent(intent(), [...both, 'networkLatency'], undefined), [])
+  const old = intent()
+  assert.deepEqual(compareIntent({ ...old, signals: [...old.signals, { id: 'networkLatency', source: 'builtin' }] } as never, both, undefined), [])
 })
 
 test('compareIntent: the destination, with the operator receiver or the dialled address accepted for an operator', () => {

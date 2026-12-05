@@ -59,7 +59,6 @@ type Signals struct {
 	Energy             bool `json:"energy,omitempty"`
 	KubernetesState    bool `json:"kubernetesState,omitempty"`
 	NodeRuntime        bool `json:"nodeRuntime,omitempty"`
-	NetworkLatency     bool `json:"networkLatency,omitempty"`
 	ClusterLinks       bool `json:"clusterLinks,omitempty"`
 	ApplicationMetrics bool `json:"applicationMetrics,omitempty"`
 	SystemLogs         bool `json:"systemLogs,omitempty"`

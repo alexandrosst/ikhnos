@@ -720,7 +720,9 @@ message TelemetrySignals {
   bool energy = 2;
   bool kubernetes_state = 3;
   bool node_runtime = 4;
-  bool network_latency = 5;
+  // 5 was a network-latency signal that nothing emitted; reserved so an older peer that still sends it is read without error.
+  reserved 5;
+  reserved "network_latency";
   bool cluster_links = 6;
   bool application_metrics = 7;
   bool system_logs = 8;
@@ -1309,8 +1311,8 @@ message Diagnostics {
   // Namespaces the agent's own install leaves out by name (count only; the names stay in the cluster).
   uint32 own_excluded_namespaces = 16;
   // Telemetry signals this install's chart enables (telemetry.*.enabled in the Helm values), by name: e.g.
-  // "resourceUsage", "energy", "kubernetesState", "nodeRuntime", "networkLatency", "applicationMetrics",
-  // "systemLogs", "kubernetesEvents", "applicationLogs", "traces". Purely informational, exactly like
+  // "resourceUsage", "energy", "kubernetesState", "nodeRuntime", "applicationMetrics", "systemLogs",
+  // "kubernetesEvents", "applicationLogs", "traces". Purely informational, exactly like
   // installed_tier above: a Helm-values-only ceiling this server can never push or change, reported so the
   // UI can show what telemetry is actually installed without a live control-plane channel for it. Empty:
   // no telemetry signal is enabled, or an agent older than this field.

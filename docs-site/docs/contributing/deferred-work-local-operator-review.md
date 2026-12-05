@@ -18,7 +18,6 @@ printed commands that were deliberately not changed. Merge into `deferred-work.m
 - **Scope spoofing.** Namespace identity comes from the pod that sent the data (k8sattributes by source address); an
   application can still claim another namespace in its own payload. Records k8sattributes cannot attribute (hostNetwork
   pods) pass an exclude-only scope.
-- **`networkLatency` has no emitter** in the Go code; enabling it re-emits nothing.
 - **Redaction pattern `.*token.*`** is broader than intended and also redacts attributes such as `token_count`.
 - **Replicas > 1 on the regional operator** need a rollout strategy decision (RollingUpdate plus PDB are rendered;
   per-replica queues are not shared).

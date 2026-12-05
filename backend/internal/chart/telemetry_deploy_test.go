@@ -175,9 +175,6 @@ func TestSingleSignalIntentsDeployOnlyTheirOwnExtractors(t *testing.T) {
 			// cluster collector only scrapes them: no workload of its own, no extra RBAC, no host access.
 			set: []string{"telemetry.clusterLinks.metrics.enabled=true", "flowObserver.enabled=true"}, objects: clusterObjs, rules: podsOnly,
 			ports: map[string][]int32{cp: {13133}}, receivers: map[string][]string{cluster: {"prometheus/infra"}}},
-		"networkLatency": {
-			set: []string{"telemetry.networkLatency.metrics.enabled=true", "measurements.enabled=true"}, objects: withOTLP, rules: podsOnly,
-			ports: map[string][]int32{cp: {4317, 4318, 13133}}, receivers: map[string][]string{cluster: {"otlp"}}},
 	}
 	for name, w := range cases {
 		t.Run(name, func(t *testing.T) {

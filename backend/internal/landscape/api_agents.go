@@ -319,7 +319,8 @@ func (h *API) setAgentConsent(w http.ResponseWriter, r *http.Request) {
 // administrator. The answer is the request next to what the cluster said became of it (AgentDoc.Telemetry).
 func (h *API) setAgentTelemetry(w http.ResponseWriter, r *http.Request) {
 	var req setAgentTelemetryRequest
-	if err := httpkit.Decode(r, &req); err != nil {
+	// The network-latency signal is gone (nothing emitted it); a page of the version that still listed it sends it, as false.
+	if err := httpkit.DecodeWithout(r, &req, "signals.networkLatency"); err != nil {
 		h.fail(w, r, err)
 		return
 	}

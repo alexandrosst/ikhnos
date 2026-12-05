@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { activeLanes, cleanTags, isKept, keepAsInstalled, combinedScope, destinationReady, emptyExportTarget, startLanes, withLane, laneView, emptyScopeOverride, emptyTelemetry, scopeOverlap, scopeTag, tagProblems, TAG_LIMIT, keptSummary, telemetryActive, telemetryProblems, workloadProblems, type ScopeOverrideInput, type TelemetryInput } from '../src/lib/install'
 import { newProcessorEntry, processorBody, processorProblems } from '../src/lib/processorCatalog'
-import { PICKABLE_SIGNALS, applyIntentPreset, describeTelemetryChanges, linkOptionsRunning, parseRoutedDestination, seedTelemetryFromInstalled, telemetrySecrets, TELEMETRY_CREDENTIAL_VAR, TELEMETRY_INTENT_PRESETS, TELEMETRY_SIGNALS } from '../src/lib/consent'
+import { applyIntentPreset, describeTelemetryChanges, linkOptionsRunning, parseRoutedDestination, seedTelemetryFromInstalled, telemetrySecrets, TELEMETRY_CREDENTIAL_VAR, TELEMETRY_INTENT_PRESETS, TELEMETRY_SIGNALS } from '../src/lib/consent'
 import { EXPORT_PRESETS, unsupportedDestinationNote } from '../src/lib/exportPresets'
 import { telemetrySpec } from '../src/lib/telemetrySpec'
 
@@ -21,7 +21,7 @@ test('every signal in the catalog is a real TelemetryInput boolean field', () =>
   }
   assert.deepEqual(TELEMETRY_SIGNALS.map((s) => s.id).sort(), [
     'accelerators', 'applicationLogs', 'applicationMetrics', 'energy', 'kubernetesEvents', 'kubernetesState',
-    'clusterLinks', 'networkLatency', 'nodeRuntime', 'resourceUsage', 'systemLogs', 'traces',
+    'clusterLinks', 'nodeRuntime', 'resourceUsage', 'systemLogs', 'traces',
   ].sort())
 })
 
@@ -64,12 +64,6 @@ test('an existing Prometheus endpoint is a host and a port: a scheme or a path s
   assert.match(telemetryProblems(g).join(), /host and port only/)
 })
 
-test('network latency without path measurements is flagged, but only when the caller says measurements are off', () => {
-  const t: TelemetryInput = { ...emptyTelemetry, networkLatency: true, exportEndpoint: 'x:4317' }
-  assert.deepEqual(telemetryProblems(t, false), ['Network latency re-emits the path measurements extra, so turn that on too, or it will report nothing'])
-  assert.equal(telemetryProblems(t, true).length, 0)
-  assert.equal(telemetryProblems(t).length, 0, 'unknown (undefined) is not treated as off')
-})
 
 test('traces sampling out of range is a problem', () => {
   const t: TelemetryInput = { ...emptyTelemetry, traces: true, exportEndpoint: 'x:4317', tracesSamplingPercent: 150 }
@@ -101,10 +95,7 @@ test('intent presets set every signal to exactly their combination, and leave ev
 
   const debugAll = TELEMETRY_INTENT_PRESETS.find((p) => p.id === 'debug-everything')!
   const everything = applyIntentPreset(emptyTelemetry, debugAll)
-  for (const s of PICKABLE_SIGNALS) assert.equal((everything as unknown as Record<string, boolean>)[s.id], true, `${s.id} should be on for debug-everything`)
-  // The network-latency signal has no emitter behind it yet: no preset turns it on, and nothing offers it.
-  assert.equal(everything.networkLatency, false)
-  assert.ok(!PICKABLE_SIGNALS.some((s) => s.id === 'networkLatency'))
+  for (const s of TELEMETRY_SIGNALS) assert.equal((everything as unknown as Record<string, boolean>)[s.id], true, `${s.id} should be on for debug-everything`)
 })
 
 test('every export preset resolves to the existing generic export.otlp shape (no destination-specific export mode)', () => {
@@ -136,6 +127,16 @@ test('seeding from installedTelemetry turns on exactly the reported signals, not
   assert.deepEqual(seedTelemetryFromInstalled([]), emptyTelemetry, 'nothing installed seeds exactly the fresh-install defaults')
 })
 
+test('an older install that still reports the retired networkLatency signal seeds and compares as if it did not', () => {
+  const seeded = seedTelemetryFromInstalled(['resourceUsage', 'networkLatency'])
+  assert.deepEqual(seeded, seedTelemetryFromInstalled(['resourceUsage']))
+  const config = { exportEndpoint: 'gw:4317', redactionEnabled: true, resourceDetectionEnabled: false }
+  const draft = seedTelemetryFromInstalled(['resourceUsage'], config)
+  const changes = describeTelemetryChanges(['resourceUsage', 'networkLatency'], config, draft)
+  assert.deepEqual(changes, describeTelemetryChanges(['resourceUsage'], config, draft))
+  assert.ok(!changes.some((c) => /latency/i.test(c)))
+})
+
 test('catalog metadata: every signal has a coherent layer/modality/scope, namespaceScopable only where it means something', () => {
   const known: Record<string, { layer: string; modality: string; scope: string }> = {
     resourceUsage: { layer: 'infrastructure', modality: 'metrics', scope: 'node' },
@@ -143,7 +144,6 @@ test('catalog metadata: every signal has a coherent layer/modality/scope, namesp
     kubernetesState: { layer: 'infrastructure', modality: 'metrics', scope: 'cluster' },
     nodeRuntime: { layer: 'infrastructure', modality: 'metrics', scope: 'node' },
     clusterLinks: { layer: 'infrastructure', modality: 'metrics', scope: 'cluster' },
-    networkLatency: { layer: 'infrastructure', modality: 'metrics', scope: 'cluster' },
     applicationMetrics: { layer: 'application', modality: 'metrics', scope: 'application' },
     systemLogs: { layer: 'infrastructure', modality: 'logs', scope: 'node' },
     kubernetesEvents: { layer: 'infrastructure', modality: 'logs', scope: 'cluster' },

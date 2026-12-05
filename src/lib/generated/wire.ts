@@ -2817,7 +2817,6 @@ export interface Signals {
   energy: boolean
   kubernetesState: boolean
   nodeRuntime: boolean
-  networkLatency: boolean
   clusterLinks: boolean
   applicationMetrics: boolean
   systemLogs: boolean
@@ -3008,7 +3007,6 @@ export interface Telemetry {
   owner: Owner
   kept: string[]
   hadTelemetry: boolean
-  measurementsOn: boolean | null
 }
 
 export interface TelemetryConfigDoc {
@@ -3065,7 +3063,6 @@ export interface TelemetrySignals {
   energy: boolean
   kubernetesState: boolean
   nodeRuntime: boolean
-  networkLatency: boolean
   clusterLinks: boolean
   applicationMetrics: boolean
   systemLogs: boolean

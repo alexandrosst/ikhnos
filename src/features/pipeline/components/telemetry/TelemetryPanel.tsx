@@ -14,7 +14,7 @@ import type { IntentControllerDoc, TelemetryRequestDoc } from '@/lib/generated/w
 import { askAvailability, newestRequest } from '@/lib/telemetryRequest'
 import { upgradeRequest, useAgentUpgradeCommand } from '@/lib/agentUpgrade'
 import { api, atLeast } from '@/lib/api'
-import { describeTelemetryChanges, extrasOf, linkOptionsRunning, measurementsRunning, telemetrySecrets, TELEMETRY_CREDENTIAL_VAR, seedTelemetryFromInstalled, TELEMETRY_SIGNALS, type AgentDiagnostics, type InstallInfo, type ReleaseTarget } from '@/lib/consent'
+import { describeTelemetryChanges, extrasOf, linkOptionsRunning, telemetrySecrets, TELEMETRY_CREDENTIAL_VAR, seedTelemetryFromInstalled, TELEMETRY_SIGNALS, type AgentDiagnostics, type InstallInfo, type ReleaseTarget } from '@/lib/consent'
 import { clearDraft, loadDraft, saveDraft } from '@/features/pipeline/lib/draftStore'
 import { keptSummary, telemetryActive, telemetryProblems, type TelemetryInput } from '@/lib/install'
 import { receiverAuthOf } from '@/features/pipeline/lib/operatorHealth'
@@ -137,13 +137,7 @@ function TelemetryPanelBody({
     setRestored(null)
     setDraft(seedTelemetryFromInstalled(installed, config, intent, links))
   }
-  const measurementsOn = measurementsRunning(d)
   const changes = useMemo(() => describeTelemetryChanges(installed, d?.installedTelemetryConfig, draft), [installed, d?.installedTelemetryConfig, draft])
-  // Without measurementsOn, the telemetryProblems check can never see
-  // the one validation rule that depends on it - a network-latency signal with measurements off - so the
-  // generated command used to build as if that problem didn't exist, silently disagreeing with the
-  // role="alert" warning TelemetryFields (right above, given the same measurementsOn) already shows for
-  // exactly that case.
   const conn = useConn()
   useEffect(() => {
     if (!agentId) return
@@ -165,13 +159,13 @@ function TelemetryPanelBody({
   // Whether the install has telemetry for the command to clear (a restored draft from before this was recorded has no such field).
   const hadTelemetry = draft.hadTelemetry || installed.length > 0 || !!config
   const turningOff = !telemetryActive(draft) && hadTelemetry
-  const problems = telemetryActive(draft) ? telemetryProblems(draft, measurementsOn) : []
+  const problems = telemetryActive(draft) ? telemetryProblems(draft) : []
   // The block to paste is written by the server from this request: the Secrets the credential flags name are created first, and a failure
   // there (credential variable unset) stops everything before anything is upgraded. Who this belongs to is stamped on everything it emits,
   // whatever the destination: the signed-in organisation and this agent's cluster, added here rather than asked for in the wizard.
   const upgradeAsk = useMemo(
-    () => upgradeRequest({ target, telemetry: { ...draft, hadTelemetry: hadTelemetry, resourceOrgId: conn.org ?? '', resourceClusterId: clusterId ?? '' }, measurementsOn }),
-    [draft, hadTelemetry, measurementsOn, conn.org, clusterId, target],
+    () => upgradeRequest({ target, telemetry: { ...draft, hadTelemetry: hadTelemetry, resourceOrgId: conn.org ?? '', resourceClusterId: clusterId ?? '' } }),
+    [draft, hadTelemetry, conn.org, clusterId, target],
   )
   const upgrade = useAgentUpgradeCommand(problems.length > 0 ? null : upgradeAsk)
   // An agent that a controller keeps is changed in its resource, not by helm: the same change is offered in both words. When the controller
@@ -214,13 +208,13 @@ function TelemetryPanelBody({
   const operatorMtls = !!operatorId && !draft.exportSplit && operatorAuth === 'mtls'
   const split = draft.exportSplit
   const commandDraft = split ? operatorCommandDraft(draft, undefined, authOf) : operatorMtls ? operatorCommandDraft(draft, 'mtls') : draft
-  const operatorSecrets = telemetrySecrets(commandDraft, measurementsOn, target)
-  const secrets = telemetrySecrets(draft, measurementsOn, target)
+  const operatorSecrets = telemetrySecrets(commandDraft, target)
+  const secrets = telemetrySecrets(draft, target)
   const needsCredential = split ? operatorSecrets.length > 0 : !operatorMtls && secrets.length > 0
-  const operatorProblems = telemetryActive(draft) ? telemetryProblems(commandDraft, measurementsOn) : []
+  const operatorProblems = telemetryActive(draft) ? telemetryProblems(commandDraft) : []
   // Everything the generated block depends on. It is stale the moment any of it differs from what it was
   // generated from, and then shows dimmed and uncopyable rather than a command that is wrong now.
-  const snapshot = useMemo(() => JSON.stringify({ draft, install, measurementsOn, agentId, operatorId, targetKey, namespace: target?.namespace, release: target?.release }), [draft, install, measurementsOn, agentId, operatorId, targetKey, target?.namespace, target?.release])
+  const snapshot = useMemo(() => JSON.stringify({ draft, install, agentId, operatorId, targetKey, namespace: target?.namespace, release: target?.release }), [draft, install, agentId, operatorId, targetKey, target?.namespace, target?.release])
   const [generated, setGenerated] = useState<{ snapshot: string; text: string; action: 'created' | 'updated'; endpointNote?: string; controller?: IntentControllerDoc } | null>(null)
   const [generating, setGenerating] = useState(false)
   const [genError, setGenError] = useState<{ snapshot: string; message: string } | null>(null)
@@ -230,7 +224,7 @@ function TelemetryPanelBody({
     setGenerating(true)
     setGenError(null)
     try {
-      const { result, action } = await generateOperatorCommands(conn, { agentId, operatorId, name: `Telemetry to ${operatorLabel}`, draft, measurementsOn })
+      const { result, action } = await generateOperatorCommands(conn, { agentId, operatorId, name: `Telemetry to ${operatorLabel}`, draft })
       // The server checks the settings again before it issues a certificate. What it finds is said as it said it; no command is shown.
       if (result.problems?.length || !result.command) throw new Error(result.problems?.[0] ?? 'The server did not write a command.')
       const theirs = split ? undefined : result.endpoint

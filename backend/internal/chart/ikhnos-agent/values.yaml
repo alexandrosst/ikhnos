@@ -1161,14 +1161,6 @@ telemetry:
           # differ from probe.peersSecret and flowObserver.secret, which the prober and the flow collectors hold.
           requestSecret: ""
 
-  # domain: infrastructure
-  networkLatency:
-    metrics:
-      enabled: false
-      source: builtin   # builtin -> re-emits this agent's own path measurements (see "measurements" above) as OTel
-                         # metrics instead of, or in addition to, reporting them to the server as topology data.
-                         # Requires measurements.enabled: true; turning this on without that reports nothing.
-
   # domain: application
   applicationMetrics:
     metrics:
@@ -1269,13 +1261,6 @@ telemetry:
   #     selector isn't something the collector can do cleanly after the fact (it only has the resource
   #     attributes k8sattributes extracted, not a live label-selector evaluation against the API) - setting
   #     it fails the release rather than being silently ignored. Use namespaces/exclude instead.
-  #   - networkLatency shares its OTLP receiver with applicationMetrics/traces (see telemetry-cluster-
-  #     config.yaml), but is structurally exempt from this filter (and any per-signal override above): the
-  #     collector config carries a standing condition excluding resource.attributes["service.name"] ==
-  #     "ikhnos-network-latency" from every scope filter it renders. That's a reserved identifier this
-  #     agent's own path-measurement OTLP output must set once it exists (it doesn't yet - see
-  #     telemetry-intent.md) - documented here so the contract is visible before the emitter is built, not
-  #     discovered by a namespace scope silently dropping data later.
   #   - accelerators (GPU metrics) and energy (bundled Kepler) follow this block whenever it is set (applyScope: auto);
   #     their node-level series, which name no namespace, always pass.
   scope:
@@ -1294,8 +1279,8 @@ telemetry:
     # falls back to, this is only for signals that are not application data. Only records that carry a
     # namespace are narrowed - the pod and container parts of resourceUsage and nodeRuntime, the pod and
     # deployment parts of kubernetesState, and Kubernetes events (by namespace only; an event has no
-    # workload). Container logs read by systemLogs are narrowed by namespace as well (see systemLogs above). Nodes, the host's own CPU and memory, energy, accelerators and
-    # network latency are never narrowed by this. Empty means not narrowed.
+    # workload). Container logs read by systemLogs are narrowed by namespace as well (see systemLogs above). Nodes, the host's own CPU and memory, energy and accelerators
+    # are never narrowed by this. Empty means not narrowed.
     infra:
       namespaces: []
       exclude: []

@@ -34,6 +34,7 @@ func TestAskingAClusterToCollectIsCheckedByWhoAsksAndPersisted(t *testing.T) {
 		"a share above 100":                              {"tracesSamplingPercent": 101},
 		"a share without the traces":                     {"signals": map[string]any{"resourceUsage": true}, "tracesSamplingPercent": 10},
 		"a destination, which the body has no place for": {"destination": map[string]any{"endpoint": "evil.example.com:4317"}},
+		"a signal nobody knows":                          {"signals": map[string]any{"noSuchSignal": true}},
 	} {
 		if code := ask(admin, body).Code; code != 400 {
 			t.Errorf("%s: %d", name, code)
@@ -65,6 +66,12 @@ func TestAskingAClusterToCollectIsCheckedByWhoAsksAndPersisted(t *testing.T) {
 		t.Fatalf("an editor asking for less: %d %s", r.Code, r.Body.String())
 	} else if json.Unmarshal(r.Body.Bytes(), &doc); doc.Revision != first+1 || doc.Signals.ResourceUsage {
 		t.Fatalf("answer %+v", doc)
+	}
+	// A page of the version that still listed the network-latency signal sends it, as false: read as if it had not, the same request.
+	if r := ask(editor, map[string]any{"signals": map[string]any{"traces": true, "networkLatency": false}, "tracesSamplingPercent": 5}); r.Code != 200 {
+		t.Fatalf("a request that names the retired signal: %d %s", r.Code, r.Body.String())
+	} else if json.Unmarshal(r.Body.Bytes(), &doc); doc.Revision != first+1 {
+		t.Fatalf("the same request, with the retired signal, made revision %d", doc.Revision)
 	}
 	// And take the request back, which is a revision of its own with nothing in it.
 	if r := ask(editor, map[string]any{}); r.Code != 200 {

@@ -26,8 +26,7 @@ func (h *API) controllerBlock(_ *http.Request, img kernel.ImageConfig, spec inst
 		doc.Problems = append(doc.Problems, "these settings turn telemetry off, which is not a change to an operator's destination")
 		return doc
 	}
-	measurements := spec.MeasurementsOn == nil || *spec.MeasurementsOn
-	if p := rt.Problems(tier, measurements); len(p) > 0 {
+	if p := rt.Problems(tier); len(p) > 0 {
 		doc.Problems = append(doc.Problems, p...)
 		return doc
 	}

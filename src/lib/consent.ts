@@ -6,7 +6,7 @@
  * namespaces left out). Widening is done by the cluster's owner with `helm upgrade`, and this file builds the exact command.
  * Everything here is pure so that it can be tested without a browser.
  */
-import { activeLanes, emptyExportTarget, cleanTags, emptyScopeOverride, emptyTelemetry, isKept, keepAsInstalled, ROUTE_MODALITIES, SECRET_KEY, SECRET_NAME, scopeProblems, splitNames, telemetryActive, telemetryProblems, type KeptGroup, type Modality, type TelemetryInput, PICKABLE_SIGNALS, TELEMETRY_SIGNALS } from './install'
+import { activeLanes, emptyExportTarget, cleanTags, emptyScopeOverride, emptyTelemetry, isKept, keepAsInstalled, ROUTE_MODALITIES, SECRET_KEY, SECRET_NAME, scopeProblems, splitNames, telemetryActive, telemetryProblems, type KeptGroup, type Modality, type TelemetryInput, TELEMETRY_SIGNALS } from './install'
 // Re-exported for every existing `from '@/lib/consent'` import site - Modality/TELEMETRY_SIGNALS now live
 // in install.ts (see its own comment on why), consent.ts just re-exports them.
 import { operatorReceiverEndpoint } from './operatorReceiver'
@@ -14,7 +14,7 @@ import type * as W from './generated/wire'
 import type { TelemetryIntent } from './types'
 import { processorKey } from './processorCatalog'
 import { reportIsStale } from './status'
-export { type Modality, PICKABLE_SIGNALS, TELEMETRY_SIGNALS }
+export { type Modality, TELEMETRY_SIGNALS }
 
 export type Severity = 'info' | 'warn' | 'error'
 
@@ -299,13 +299,6 @@ export function collectorState(c: AgentCollector | undefined): CollectorState {
   return c.producing ? { tone: 'ok', label: c.note ? `On, ${c.note}` : 'On' } : { tone: 'warn', label: c.note ? `On, ${c.note}` : 'On, nothing yet' }
 }
 
-/** Whether the "measure" collector is actually running for this agent right now - the source of truth for
- *  TelemetryFields' measurementsOn once telemetry is configured after install, as opposed to the connect
- *  wizard's own local toggle (which only means "will be enabled", not "is enabled"). */
-export function measurementsRunning(d?: AgentDiagnostics): boolean | undefined {
-  return d?.collectors.find((c) => c.name === 'measure')?.enabled
-}
-
 /**
  * A few named, one-click combinations of the signals above - "alter it anytime" starts from one of these
  * as often as from a blank form. Applying one sets every signal to exactly this combination (not just
@@ -323,7 +316,7 @@ export const TELEMETRY_INTENT_PRESETS: TelemetryIntentPreset[] = [
   { id: 'minimal', label: 'Minimal / cost-aware', description: 'Resource usage and cluster state. The cheapest useful baseline.', signals: ['resourceUsage', 'kubernetesState'] },
   { id: 'full-infra', label: 'Full infrastructure', description: 'Everything about the cluster, its nodes and its events.', signals: ['resourceUsage', 'energy', 'kubernetesState', 'nodeRuntime', 'kubernetesEvents', 'systemLogs'] },
   { id: 'full-infra-app', label: 'Full infrastructure + app tracing', description: 'Adds application metrics, logs and traces.', signals: ['resourceUsage', 'energy', 'kubernetesState', 'nodeRuntime', 'kubernetesEvents', 'systemLogs', 'applicationMetrics', 'applicationLogs', 'traces'] },
-  { id: 'debug-everything', label: 'Debug everything', description: 'Every signal on, for a short deep-dive and not a steady state.', signals: PICKABLE_SIGNALS.map((s) => s.id) },
+  { id: 'debug-everything', label: 'Debug everything', description: 'Every signal on, for a short deep-dive and not a steady state.', signals: TELEMETRY_SIGNALS.map((s) => s.id) },
 ]
 
 /** Sets every signal to exactly the preset's combination; everything else on the form (export
@@ -387,9 +380,8 @@ const APP_SCOPE_KEYS = ['applicationMetrics', 'applicationLogs', 'traces'] as co
 export function seedTelemetryFromInstalled(installed: string[], config?: AgentTelemetryConfig, intent?: TelemetryIntent, links?: { probe: boolean; throughput: boolean }): TelemetryInput {
   let next: TelemetryInput = { ...emptyTelemetry }
   const rec = next as unknown as Record<string, boolean>
-  // A signal nothing emits yet is never seeded on, even when an older install has it: it would sit in the draft unseen and block the
-  // command (it needs path measurements), and turning it off is what the command then states.
-  for (const s of TELEMETRY_SIGNALS) rec[s.id] = !s.noEmitter && installed.includes(s.id)
+  // A signal this page does not know (one an older install still reports, such as the retired networkLatency) is left out.
+  for (const s of TELEMETRY_SIGNALS) rec[s.id] = installed.includes(s.id)
   if (config) {
     const routed = parseRoutedDestination(config.exportEndpoint)
     if (routed) {
@@ -493,9 +485,9 @@ export const scopeWords1 = (s: { namespaces: string[]; exclude: string[] }) => `
 export function describeTelemetryChanges(installed: string[], config: AgentTelemetryConfig | undefined, draft: TelemetryInput): string[] {
   const out: string[] = []
   const label = (ids: string[]) => ids.map((id) => TELEMETRY_SIGNALS.find((s) => s.id === id)?.label ?? id).join(', ')
-  const on = PICKABLE_SIGNALS.filter((s) => (draft as unknown as Record<string, boolean>)[s.id]).map((s) => s.id)
+  const on = TELEMETRY_SIGNALS.filter((s) => (draft as unknown as Record<string, boolean>)[s.id]).map((s) => s.id)
   const added = on.filter((id) => !installed.includes(id))
-  const removed = installed.filter((id) => !on.includes(id) && PICKABLE_SIGNALS.some((s) => s.id === id))
+  const removed = installed.filter((id) => !on.includes(id) && TELEMETRY_SIGNALS.some((s) => s.id === id))
   if (added.length) out.push(`Turns on ${label(added)}`)
   if (removed.length) out.push(`Turns off ${label(removed)}`)
   // Nothing on: the command only turns the signals off (and clears the routes and extra processors), there is no destination to describe.
@@ -570,8 +562,8 @@ interface TelemetrySecret {
  * is a different key in it, read from its own variable. Nothing is returned for a draft that has no
  * valid command, for the reason the server gives.
  */
-export function telemetrySecrets(t: TelemetryInput, measurementsOn?: boolean, target?: ReleaseTarget): TelemetrySecret[] {
-  if (!telemetryActive(t) || telemetryProblems(t, measurementsOn).length) return []
+export function telemetrySecrets(t: TelemetryInput, target?: ReleaseTarget): TelemetrySecret[] {
+  if (!telemetryActive(t) || telemetryProblems(t).length) return []
   const namespace = releaseTarget(target).namespace
   const uses = t.exportSplit
     ? activeLanes(t).map((m) => ({ lane: m as Modality | undefined, name: t.exportLanes[m].exportAuthSecretName.trim(), key: t.exportLanes[m].exportAuthSecretKey.trim() || 'token' }))

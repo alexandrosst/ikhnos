@@ -1531,23 +1531,7 @@
         },
         "networkLatency": {
           "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "metrics": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "enabled": {
-                  "type": "boolean"
-                },
-                "source": {
-                  "enum": [
-                    "builtin"
-                  ]
-                }
-              }
-            }
-          }
+          "description": "Removed: nothing emitted this signal. Accepted and ignored so that a release installed with telemetry.networkLatency set still upgrades (helm upgrade --reuse-values)."
         },
         "applicationMetrics": {
           "type": "object",

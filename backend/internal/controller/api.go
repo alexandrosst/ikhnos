@@ -113,7 +113,7 @@ func (s Spec) Problems() []string {
 		}
 	}
 	if s.Telemetry != nil {
-		for _, m := range s.Telemetry.Problems(s.tier(), s.Collectors.Measurements) {
+		for _, m := range s.Telemetry.Problems(s.tier()) {
 			p = append(p, "spec.telemetry: "+m)
 		}
 	}
@@ -178,7 +178,7 @@ func (s Spec) Values(token string) (map[string]any, error) {
 	}
 	vs = append(vs, choices...)
 	if s.Telemetry != nil {
-		tv, err := s.Telemetry.Values(s.tier(), s.Collectors.Measurements)
+		tv, err := s.Telemetry.Values(s.tier())
 		if err != nil {
 			return nil, err
 		}

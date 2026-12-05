@@ -176,9 +176,6 @@ func (t Telemetry) Problems() []string {
 			out = append(out, "Cluster links: the credential Secret name uses lowercase letters, digits, - and . only")
 		}
 	}
-	if s.NetworkLatency && t.MeasurementsOn != nil && !*t.MeasurementsOn {
-		out = append(out, "Network latency re-emits the path measurements extra, so turn that on too, or it will report nothing")
-	}
 	// An emptied field is not a number (it is not turned into 0: that would silently mean "drop every trace").
 	if p := t.Processing.TracesSamplingPercent; p == nil || !(*p >= 0 && *p <= 100) {
 		out = append(out, "Traces sampling must be between 0 and 100")

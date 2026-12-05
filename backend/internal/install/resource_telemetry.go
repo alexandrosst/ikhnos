@@ -20,7 +20,6 @@ type ResourceSignals struct {
 	Energy             bool `json:"energy,omitempty"`
 	KubernetesState    bool `json:"kubernetesState,omitempty"`
 	NodeRuntime        bool `json:"nodeRuntime,omitempty"`
-	NetworkLatency     bool `json:"networkLatency,omitempty"`
 	ClusterLinks       bool `json:"clusterLinks,omitempty"`
 	ApplicationMetrics bool `json:"applicationMetrics,omitempty"`
 	SystemLogs         bool `json:"systemLogs,omitempty"`
@@ -124,16 +123,14 @@ type ResourceTelemetry struct {
 
 func (s ResourceSignals) signals() Signals { return Signals(s) }
 
-// Telemetry is the draft the page's words make of the resource, with the chart's defaults where it says nothing. measurements is
-// whether the path-measurements collector is on (network latency re-emits those and reports nothing without them).
-func (r ResourceTelemetry) Telemetry(measurements bool) Telemetry {
+// Telemetry is the draft the page's words make of the resource, with the chart's defaults where it says nothing.
+func (r ResourceTelemetry) Telemetry() Telemetry {
 	t := Telemetry{
-		Signals:        r.Signals.signals(),
-		Energy:         Source{Kind: "bundle-kepler"},
-		Accelerators:   Accelerators{Source: Source{Kind: "bundle-dcgm"}},
-		Destination:    Destination{Protocol: "grpc"},
-		Processing:     Processing{TracesSamplingPercent: pctOf(100)},
-		MeasurementsOn: &measurements,
+		Signals:      r.Signals.signals(),
+		Energy:       Source{Kind: "bundle-kepler"},
+		Accelerators: Accelerators{Source: Source{Kind: "bundle-dcgm"}},
+		Destination:  Destination{Protocol: "grpc"},
+		Processing:   Processing{TracesSamplingPercent: pctOf(100)},
 	}
 	if e := r.Energy; e != nil {
 		if e.Kind != "" {
@@ -211,8 +208,8 @@ func destinationOf(d ResourceDestination) Destination {
 
 // Values are the Helm values of the telemetry, the ones the panel's command states, written for a release that is installed whole.
 // The settings are checked first; the access tier says whether the cluster-links signal can run (it reads the flows).
-func (r ResourceTelemetry) Values(tier int, measurements bool) ([]Value, error) {
-	t := r.Telemetry(measurements)
+func (r ResourceTelemetry) Values(tier int) ([]Value, error) {
+	t := r.Telemetry()
 	if t.Signals.ClusterLinks && tier < 2 {
 		return nil, &ProblemsError{Problems: []string{"cluster links need access tier 2: they are labelled from what the traffic observer sees"}}
 	}
@@ -220,14 +217,14 @@ func (r ResourceTelemetry) Values(tier int, measurements bool) ([]Value, error) 
 }
 
 // Problems say what makes the telemetry unfit to install from, in the words of the panel.
-func (r ResourceTelemetry) Problems(tier int, measurements bool) []string {
-	if _, err := r.Values(tier, measurements); err != nil {
+func (r ResourceTelemetry) Problems(tier int) []string {
+	if _, err := r.Values(tier); err != nil {
 		if pe, ok := err.(*ProblemsError); ok {
 			return pe.Problems
 		}
 		return []string{err.Error()}
 	}
-	t := r.Telemetry(measurements)
+	t := r.Telemetry()
 	var out []string
 	for _, k := range []struct {
 		on         bool

@@ -80,20 +80,6 @@ func TestTelemetryProblems(t *testing.T) {
 			t.Signals.ClusterLinks = true
 			t.ClusterLinks = ClusterLinks{Probe: true, AuthSecret: "Bad_Name"}
 		}), ""},
-		{"network latency without the measurements", func() Telemetry {
-			t := valid()
-			t.Signals.NetworkLatency = true
-			off := false
-			t.MeasurementsOn = &off
-			return t
-		}(), "Network latency re-emits"},
-		{"network latency with the measurements", func() Telemetry {
-			t := valid()
-			t.Signals.NetworkLatency = true
-			on := true
-			t.MeasurementsOn = &on
-			return t
-		}(), ""},
 		{"sampling over 100", mut(func(t *Telemetry) { t.Processing.TracesSamplingPercent = pct(101) }), "Traces sampling must be between 0 and 100"},
 		{"sampling under 0", mut(func(t *Telemetry) { t.Processing.TracesSamplingPercent = pct(-1) }), "Traces sampling must be between 0 and 100"},
 		{"sampling not a number", mut(func(t *Telemetry) { t.Processing.TracesSamplingPercent = nil }), "Traces sampling must be between 0 and 100"},

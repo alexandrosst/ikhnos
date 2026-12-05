@@ -11,7 +11,7 @@ metadata:
     # Which version of this definition it is. The controller reads it to tell that the definition in a cluster is older than itself (Helm never
     # upgrades a CRD, so an upgraded controller can sit on an old one). A test holds it to the controller's own number and to a hash of the
     # schema, so a change of the schema without a new number fails.
-    ikhnos.io/schema-revision: "5"
+    ikhnos.io/schema-revision: "6"
 spec:
   group: ikhnos.io
   scope: Namespaced
@@ -146,7 +146,6 @@ spec:
                         energy: {type: boolean}
                         kubernetesState: {type: boolean}
                         nodeRuntime: {type: boolean}
-                        networkLatency: {type: boolean, description: Needs collectors.measurements.}
                         clusterLinks: {type: boolean, description: Needs accessTier 2.}
                         applicationMetrics: {type: boolean}
                         systemLogs: {type: boolean}
@@ -541,8 +540,6 @@ spec:
                         kubernetesState:
                           type: boolean
                         nodeRuntime:
-                          type: boolean
-                        networkLatency:
                           type: boolean
                         clusterLinks:
                           type: boolean

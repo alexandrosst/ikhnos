@@ -125,12 +125,12 @@ func describeTelemetryRequest(t agents.TelemetryRequest) string {
 	out := ""
 	if s := t.Signals; s != nil {
 		on := 0
-		for _, b := range []bool{s.ResourceUsage, s.Energy, s.KubernetesState, s.NodeRuntime, s.NetworkLatency, s.ClusterLinks, s.ApplicationMetrics, s.SystemLogs, s.KubernetesEvents, s.ApplicationLogs, s.Traces, s.Accelerators} {
+		for _, b := range []bool{s.ResourceUsage, s.Energy, s.KubernetesState, s.NodeRuntime, s.ClusterLinks, s.ApplicationMetrics, s.SystemLogs, s.KubernetesEvents, s.ApplicationLogs, s.Traces, s.Accelerators} {
 			if b {
 				on++
 			}
 		}
-		out = fmt.Sprintf("%d of 12 signals on", on)
+		out = fmt.Sprintf("%d of 11 signals on", on)
 	}
 	if p := t.TracesSamplingPercent; p != nil {
 		if out != "" {

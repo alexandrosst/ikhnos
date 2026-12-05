@@ -104,8 +104,7 @@ func TestSourceProcessorsLoadInTheRealCollector(t *testing.T) {
 		"cluster": {rv2CCluster + "-config", rv2CTarget(
 			"--set", "telemetry.kubernetesState.metrics.enabled=true", "--set", "telemetry.kubernetesEvents.logs.enabled=true",
 			"--set", "telemetry.applicationMetrics.metrics.enabled=true", "--set", "telemetry.applicationLogs.logs.enabled=true",
-			"--set", "telemetry.traces.traces.enabled=true", "--set", "telemetry.clusterLinks.metrics.enabled=true", "--set", "flowObserver.enabled=true",
-			"--set", "telemetry.networkLatency.metrics.enabled=true", "--set", "measurements.enabled=true")},
+			"--set", "telemetry.traces.traces.enabled=true", "--set", "telemetry.clusterLinks.metrics.enabled=true", "--set", "flowObserver.enabled=true")},
 		"host": {"ikhnos-telemetry-host-config", []string{"--set", "telemetry.resourceUsage.metrics.enabled=true",
 			"--set", "telemetry.systemLogs.logs.enabled=true", "--set", "telemetry.systemLogs.logs.journaling=host"}},
 	}

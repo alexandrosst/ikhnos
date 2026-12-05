@@ -222,6 +222,37 @@ func TestAgentUpgradeCommandIsWhatTheRendererWritesForEveryPinnedTelemetry(t *te
 	}
 }
 
+// A page of the version that still had the network-latency signal sends it (as false), and whether path measurements were on, which only
+// that signal needed. Both are dropped, and the command is the one the same draft without them gets.
+func TestAgentUpgradeCommandReadsADraftWithTheRetiredTelemetryKeys(t *testing.T) {
+	a := newAdminRig(t)
+	a.a.ChartRef = ""
+	_, cookie := a.user(t, "ed", accounts.RoleEditor)
+	var cases []goldenCase
+	readGolden(t, uiCommandsGolden, &cases)
+	n := 0
+	for _, c := range cases {
+		if len(c.Spec.Telemetry) == 0 || string(c.Spec.Telemetry) == "null" || n == 3 {
+			continue
+		}
+		n++
+		var draft map[string]any
+		if err := json.Unmarshal(c.Spec.Telemetry, &draft); err != nil {
+			t.Fatal(err)
+		}
+		_, want := a.upgrade(t, cookie, map[string]any{"telemetry": draft})
+		draft["measurementsOn"] = true
+		draft["signals"].(map[string]any)["networkLatency"] = false
+		code, got := a.upgrade(t, cookie, map[string]any{"telemetry": draft})
+		if code != 200 || got.Command != want.Command || strings.Join(got.Problems, "|") != strings.Join(want.Problems, "|") {
+			t.Errorf("%s: %d\n%s\nwant\n%s", c.Name, code, got.Command, want.Command)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no telemetry case")
+	}
+}
+
 func secretCommands(t install.Telemetry, ns string) []string {
 	var out []string
 	for _, s := range t.CredentialSecrets(ns) {

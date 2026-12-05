@@ -224,9 +224,9 @@ export async function ensureOperatorIntent(conn: Conn, o: { agentId: string; ope
 }
 
 /** The whole action: ensure the intent, then ask the server for the block (which reissues the certificate), sending the draft it is written from. */
-export async function generateOperatorCommands(conn: Conn, o: { agentId: string; operatorId: string; name: string; draft: TelemetryInput; measurementsOn?: boolean }): Promise<{ result: TelemetryIntentCommand; action: 'created' | 'updated' }> {
+export async function generateOperatorCommands(conn: Conn, o: { agentId: string; operatorId: string; name: string; draft: TelemetryInput }): Promise<{ result: TelemetryIntentCommand; action: 'created' | 'updated' }> {
   const { intent, action } = await ensureOperatorIntent(conn, o)
-  return { result: await api.getTelemetryIntentCommand(conn, intent.id, telemetrySpec(o.draft, o.measurementsOn)), action }
+  return { result: await api.getTelemetryIntentCommand(conn, intent.id, telemetrySpec(o.draft)), action }
 }
 
 /** A server refusal in words a person can act on, always carrying the server's own message verbatim. */

@@ -15,10 +15,10 @@ export const processorSpec = (e: ProcessorEntry) => ({ id: e.id, kind: e.kind, n
 
 const scope = (s: ScopeOverrideInput) => ({ namespaces: s.namespaces, exclude: s.exclude, workloads: s.workloads })
 
-export function telemetrySpec(t: TelemetryInput, measurementsOn?: boolean) {
+export function telemetrySpec(t: TelemetryInput) {
   return {
     signals: {
-      resourceUsage: t.resourceUsage, energy: t.energy, kubernetesState: t.kubernetesState, nodeRuntime: t.nodeRuntime, networkLatency: t.networkLatency,
+      resourceUsage: t.resourceUsage, energy: t.energy, kubernetesState: t.kubernetesState, nodeRuntime: t.nodeRuntime,
       clusterLinks: t.clusterLinks, applicationMetrics: t.applicationMetrics, systemLogs: t.systemLogs, kubernetesEvents: t.kubernetesEvents,
       applicationLogs: t.applicationLogs, traces: t.traces, accelerators: t.accelerators,
     },
@@ -41,6 +41,5 @@ export function telemetrySpec(t: TelemetryInput, measurementsOn?: boolean) {
     owner: { orgId: t.resourceOrgId, clusterId: t.resourceClusterId },
     kept: KEPT_GROUPS.filter((g) => isKept(t, g)),
     hadTelemetry: t.hadTelemetry,
-    ...(measurementsOn === undefined ? {} : { measurementsOn }),
   }
 }

@@ -4,7 +4,7 @@ import { emptyTelemetry } from '@/lib/install'
 import { askAvailability, isSignalChange, newestRequest, notInARequest, requestChange, requestLine, requestOf, sameAsRequest, shareProblem, widens } from '@/lib/telemetryRequest'
 
 const doc = (over: Partial<TelemetryRequestDoc> = {}): TelemetryRequestDoc => ({ revision: 1, requested: true, state: 'waiting', ...over })
-const sigs = (on: string[]) => Object.fromEntries(['resourceUsage', 'energy', 'kubernetesState', 'nodeRuntime', 'networkLatency', 'clusterLinks', 'applicationMetrics', 'systemLogs', 'kubernetesEvents', 'applicationLogs', 'traces', 'accelerators'].map((k) => [k, on.includes(k)])) as unknown as TelemetryRequestDoc['signals']
+const sigs = (on: string[]) => Object.fromEntries(['resourceUsage', 'energy', 'kubernetesState', 'nodeRuntime', 'clusterLinks', 'applicationMetrics', 'systemLogs', 'kubernetesEvents', 'applicationLogs', 'traces', 'accelerators'].map((k) => [k, on.includes(k)])) as unknown as TelemetryRequestDoc['signals']
 
 describe('askAvailability', () => {
   test('needs a controller that keeps the agent, and an agent that can pass a request on', () => {
@@ -17,9 +17,9 @@ describe('askAvailability', () => {
 })
 
 describe('requestOf', () => {
-  test('states all twelve signals, and the share only while traces are on', () => {
+  test('states all eleven signals, and the share only while traces are on', () => {
     const r = requestOf({ ...emptyTelemetry, resourceUsage: true })
-    expect(Object.keys(r.signals)).toHaveLength(12)
+    expect(Object.keys(r.signals)).toHaveLength(11)
     expect(r.tracesSamplingPercent).toBeUndefined()
     const t = requestOf({ ...emptyTelemetry, traces: true, tracesSamplingPercent: 25 })
     expect(t.signals.traces).toBe(true)

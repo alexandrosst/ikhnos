@@ -30,7 +30,6 @@ var SignalModality = map[string]store.Modality{
 	"energy":             store.ModalityMetrics,
 	"kubernetesState":    store.ModalityMetrics,
 	"nodeRuntime":        store.ModalityMetrics,
-	"networkLatency":     store.ModalityMetrics,
 	"clusterLinks":       store.ModalityMetrics,
 	"applicationMetrics": store.ModalityMetrics,
 	"systemLogs":         store.ModalityLogs,

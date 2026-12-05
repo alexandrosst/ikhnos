@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { emptyTelemetry, keepAsInstalled, telemetryProblems, type TelemetryInput } from '../src/lib/install'
-import { PICKABLE_SIGNALS } from '../src/lib/consent'
+import { TELEMETRY_SIGNALS } from '../src/lib/consent'
 import { EXPORT_PRESETS } from '../src/lib/exportPresets'
 import { newProcessorEntry } from '../src/lib/processorCatalog'
 import { telemetrySpec } from '../src/lib/telemetrySpec'
@@ -23,9 +23,9 @@ const lane = (endpoint: string, over: Partial<TelemetryInput> = {}) => ({ export
 // names that advice and sets it aside. Everything else is the same words in the same order.
 interface ProblemCase { name: string; problems: string[]; spec: { telemetry: ReturnType<typeof telemetrySpec> } }
 const problemCases: ProblemCase[] = []
-function problem(name: string, t: TelemetryInput, measurementsOn?: boolean) {
+function problem(name: string, t: TelemetryInput) {
   assert.ok(!problemCases.some((c) => c.name === name), `two problem cases are called ${name}`)
-  problemCases.push({ name, problems: telemetryProblems(t, measurementsOn), spec: { telemetry: telemetrySpec(t, measurementsOn) } })
+  problemCases.push({ name, problems: telemetryProblems(t), spec: { telemetry: telemetrySpec(t) } })
 }
 {
   const routed = (lanes: Record<string, Partial<TelemetryInput>>, over: Partial<TelemetryInput> = {}): TelemetryInput => ({
@@ -36,7 +36,7 @@ function problem(name: string, t: TelemetryInput, measurementsOn?: boolean) {
   // fine
   problem('nothing on', emptyTelemetry)
   problem('one signal, an endpoint', to({ resourceUsage: true }))
-  problem('every signal, an endpoint', to({ ...Object.fromEntries(PICKABLE_SIGNALS.map((s) => [s.id, true])) as Partial<TelemetryInput>, clusterLinksProbe: true }), true)
+  problem('every signal, an endpoint', to({ ...Object.fromEntries(TELEMETRY_SIGNALS.map((s) => [s.id, true])) as Partial<TelemetryInput>, clusterLinksProbe: true }), true)
   // where it goes
   problem('no endpoint', to({ resourceUsage: true, exportEndpoint: '' }))
   problem('an endpoint of spaces', to({ resourceUsage: true, exportEndpoint: '   ' }))
@@ -57,10 +57,6 @@ function problem(name: string, t: TelemetryInput, measurementsOn?: boolean) {
   problem('cluster links, a Secret that is not a name', to({ clusterLinks: true, clusterLinksProbe: true, clusterLinksThroughput: true, clusterLinksAuthSecret: 'Bad_Name' }))
   problem('cluster links, a Secret that is not a name, without throughput', to({ clusterLinks: true, clusterLinksProbe: true, clusterLinksThroughput: false, clusterLinksAuthSecret: 'Bad_Name' }))
   problem('cluster links, a Secret that is not a name, kept', keepAsInstalled(to({ clusterLinks: true, clusterLinksProbe: true, clusterLinksThroughput: true, clusterLinksAuthSecret: 'Bad_Name' }), ['clusterLinksOptions']))
-  // path measurements
-  problem('network latency with measurements off', to({ networkLatency: true }), false)
-  problem('network latency with measurements on', to({ networkLatency: true }), true)
-  problem('network latency, measurements unknown', to({ networkLatency: true }))
   // processing
   problem('traces sampling over 100', to({ traces: true, tracesSamplingPercent: 101 }))
   problem('traces sampling below 0', to({ traces: true, tracesSamplingPercent: -1 }))

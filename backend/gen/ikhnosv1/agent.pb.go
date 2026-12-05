@@ -4141,7 +4141,6 @@ type TelemetrySignals struct {
 	Energy             bool                   `protobuf:"varint,2,opt,name=energy,proto3" json:"energy,omitempty"`
 	KubernetesState    bool                   `protobuf:"varint,3,opt,name=kubernetes_state,json=kubernetesState,proto3" json:"kubernetes_state,omitempty"`
 	NodeRuntime        bool                   `protobuf:"varint,4,opt,name=node_runtime,json=nodeRuntime,proto3" json:"node_runtime,omitempty"`
-	NetworkLatency     bool                   `protobuf:"varint,5,opt,name=network_latency,json=networkLatency,proto3" json:"network_latency,omitempty"`
 	ClusterLinks       bool                   `protobuf:"varint,6,opt,name=cluster_links,json=clusterLinks,proto3" json:"cluster_links,omitempty"`
 	ApplicationMetrics bool                   `protobuf:"varint,7,opt,name=application_metrics,json=applicationMetrics,proto3" json:"application_metrics,omitempty"`
 	SystemLogs         bool                   `protobuf:"varint,8,opt,name=system_logs,json=systemLogs,proto3" json:"system_logs,omitempty"`
@@ -4207,13 +4206,6 @@ func (x *TelemetrySignals) GetKubernetesState() bool {
 func (x *TelemetrySignals) GetNodeRuntime() bool {
 	if x != nil {
 		return x.NodeRuntime
-	}
-	return false
-}
-
-func (x *TelemetrySignals) GetNetworkLatency() bool {
-	if x != nil {
-		return x.NetworkLatency
 	}
 	return false
 }
@@ -6351,8 +6343,8 @@ type Diagnostics struct {
 	// Namespaces the agent's own install leaves out by name (count only; the names stay in the cluster).
 	OwnExcludedNamespaces uint32 `protobuf:"varint,16,opt,name=own_excluded_namespaces,json=ownExcludedNamespaces,proto3" json:"own_excluded_namespaces,omitempty"`
 	// Telemetry signals this install's chart enables (telemetry.*.enabled in the Helm values), by name: e.g.
-	// "resourceUsage", "energy", "kubernetesState", "nodeRuntime", "networkLatency", "applicationMetrics",
-	// "systemLogs", "kubernetesEvents", "applicationLogs", "traces". Purely informational, exactly like
+	// "resourceUsage", "energy", "kubernetesState", "nodeRuntime", "applicationMetrics", "systemLogs",
+	// "kubernetesEvents", "applicationLogs", "traces". Purely informational, exactly like
 	// installed_tier above: a Helm-values-only ceiling this server can never push or change, reported so the
 	// UI can show what telemetry is actually installed without a live control-plane channel for it. Empty:
 	// no telemetry signal is enabled, or an agent older than this field.
@@ -8285,13 +8277,12 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x125\n" +
 	"\asignals\x18\x02 \x01(\v2\x1b.ikhnos.v1.TelemetrySignalsR\asignals\x12A\n" +
 	"\x1atraces_sampling_percentage\x18\x03 \x01(\rH\x00R\x18tracesSamplingPercentage\x88\x01\x01B\x1d\n" +
-	"\x1b_traces_sampling_percentage\"\xd3\x03\n" +
+	"\x1b_traces_sampling_percentage\"\xc1\x03\n" +
 	"\x10TelemetrySignals\x12%\n" +
 	"\x0eresource_usage\x18\x01 \x01(\bR\rresourceUsage\x12\x16\n" +
 	"\x06energy\x18\x02 \x01(\bR\x06energy\x12)\n" +
 	"\x10kubernetes_state\x18\x03 \x01(\bR\x0fkubernetesState\x12!\n" +
-	"\fnode_runtime\x18\x04 \x01(\bR\vnodeRuntime\x12'\n" +
-	"\x0fnetwork_latency\x18\x05 \x01(\bR\x0enetworkLatency\x12#\n" +
+	"\fnode_runtime\x18\x04 \x01(\bR\vnodeRuntime\x12#\n" +
 	"\rcluster_links\x18\x06 \x01(\bR\fclusterLinks\x12/\n" +
 	"\x13application_metrics\x18\a \x01(\bR\x12applicationMetrics\x12\x1f\n" +
 	"\vsystem_logs\x18\b \x01(\bR\n" +
@@ -8300,7 +8291,7 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\x10application_logs\x18\n" +
 	" \x01(\bR\x0fapplicationLogs\x12\x16\n" +
 	"\x06traces\x18\v \x01(\bR\x06traces\x12\"\n" +
-	"\faccelerators\x18\f \x01(\bR\faccelerators\"`\n" +
+	"\faccelerators\x18\f \x01(\bR\facceleratorsJ\x04\b\x05\x10\x06R\x0fnetwork_latency\"`\n" +
 	"\x14TelemetryRelayStatus\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +

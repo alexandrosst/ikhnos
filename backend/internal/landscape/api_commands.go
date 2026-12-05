@@ -82,7 +82,7 @@ func controllerUpgrade(req agentUpgradeRequest, namespace string, secretCommands
 		if rt != nil {
 			// The controller applies the same rules when it reads the resource; saying them here keeps a patch the controller would
 			// refuse from being offered.
-			if p := rt.Problems(tier, t.MeasurementsOn == nil || *t.MeasurementsOn); len(p) > 0 {
+			if p := rt.Problems(tier); len(p) > 0 {
 				doc.Problems = append(doc.Problems, p...)
 				return doc
 			}
@@ -105,7 +105,7 @@ func controllerUpgrade(req agentUpgradeRequest, namespace string, secretCommands
 // no certificate is issued, and the credential a Secret holds never reaches here (the command reads it from the person's shell).
 func (h *API) agentUpgradeCommand(w http.ResponseWriter, r *http.Request) {
 	var req agentUpgradeRequest
-	if err := httpkit.Decode(r, &req); err != nil {
+	if err := httpkit.DecodeWithout(r, &req, install.RetiredTelemetryKeys("telemetry")...); err != nil {
 		h.fail(w, r, err)
 		return
 	}

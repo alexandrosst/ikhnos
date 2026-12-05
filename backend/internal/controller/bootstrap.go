@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"ikhnos/internal/install"
+	"ikhnos/internal/retired"
 )
 
 // What the controller chart gives the controller to ask for an agent with, so that one `helm install` of the controller is all a person
@@ -56,8 +57,10 @@ func (r *Reconciler) Bootstrap(ctx context.Context) error {
 	if raw == "" {
 		return nil
 	}
+	// A spec written when the resource still had a network-latency signal (nothing emitted it) is read, and stated, without it.
+	clean := retired.WithoutKeys([]byte(raw), "telemetry.signals.networkLatency")
 	var spec Spec
-	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
+	dec := json.NewDecoder(bytes.NewReader(clean))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&spec); err != nil {
 		return fmt.Errorf("the bootstrap spec in %s is not an IkhnosAgent spec: %w", r.BootstrapConfigMap, err)
@@ -66,7 +69,7 @@ func (r *Reconciler) Bootstrap(ctx context.Context) error {
 		return fmt.Errorf("the bootstrap spec in %s cannot be installed from: %s", r.BootstrapConfigMap, strings.Join(p, "; "))
 	}
 	var fields map[string]any
-	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+	if err := json.Unmarshal(clean, &fields); err != nil {
 		return err
 	}
 	// What was asked for is the spec and the token together: the same spec with a new token is a new request. It is how a person connects a

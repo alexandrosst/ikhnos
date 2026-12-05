@@ -16,7 +16,6 @@ type TelemetrySignals struct {
 	Energy             bool `json:"energy"`
 	KubernetesState    bool `json:"kubernetesState"`
 	NodeRuntime        bool `json:"nodeRuntime"`
-	NetworkLatency     bool `json:"networkLatency"`
 	ClusterLinks       bool `json:"clusterLinks"`
 	ApplicationMetrics bool `json:"applicationMetrics"`
 	SystemLogs         bool `json:"systemLogs"`
@@ -75,7 +74,7 @@ func TelemetryWidens(cur, next TelemetryRequest) bool {
 	if next.Signals != nil {
 		n, w := *next.Signals, was
 		if n.ResourceUsage && !w.ResourceUsage || n.Energy && !w.Energy || n.KubernetesState && !w.KubernetesState ||
-			n.NodeRuntime && !w.NodeRuntime || n.NetworkLatency && !w.NetworkLatency || n.ClusterLinks && !w.ClusterLinks ||
+			n.NodeRuntime && !w.NodeRuntime || n.ClusterLinks && !w.ClusterLinks ||
 			n.ApplicationMetrics && !w.ApplicationMetrics || n.SystemLogs && !w.SystemLogs || n.KubernetesEvents && !w.KubernetesEvents ||
 			n.ApplicationLogs && !w.ApplicationLogs || n.Traces && !w.Traces || n.Accelerators && !w.Accelerators {
 			return true
@@ -107,7 +106,7 @@ func (t TelemetryRequest) Proto() *ikhnosv1.TelemetryRequest {
 	if s := t.Signals; s != nil {
 		out.Signals = &ikhnosv1.TelemetrySignals{
 			ResourceUsage: s.ResourceUsage, Energy: s.Energy, KubernetesState: s.KubernetesState, NodeRuntime: s.NodeRuntime,
-			NetworkLatency: s.NetworkLatency, ClusterLinks: s.ClusterLinks, ApplicationMetrics: s.ApplicationMetrics, SystemLogs: s.SystemLogs,
+			ClusterLinks: s.ClusterLinks, ApplicationMetrics: s.ApplicationMetrics, SystemLogs: s.SystemLogs,
 			KubernetesEvents: s.KubernetesEvents, ApplicationLogs: s.ApplicationLogs, Traces: s.Traces, Accelerators: s.Accelerators,
 		}
 	}

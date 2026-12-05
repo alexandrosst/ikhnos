@@ -1,5 +1,5 @@
 import type * as W from './generated/wire'
-import { PICKABLE_SIGNALS, TELEMETRY_SIGNALS, type TelemetryInput } from './install'
+import { TELEMETRY_SIGNALS, type TelemetryInput } from './install'
 
 /**
  * Asking a cluster to collect more or less. The server only keeps the request and hands it to the agent; the cluster's controller applies it
@@ -58,9 +58,9 @@ export function shareProblem(draft: TelemetryInput): string | undefined {
 /** The signals a request turns on or off, against what the cluster collects now, and whether the share of traces changes. */
 export function requestChange(installed: readonly string[], installedShare: number | undefined, draft: TelemetryInput): { on: string[]; off: string[]; share: boolean } {
   const rec = draft as unknown as Record<string, boolean>
-  const wanted = PICKABLE_SIGNALS.filter((s) => rec[s.id]).map((s) => s.id)
+  const wanted = TELEMETRY_SIGNALS.filter((s) => rec[s.id]).map((s) => s.id)
   const on = wanted.filter((id) => !installed.includes(id))
-  const off = installed.filter((id) => !wanted.includes(id) && PICKABLE_SIGNALS.some((s) => s.id === id))
+  const off = installed.filter((id) => !wanted.includes(id) && TELEMETRY_SIGNALS.some((s) => s.id === id))
   const share = !!draft.traces && draft.tracesSamplingPercent !== (installedShare ?? 100)
   return { on, off, share }
 }

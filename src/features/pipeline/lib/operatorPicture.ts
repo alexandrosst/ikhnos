@@ -138,7 +138,7 @@ const RECEIVER_ORDER: W.ReceiverState[] = ['refusing', 'receiving', 'silent', 'w
  * is the OTLP receiver's for that kind of data: receiving once anything has come in, waiting until then. Undefined when the agent says nothing
  * of its collectors, which is not a fault.
  */
-function impliedRead(s: { id: string; modality: Modality; layer: 'infrastructure' | 'application' }, d: AgentDiagnostics | undefined, now: number, installed: readonly string[] = []): SourceRead | undefined {
+function impliedRead(s: { id: string; modality: Modality; layer: 'infrastructure' | 'application' }, d: AgentDiagnostics | undefined, now: number): SourceRead | undefined {
   const h = d?.exportHealth
   if (!h || exportReach(d) !== 'ok') return undefined
   if (s.layer !== 'application') {
@@ -148,19 +148,17 @@ function impliedRead(s: { id: string; modality: Modality; layer: 'infrastructure
   }
   const mine = (h.receivers ?? []).filter((r) => r.signal === s.modality)
   const state = RECEIVER_ORDER.find((x) => mine.some((r) => r.state === x)) ?? 'waiting'
-  // The receiver counts by kind of data, not by who sent it: say so where another source shares it, so "Receiving" is not read as more than it is.
-  const shared = s.id === 'applicationMetrics' && installed.includes('networkLatency') ? ' Network latency sends its metrics to the same receiver, so they are counted here too.' : ''
   const accepted = mine.reduce((n, r) => n + r.accepted, 0)
   const last = mine.map((r) => r.lastAcceptedAt).filter((t): t is string => !!t).sort().at(-1)
   switch (state) {
     case 'receiving':
-      return { state: 'receiving', word: 'Receiving', health: 'healthy', sentence: `${last ? `${accepted.toLocaleString()} accepted, the last ${agoWords(last, now)}.` : ''}${shared}`.trim() || undefined }
+      return { state: 'receiving', word: 'Receiving', health: 'healthy', sentence: last ? `${accepted.toLocaleString()} accepted, the last ${agoWords(last, now)}.` : undefined }
     case 'silent':
-      return { state: 'silent', word: 'Quiet', health: 'healthy', sentence: `Nothing has been sent for a few minutes. That is normal while the applications are idle.${shared}` }
+      return { state: 'silent', word: 'Quiet', health: 'healthy', sentence: 'Nothing has been sent for a few minutes. That is normal while the applications are idle.' }
     case 'refusing':
       return { state: 'failing', word: 'Turned away', health: 'attention', sentence: `The collector is turning this data away (${mine.reduce((n, r) => n + r.refused, 0).toLocaleString()} refused). It is short of memory, or the pipeline behind its receiver refused it: look at the collector pods' logs.` }
     default:
-      return { state: 'waiting', word: READ_WORD.waiting, health: 'unknown', sentence: `No application has sent ${s.modality} to the collector yet.${shared}` }
+      return { state: 'waiting', word: READ_WORD.waiting, health: 'unknown', sentence: `No application has sent ${s.modality} to the collector yet.` }
   }
 }
 
@@ -220,7 +218,7 @@ export function operatorPicture(o: { installed: string[]; diagnostics?: AgentDia
   const outdated = !!d && (o.connected === false || reportIsStale((o.now - Date.parse(d.reportedAt)) / 1000))
   const groups: PictureGroup[] = GROUPS.map((g) => ({
     ...g,
-    sources: TELEMETRY_SIGNALS.filter((s) => s.scope === g.scope && installed.includes(s.id)).map((s) => ({ id: s.id, label: s.label, modality: s.modality, what: s.what, read: outdated ? undefined : sourceRead(s.id, d?.exportHealth?.sources, o.now, d?.workloads) ?? impliedRead(s, d, o.now, installed) })),
+    sources: TELEMETRY_SIGNALS.filter((s) => s.scope === g.scope && installed.includes(s.id)).map((s) => ({ id: s.id, label: s.label, modality: s.modality, what: s.what, read: outdated ? undefined : sourceRead(s.id, d?.exportHealth?.sources, o.now, d?.workloads) ?? impliedRead(s, d, o.now) })),
   })).filter((g) => g.sources.length > 0)
 
   // The lanes and their health are the ones "Is data arriving?" shows, so the two never disagree.

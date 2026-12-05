@@ -94,7 +94,6 @@ func (t Telemetry) Values() ([]Value, error) {
 	}
 	add(flag("telemetry.kubernetesState.metrics.enabled", sig.KubernetesState))
 	add(flag("telemetry.nodeRuntime.metrics.enabled", sig.NodeRuntime))
-	add(flag("telemetry.networkLatency.metrics.enabled", sig.NetworkLatency))
 	add(flag("telemetry.clusterLinks.metrics.enabled", sig.ClusterLinks))
 	if sig.ClusterLinks {
 		// The link metrics are labelled from what the flow collectors see, so the chart refuses them without it.

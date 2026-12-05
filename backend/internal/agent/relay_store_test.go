@@ -118,8 +118,8 @@ func TestAnotherRequestReplacesTheLastInTheStatusAndTakingItBackLeavesNothingAsk
 	if req["revision"] != float64(2) || sig["traces"] != true || sig["energy"] != false {
 		t.Fatalf("a signal the second request turned off is still on: %v", req)
 	}
-	if len(sig) != 12 {
-		t.Fatalf("every signal is written, the off ones too: %d of 12 in %v", len(sig), sig)
+	if len(sig) != 11 {
+		t.Fatalf("every signal is written, the off ones too: %d of 11 in %v", len(sig), sig)
 	}
 	if _, kept := req["tracesSamplingPercentage"]; kept {
 		t.Fatalf("a share of the traces the second request did not name is still there: %v", req)

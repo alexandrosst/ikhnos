@@ -53,12 +53,12 @@ export interface AgentUpgradeAnswer {
 }
 
 /** The request for a tier-only change or a telemetry change, from what the page holds. */
-export function upgradeRequest(o: { target?: ReleaseTarget; tier?: number; telemetry?: Parameters<typeof telemetrySpec>[0]; measurementsOn?: boolean }): AgentUpgradeRequest {
+export function upgradeRequest(o: { target?: ReleaseTarget; tier?: number; telemetry?: Parameters<typeof telemetrySpec>[0] }): AgentUpgradeRequest {
   return {
     ...(o.target?.namespace ? { namespace: o.target.namespace } : {}),
     ...(o.target?.release ? { release: o.target.release } : {}),
     ...(o.tier === undefined ? {} : { tier: o.tier }),
-    ...(o.telemetry ? { telemetry: telemetrySpec(o.telemetry, o.measurementsOn) } : {}),
+    ...(o.telemetry ? { telemetry: telemetrySpec(o.telemetry) } : {}),
   }
 }
 

@@ -76,6 +76,7 @@ connectivity > observed
 connectivity > store
 controller > install
 controller > relay
+controller > retired
 controller/helminstall > chart
 controller/helminstall > controller
 decisionloop > accounts

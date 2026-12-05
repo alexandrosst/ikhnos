@@ -302,3 +302,17 @@ func TestTheAnnotationHoldsDigestsAndNotTheToken(t *testing.T) {
 		t.Errorf("annotation = %q", v)
 	}
 }
+
+// A bootstrap written when the resource still had a network-latency signal (nothing emitted it) is read without it: the resource is made,
+// and does not name it. Any other field it does not have is still refused (above).
+func TestABootstrapThatNamesTheRetiredNetworkLatencySignalIsReadWithoutIt(t *testing.T) {
+	g := newRig(t)
+	g.bootstrapMap(strings.TrimSuffix(goodBootstrap, "}") + `,"telemetry":{"signals":{"resourceUsage":true,"networkLatency":true},"destination":{"endpoint":"otel.example.com:4317"}}}`)
+	if err := g.r.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	signals := g.get("default").Object["spec"].(map[string]any)["telemetry"].(map[string]any)["signals"].(map[string]any)
+	if _, ok := signals["networkLatency"]; ok || signals["resourceUsage"] != true {
+		t.Errorf("signals = %v", signals)
+	}
+}

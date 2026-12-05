@@ -2,6 +2,7 @@ package chart
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"sigs.k8s.io/yaml"
 	"strings"
@@ -656,7 +657,7 @@ func TestTelemetryCollectorsUseOwnServiceAccountIsolatedFromAccessTier(t *testin
 }
 
 // -----------------------------------------------------------------------------------------------------
-// Per-kind application scope overrides (telemetry.<kind>.scope) and the networkLatency exemption.
+// Per-kind application scope overrides (telemetry.<kind>.scope), and the removed networkLatency value.
 // -----------------------------------------------------------------------------------------------------
 
 func TestTelemetryApplicationScopeOverrideFallsBackToGlobal(t *testing.T) {
@@ -742,43 +743,20 @@ func TestTelemetryApplicationMetricsScopeOverrideUsesOwnProcessor(t *testing.T) 
 	}
 }
 
-func TestTelemetryNetworkLatencyExemptFromApplicationScopeFilter(t *testing.T) {
-	r := render(t,
-		"--set", "telemetry.export.otlp.endpoint=x:4317",
-		"--set", "telemetry.applicationMetrics.metrics.enabled=true",
-		"--set", "telemetry.networkLatency.metrics.enabled=true",
-		"--set", "measurements.enabled=true",
-		"--set", "telemetry.scope.namespaces[0]=shop",
-	)
-	cm := r.configmaps["ikhnos-telemetry-cluster-config"]
-	cfg := otelConfig(t, cm.Data)
-	procs, _ := cfg["processors"].(map[string]any)
-	shared, ok := procs["filter/scope"].(map[string]any)
-	if !ok {
-		t.Fatalf("filter/scope missing: %v", procs)
-	}
-	conds, _ := shared["metric_conditions"].([]any)
-	if len(conds) != 1 || !strings.Contains(conds[0].(string), `service.name"] != "ikhnos-network-latency"`) {
-		t.Errorf("filter/scope should exempt ikhnos-network-latency when networkLatency is enabled, got %v", conds)
-	}
-}
-
-func TestTelemetryNoNetworkLatencyExemptionWhenSignalDisabled(t *testing.T) {
-	r := render(t,
+// A release installed when the chart still had a networkLatency signal keeps telemetry.networkLatency in its values, and
+// `helm upgrade --reuse-values` hands them to this chart: they are accepted, and change nothing.
+func TestTelemetryARemovedNetworkLatencyValueIsAcceptedAndIgnored(t *testing.T) {
+	base := []string{
 		"--set", "telemetry.export.otlp.endpoint=x:4317",
 		"--set", "telemetry.applicationMetrics.metrics.enabled=true",
 		"--set", "telemetry.scope.namespaces[0]=shop",
-	)
-	cm := r.configmaps["ikhnos-telemetry-cluster-config"]
-	cfg := otelConfig(t, cm.Data)
-	procs, _ := cfg["processors"].(map[string]any)
-	shared, ok := procs["filter/scope"].(map[string]any)
-	if !ok {
-		t.Fatalf("filter/scope missing: %v", procs)
 	}
-	conds, _ := shared["metric_conditions"].([]any)
-	if len(conds) != 1 || strings.Contains(conds[0].(string), "ikhnos-network-latency") {
-		t.Errorf("filter/scope should carry no networkLatency exemption clause when the signal is off, got %v", conds)
+	now := render(t, base...)
+	old := render(t, append(base, "--set", "telemetry.networkLatency.metrics.enabled=true", "--set", "telemetry.networkLatency.metrics.source=builtin")...)
+	for _, name := range []string{"ikhnos-telemetry-cluster-config", "ikhnos-telemetry-host-config"} {
+		if !reflect.DeepEqual(now.configmaps[name].Data, old.configmaps[name].Data) {
+			t.Errorf("%s differs once telemetry.networkLatency is set:\n%v\n---\n%v", name, now.configmaps[name].Data, old.configmaps[name].Data)
+		}
 	}
 }
 

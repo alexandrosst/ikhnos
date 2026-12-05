@@ -6,11 +6,11 @@ import { Switch } from '@/components/ui/Switch'
 import { CopyCommand } from '@/components/ui/CopyCommand'
 import { LINK_REQUIREMENT } from '@/lib/clusterLinks'
 import { otlpAddress } from '@/lib/exportHealth'
-import { applyIntentPreset, PICKABLE_SIGNALS, TELEMETRY_INTENT_PRESETS, TELEMETRY_SIGNALS } from '@/lib/consent'
+import { applyIntentPreset, TELEMETRY_INTENT_PRESETS, TELEMETRY_SIGNALS } from '@/lib/consent'
 import { isKept, type TelemetryInput } from '@/lib/install'
 import { LAYER_CARDS, type Layer } from '@/features/pipeline/lib/telemetryLayers'
 
-export type SignalId = 'resourceUsage' | 'energy' | 'kubernetesState' | 'nodeRuntime' | 'networkLatency' | 'clusterLinks' | 'applicationMetrics' | 'systemLogs' | 'kubernetesEvents' | 'applicationLogs' | 'traces' | 'accelerators'
+export type SignalId = 'resourceUsage' | 'energy' | 'kubernetesState' | 'nodeRuntime' | 'clusterLinks' | 'applicationMetrics' | 'systemLogs' | 'kubernetesEvents' | 'applicationLogs' | 'traces' | 'accelerators'
 
 /**
  * Energy has no question to answer: turning it on deploys the bundled Kepler, like every other signal deploys what it needs. The one
@@ -231,7 +231,7 @@ export default function CollectStep({
   namespace?: string
 }) {
   const rec = value as unknown as Record<string, boolean>
-  const on = PICKABLE_SIGNALS.filter((s) => rec[s.id])
+  const on = TELEMETRY_SIGNALS.filter((s) => rec[s.id])
   const onIds = on.map((s) => s.id)
   const setOne = (id: string, v: boolean) => onChange({ ...value, [id]: v } as TelemetryInput)
 
@@ -265,14 +265,14 @@ export default function CollectStep({
       <div className="space-y-3">
         <div className="flex items-center justify-between text-xs">
           <span className="font-medium uppercase tracking-wide text-nb-500">Signals</span>
-          <span className="text-nb-500" data-testid={`${testIdPrefix}-collect-count`}>{on.length} of {PICKABLE_SIGNALS.length}</span>
+          <span className="text-nb-500" data-testid={`${testIdPrefix}-collect-count`}>{on.length} of {TELEMETRY_SIGNALS.length}</span>
         </div>
         {LAYER_CARDS.map((layer: Layer) => (
           <section key={layer} className="overflow-hidden rounded-lg border border-nb-850 bg-nb-925" data-testid={`${testIdPrefix}-collect-layer-${layer}`} aria-label={LAYER_LABEL[layer]}>
             <h3 className="border-b border-nb-850 bg-nb-930 px-4 py-1.5 text-[11px] font-medium uppercase tracking-wide text-nb-500">{LAYER_LABEL[layer]}</h3>
             <div className="divide-y divide-nb-850">
               {MODALITY_ORDER.map((m) => {
-                const signals = PICKABLE_SIGNALS.filter((s) => s.layer === layer && s.modality === m)
+                const signals = TELEMETRY_SIGNALS.filter((s) => s.layer === layer && s.modality === m)
                 if (signals.length === 0) return null
                 const count = signals.filter((s) => rec[s.id]).length
                 const base = `${testIdPrefix}-collect-${layer}-${m}`

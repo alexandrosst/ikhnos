@@ -157,8 +157,6 @@ export interface TelemetryInput {
   energyExistingEndpoint: string
   kubernetesState: boolean
   nodeRuntime: boolean
-  /** Re-emits the "Path measurements" extra's own TCP timings as OTel metrics; reports nothing without it. */
-  networkLatency: boolean
   /** Delay, jitter and loss between this cluster and the clusters an administrator pairs it with (Sites → Cluster links). Needs the flow collector, which the command turns on. */
   clusterLinks: boolean
   /** Only meaningful when `clusterLinks` is on: also run the active probe (one-way delay, jitter and loss per direction, path size and route). */
@@ -375,7 +373,6 @@ export const emptyTelemetry: TelemetryInput = {
   energyExistingEndpoint: '',
   kubernetesState: false,
   nodeRuntime: false,
-  networkLatency: false,
   clusterLinks: false,
   clusterLinksProbe: true,
   clusterLinksThroughput: false,
@@ -478,12 +475,11 @@ export type Modality = 'metrics' | 'logs' | 'traces'
  * belongs to. The UI (consent.ts's re-export, used by TelemetryFields.tsx) reads this for its checkboxes
  * and permission copy; telemetryProblems below reads it to work out which modalities are actually on.
  */
-export const TELEMETRY_SIGNALS: { id: string; label: string; layer: 'infrastructure' | 'application'; modality: Modality; scope: 'cluster' | 'node' | 'application'; namespaceScopable?: boolean; /** The chart has nothing that emits it yet: kept in the model (a command still states it off), never offered. */ noEmitter?: boolean; what: string; permissions: string }[] = [
+export const TELEMETRY_SIGNALS: { id: string; label: string; layer: 'infrastructure' | 'application'; modality: Modality; scope: 'cluster' | 'node' | 'application'; namespaceScopable?: boolean; what: string; permissions: string }[] = [
   { id: 'resourceUsage', label: 'Resource usage', layer: 'infrastructure', modality: 'metrics', scope: 'node', what: 'Node and per-container CPU, memory, filesystem and network, from the kubelet and the host. The kubelet\'s certificate is verified: where it serves a certificate of its own (kubeadm\'s default, AKS) add --set telemetry.kubelet.insecureSkipVerify=true to the command.', permissions: 'Read-only access to nodes/stats (the kubelet\'s own stats endpoint).' },
   { id: 'energy', label: 'Energy', layer: 'infrastructure', modality: 'metrics', scope: 'node', what: 'Power draw per node and pod. Deploys Kepler, which runs as a privileged pod on every node.', permissions: 'None beyond identity enrichment below - Kepler reads host energy counters directly, never the Kubernetes API. Its own pod runs privileged on every node.' },
   { id: 'kubernetesState', label: 'Kubernetes state', layer: 'infrastructure', modality: 'metrics', scope: 'cluster', what: 'Pod, deployment and replica status and counts, cluster-wide.', permissions: 'Read-only, cluster-wide access to pods, deployments, replica sets, stateful/daemon sets, jobs, cronjobs and autoscalers.' },
   { id: 'nodeRuntime', label: 'Node runtime', layer: 'infrastructure', modality: 'metrics', scope: 'node', what: 'Pod lifecycle and volume metrics from the kubelet (the same kubelet certificate note as Resource usage applies).', permissions: 'Read-only access to nodes/stats (the kubelet\'s own stats endpoint).' },
-  { id: 'networkLatency', label: 'Network latency', layer: 'infrastructure', modality: 'metrics', scope: 'cluster', noEmitter: true, what: "This agent's own path measurements, re-emitted as OTel metrics.", permissions: 'None beyond identity enrichment below - reuses this agent\'s existing measurement capability.' },
   { id: 'clusterLinks', label: 'Cluster links', layer: 'infrastructure', modality: 'metrics', scope: 'cluster', what: 'Delay, jitter and loss between this cluster and the clusters you pair it with (Sites → Cluster links), in each direction, from the traffic already flowing and optionally from small probes and throughput tests.', permissions: 'Turns on the flow collector (read-only, node-level, at access level 2). Probing adds a small pod and a responder on every node that answer the other clusters; throughput tests add an iperf3 server beside it. Nothing is measured until an administrator pairs this cluster with another.' },
   { id: 'applicationMetrics', label: 'Application metrics', layer: 'application', modality: 'metrics', scope: 'application', what: 'Metrics your applications push (OTLP) or that this collector scrapes (Prometheus).', permissions: 'None beyond identity enrichment below.' },
   { id: 'systemLogs', label: 'System logs', layer: 'infrastructure', modality: 'logs', scope: 'node', what: "Each node's own OS/container runtime logs, never application output.", permissions: 'None beyond identity enrichment below - reads local log files only.' },
@@ -492,10 +488,6 @@ export const TELEMETRY_SIGNALS: { id: string; label: string; layer: 'infrastruct
   { id: 'traces', label: 'Traces', layer: 'application', modality: 'traces', scope: 'application', what: 'Distributed traces your applications push directly (OTLP).', permissions: 'None beyond identity enrichment below.' },
   { id: 'accelerators', label: 'Accelerators (GPU)', layer: 'infrastructure', modality: 'metrics', scope: 'node', namespaceScopable: true, what: 'GPU utilization, memory, temperature and power per node/pod, from NVIDIA DCGM (bundled, or an existing one you already run).', permissions: 'None beyond identity enrichment below - dcgm-exporter reads GPU hardware and the kubelet\'s pod-resources socket directly, never the Kubernetes API.' },
 ]
-
-/** The signals a person can turn on: every one that something actually emits. Network latency has a setting but no emitter in the chart yet,
- *  so offering it would only produce a command that reports nothing. */
-export const PICKABLE_SIGNALS = TELEMETRY_SIGNALS.filter((s) => !s.noEmitter)
 
 /** Which modalities are actually turned on in a telemetry draft, derived from TELEMETRY_SIGNALS instead of
  *  listed by hand a second time. Used to steer a person away from picking a single destination (there is
@@ -561,7 +553,7 @@ export function startLanes(t: TelemetryInput): TelemetryInput {
 
 /** Whether any signal is on - the export endpoint (and every flag below) only matters once one is. */
 export const telemetryActive = (t: TelemetryInput): boolean =>
-  t.resourceUsage || t.energy || t.kubernetesState || t.nodeRuntime || t.networkLatency || t.clusterLinks ||
+  t.resourceUsage || t.energy || t.kubernetesState || t.nodeRuntime || t.clusterLinks ||
   t.applicationMetrics || t.systemLogs || t.kubernetesEvents || t.applicationLogs || t.traces || t.accelerators
 
 /**
@@ -609,13 +601,8 @@ function destinationProblems(d: ExportTarget, label: string, credential: boolean
   return out
 }
 
-/**
- * What is wrong with the telemetry selection, in words a person can act on; empty when it is fine.
- * `measurementsOn` is whether the wizard's own "Path measurements" extra is (or will be) enabled - pass it
- * whenever the caller also controls that toggle, so turning on networkLatency without it is caught here
- * instead of silently reporting nothing once installed.
- */
-export function telemetryProblems(t: TelemetryInput, measurementsOn?: boolean): string[] {
+/** What is wrong with the telemetry selection, in words a person can act on; empty when it is fine. */
+export function telemetryProblems(t: TelemetryInput): string[] {
   if (!telemetryActive(t)) return []
   const out: string[] = []
   if (!t.exportSplit && !t.exportEndpoint.trim()) out.push('An export endpoint is required once any telemetry signal is on')
@@ -630,7 +617,6 @@ export function telemetryProblems(t: TelemetryInput, measurementsOn?: boolean): 
     // Optional: left empty, ikhnos issues the iperf3 credentials. Only a name that was typed has to be a valid one.
     if (secret && !SECRET_NAME.test(secret)) out.push('Cluster links: the credential Secret name uses lowercase letters, digits, - and . only')
   }
-  if (t.networkLatency && measurementsOn === false) out.push('Network latency re-emits the path measurements extra, so turn that on too, or it will report nothing')
   // An emptied field is NaN (kept as such, not turned into 0: that would silently mean "drop every trace").
   if (!(typeof t.tracesSamplingPercent === 'number' && t.tracesSamplingPercent >= 0 && t.tracesSamplingPercent <= 100)) out.push('Traces sampling must be between 0 and 100')
   out.push(...processorProblems(t.extraProcessors))

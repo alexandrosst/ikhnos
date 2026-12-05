@@ -50,7 +50,7 @@ const INSTALLED = diag({
 })
 
 const doc = (over: Partial<TelemetryRequestDoc> = {}): TelemetryRequestDoc => ({ revision: 4, requested: true, state: 'waiting', ...over })
-const ALL = ['resourceUsage', 'energy', 'kubernetesState', 'nodeRuntime', 'networkLatency', 'clusterLinks', 'applicationMetrics', 'systemLogs', 'kubernetesEvents', 'applicationLogs', 'traces', 'accelerators']
+const ALL = ['resourceUsage', 'energy', 'kubernetesState', 'nodeRuntime', 'clusterLinks', 'applicationMetrics', 'systemLogs', 'kubernetesEvents', 'applicationLogs', 'traces', 'accelerators']
 /** A request states every signal, as the server keeps it. */
 const sigs = (on: string[]) => Object.fromEntries(ALL.map((k) => [k, on.includes(k)])) as unknown as TelemetryRequestDoc['signals']
 const KEPT = { keptByController: true, capabilities: ['telemetry-relay'] }
@@ -92,7 +92,7 @@ describe('TelemetryPanel: asking the cluster', () => {
     const [, id, body] = setAgentTelemetry.mock.calls[0] as [unknown, string, { signals: Record<string, boolean>; tracesSamplingPercent?: number }]
     expect(id).toBe('a1')
     // Every signal is stated, the three that are on are on, and nothing about where the data goes is in it.
-    expect(Object.keys(body.signals)).toHaveLength(12)
+    expect(Object.keys(body.signals)).toHaveLength(11)
     expect(Object.entries(body.signals).filter(([, on]) => on).map(([k]) => k).sort()).toEqual(['kubernetesEvents', 'resourceUsage', 'traces'])
     expect(body.tracesSamplingPercent).toBe(100)
     expect(Object.keys(body).sort()).toEqual(['signals', 'tracesSamplingPercent'])

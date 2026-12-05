@@ -16,7 +16,7 @@ import (
 
 // schemaHash is what the revision is held to. When this test fails the schema changed: raise SchemaRevision, the annotation of the file
 // (crds/ikhnosagents.yaml) and this hash together, so that a cluster that kept an older definition is told so.
-const schemaHash = "42e98e868b3e5e2a954e7f10ca23dc14175bacc1c4b38feddee70de9ad2a1bc7"
+const schemaHash = "918ddd162b974b6127dbf3192feda786cf6c274d78c7b83bc6b053e040de21a2"
 
 func TestTheRevisionOfTheDefinitionIsTheControllersAndChangesWithItsSchema(t *testing.T) {
 	_, _, _, crd := loadCRD(t)

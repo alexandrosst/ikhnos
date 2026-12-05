@@ -328,13 +328,12 @@ describe('what the picture claims only while the agent is there to say it', () =
     expect(stale.groups[0].sources[0].read).toBeUndefined()
   })
 
-  test('network latency shares the metrics receiver with the applications, and the picture says so', () => {
+  test('an older install that still reports the retired networkLatency signal is pictured as if it did not', () => {
     const m: AgentExportHealth = { ...healthy, receivers: [{ signal: 'metrics', state: 'receiving', accepted: 40, refused: 0, lastAcceptedAt: '2026-10-06T12:09:50Z' }], sources: [] }
     const p = operatorPicture({ installed: ['applicationMetrics', 'networkLatency'], diagnostics: diag(m, ['applicationMetrics', 'networkLatency']), now: NOW, cluster: 'c' })
-    const r = p.groups.flatMap((g) => g.sources).find((x) => x.id === 'applicationMetrics')?.read
-    expect(r?.sentence).toContain('Network latency sends its metrics to the same receiver')
     const alone = operatorPicture({ installed: ['applicationMetrics'], diagnostics: diag(m, ['applicationMetrics']), now: NOW, cluster: 'c' })
-    expect(alone.groups.flatMap((g) => g.sources)[0].read?.sentence).not.toContain('Network latency')
+    expect(p.groups.flatMap((g) => g.sources)).toEqual(alone.groups.flatMap((g) => g.sources))
+    expect(p.groups.flatMap((g) => g.sources)[0].read?.sentence).toBe('40 accepted, the last 10 s ago.')
   })
 
   test('a tool whose service answers with nothing to report yet is waiting, with a sentence that says so', () => {

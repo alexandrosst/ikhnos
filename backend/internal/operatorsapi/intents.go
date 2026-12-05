@@ -30,8 +30,12 @@ type intentCommandRequest struct {
 	Telemetry *install.Telemetry `json:"telemetry"`
 }
 
-// decodeOptional reads a body that may be absent: no body at all is no request, not a bad one.
-func decodeOptional(r *http.Request, v any) error {
+// decodeOptional reads a body that may be absent: no body at all is no request, not a bad one. The keys at the retired paths are dropped
+// first (see httpkit.DropRetired).
+func decodeOptional(r *http.Request, v any, paths ...string) error {
+	if err := httpkit.DropRetired(r, paths...); err != nil {
+		return err
+	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
@@ -98,7 +102,7 @@ func (h *API) operatorTelemetry(r *http.Request, ti store.TelemetryIntent, spec 
 // endpoint/auth flags for that are already built client-side by the frontend's own withTelemetry().
 func (h *API) telemetryIntentCommand(w http.ResponseWriter, r *http.Request) {
 	var ask intentCommandRequest
-	if err := decodeOptional(r, &ask); err != nil {
+	if err := decodeOptional(r, &ask, install.RetiredTelemetryKeys("telemetry")...); err != nil {
 		h.fail(w, r, err)
 		return
 	}
