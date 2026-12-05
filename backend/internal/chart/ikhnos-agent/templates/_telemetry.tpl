@@ -1493,6 +1493,19 @@ echo "kepler preflight: the kernel accepts eBPF tracing programs (or the probe c
 {{- end -}}
 {{- end -}}
 
+{{/* Whether kubelet_stats also reads the kubelet's /pods, for the claim name of each volume (k8s.persistentvolumeclaim.name,
+     which the volume series carry only with extra_metadata_labels: [k8s.volume.type] in the pinned collector; FUSION reads
+     its own volumes' use by it). Only with nodeRuntime (the volume series), and only where the kubelet authorizes /pods as
+     nodes/pods: its fine-grained authorization (KubeletFineGrainedAuthz, on by default from Kubernetes 1.33). Before that the
+     kubelet wants nodes/proxy for /pods, which this chart never grants (it lets its holder run commands in any container
+     of the node), and the receiver fails the WHOLE scrape when /pods is refused - every kubelet series, not only the claim
+     name. Through the API server (telemetry.kubelet.viaAPIServer) /pods is a nodes/proxy request too. The version is the
+     one Helm reports: the cluster's on install and upgrade, and Argo CD passes it to `helm template`; plain `helm template`
+     reports an old default, which leaves this off. "true" or empty. */}}
+{{- define "agent.telemetryKubeletPodMetadata" -}}
+{{- if and .Values.telemetry.nodeRuntime.metrics.enabled (not .Values.telemetry.kubelet.viaAPIServer) (semverCompare ">=1.33-0" .Capabilities.KubeVersion.Version) -}}true{{- end -}}
+{{- end -}}
+
 {{/* Whether the pod needs NODE_IP at all. */}}
 {{- define "agent.telemetryKubeletNeedsNodeIP" -}}
 {{- $k := .Values.telemetry.kubelet -}}

@@ -113,6 +113,11 @@ data:
         {{- end }}
         {{- end }}
         metric_groups: {{ $metricGroups | toJson }}
+        {{- if include "agent.telemetryKubeletPodMetadata" . }}
+        # The volume series name the claim behind a volume (k8s.persistentvolumeclaim.name) only with this: the receiver
+        # then reads the pod specs from the kubelet's /pods as well. See agent.telemetryKubeletPodMetadata for when.
+        extra_metadata_labels: [k8s.volume.type]
+        {{- end }}
       {{- end }}
       {{- if .Values.telemetry.systemLogs.logs.enabled }}
       filelog/containers:

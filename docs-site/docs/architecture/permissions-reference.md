@@ -81,6 +81,7 @@ data:
 |---|---|
 | Tagging every signal with pod/namespace/node (always on once any telemetry is enabled) | `get`/`list`/`watch` on `pods`, `namespaces`, `nodes` |
 | `resourceUsage.metrics` or `nodeRuntime.metrics` | `get` on `nodes/stats` — read from each node's own kubelet directly, never proxied through the API server, so this is the one rule that needs no `list`/`watch` at all |
+| `nodeRuntime.metrics`, on Kubernetes 1.33 or later | `get` on `nodes/pods` — the kubelet's `/pods`, which names the claim behind each volume (`k8s.persistentvolumeclaim.name`). The kubelet's fine-grained authorization (on by default from 1.33) maps `/pods` to this read-only subresource; earlier kubelets want `nodes/proxy` for it, which the chart never grants, so there (and with `telemetry.kubelet.viaAPIServer`) the volume series carry no claim name |
 | `kubernetesState.metrics` | `get`/`list`/`watch` on `nodes`, `namespaces`, `pods`, `replicationcontrollers`, `resourcequotas`, `services`, `deployments`/`replicasets`/`statefulsets`/`daemonsets`, `jobs`/`cronjobs`, `horizontalpodautoscalers` — the same object kinds `kube-state-metrics` itself watches |
 | `kubernetesEvents.logs` | `get`/`list`/`watch` on `events`, and nothing else this receiver could be pointed at |
 

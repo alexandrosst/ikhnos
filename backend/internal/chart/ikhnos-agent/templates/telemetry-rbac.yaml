@@ -52,6 +52,13 @@ rules:
   - apiGroups: [""]
     resources: ["nodes/stats"]
     verbs: ["get"]
+  {{- if include "agent.telemetryKubeletPodMetadata" . }}
+  # The kubelet's /pods, for the claim name of each volume (nodeRuntime). Read-only: the kubelet's fine-grained
+  # authorization (Kubernetes 1.33 and later) maps /pods, and only it, to nodes/pods; never nodes/proxy.
+  - apiGroups: [""]
+    resources: ["nodes/pods"]
+    verbs: ["get"]
+  {{- end }}
   {{- end }}
   {{- end }}
   {{- if .Values.telemetry.kubernetesState.metrics.enabled }}

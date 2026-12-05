@@ -1,7 +1,9 @@
 package chart
 
 import (
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,6 +218,44 @@ func TestKubeletStatsMetricGroupsFollowTheSignalsThatAskForThem(t *testing.T) {
 		got := strings.Join(stringsOf(t, sub(t, cfg, "receivers", "kubelet_stats")["metric_groups"]), ",")
 		if got != tc.want {
 			t.Errorf("%s: metric_groups = %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
+// FUSION reads how full a volume is by its claim (k8s_persistentvolumeclaim_name), which kubelet_stats in the pinned
+// collector puts on the volume series only with extra_metadata_labels: [k8s.volume.type]; the receiver then reads the
+// kubelet's /pods too. The kubelet authorizes /pods as nodes/pods only with its fine-grained authorization (on by default
+// from Kubernetes 1.33): before that, or through the API server, it is nodes/proxy, which this chart never grants, and a
+// refused /pods fails the whole scrape. So: on, with a read-only nodes/pods rule, for nodeRuntime on 1.33 or later; off
+// otherwise, and for resourceUsage alone (no volume series).
+func TestVolumeSeriesNameTheirClaimWhereTheKubeletAllowsIt(t *testing.T) {
+	kubelet := func(args ...string) (map[string]any, []string) {
+		r := render(t, withTel(args...)...)
+		var rules []string
+		for _, rule := range r.clusterroles["ikhnos-agent-telemetry"].Rules {
+			rules = append(rules, rule.Resources...)
+		}
+		return sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "kubelet_stats"), rules
+	}
+	k, rules := kubelet("--set", "telemetry.nodeRuntime.metrics.enabled=true", "--kube-version", "1.33.0")
+	if l := fmt.Sprint(k["extra_metadata_labels"]); l != "[k8s.volume.type]" {
+		t.Errorf("1.33, nodeRuntime: extra_metadata_labels = %s", l)
+	}
+	if !slices.Contains(rules, "nodes/pods") || slices.Contains(rules, "nodes/proxy") {
+		t.Errorf("1.33, nodeRuntime: rules = %v, want nodes/pods and never nodes/proxy", rules)
+	}
+	for name, args := range map[string][]string{
+		"before 1.33":         {"--set", "telemetry.nodeRuntime.metrics.enabled=true", "--kube-version", "1.32.4"},
+		"helm template":       {"--set", "telemetry.nodeRuntime.metrics.enabled=true"},
+		"through the API":     {"--set", "telemetry.nodeRuntime.metrics.enabled=true", "--set", "telemetry.kubelet.viaAPIServer=true", "--kube-version", "1.34.0"},
+		"resourceUsage alone": {"--set", "telemetry.resourceUsage.metrics.enabled=true", "--kube-version", "1.34.0"},
+	} {
+		k, rules := kubelet(args...)
+		if _, ok := k["extra_metadata_labels"]; ok {
+			t.Errorf("%s: kubelet_stats reads /pods: %v", name, k)
+		}
+		if slices.Contains(rules, "nodes/pods") {
+			t.Errorf("%s: nodes/pods granted: %v", name, rules)
 		}
 	}
 }
