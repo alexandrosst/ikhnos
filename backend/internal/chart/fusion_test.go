@@ -263,6 +263,15 @@ func TestFusionTempoAnswersTraceQLMetricsQueries(t *testing.T) {
 	if dig(tempo, "metrics_generator", "processor", "local_blocks") == nil {
 		t.Fatal("tempo has no local-blocks processor configured: TraceQL metrics queries fail with an empty ring")
 	}
+	// Tempo 2.8 answers the part of a TraceQL metrics query older than query_backend_after (30m) only from the blocks local-blocks
+	// flushes (replication factor 1), so the flush is what makes a six-hour chart hold six hours. It stores every span twice,
+	// which the sizing figures must count.
+	if dig(tempo, "metrics_generator", "processor", "local_blocks", "flush_to_storage") != true {
+		t.Error("local_blocks.flush_to_storage is off: TraceQL metrics over anything older than 30 minutes would come back empty")
+	}
+	if b, err := os.ReadFile(filepath.Join("ikhnos-fusion", "values.yaml")); err != nil || !strings.Contains(string(b), "stored twice") {
+		t.Errorf("values.yaml does not size Tempo for spans stored twice (err %v)", err)
+	}
 	procs, _ := dig(tempo, "overrides", "defaults", "metrics_generator", "processors").([]any)
 	if len(procs) != 1 || procs[0] != "local-blocks" {
 		t.Errorf("the default tenant does not run local-blocks: %v", procs)

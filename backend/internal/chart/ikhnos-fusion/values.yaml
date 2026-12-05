@@ -19,8 +19,9 @@
 #                 500 000         43 GB              50Gi                 4Gi
 #   Loki        compresses logs about 8 to 1 on disk. 2 GB of raw logs a day is about 0.25 GB a day stored, so the 7 day
 #               default needs under 2 GB and the default 10Gi suits up to roughly 10 GB of raw logs a day.
-#   Tempo       about 400 bytes per span on disk. 100 spans a second is about 3.5 GB a day, so the 72 hour default needs
-#               about 10 GB: the default 10Gi suits up to roughly 80 spans a second.
+#   Tempo       about 400 bytes per span on disk, stored twice while tempo.traceqlMetrics is on (the default; see there),
+#               so about 800. 100 spans a second is then about 7 GB a day, and the 72 hour default needs about 21 GB: the
+#               default 10Gi suits up to roughly 40 spans a second (80 with traceqlMetrics off).
 #   central     the gateway holds its sending queue and one batch per signal, nothing else: raise its memory limit
 #               together with central.queue.size (MiB per store).
 #
@@ -206,8 +207,10 @@ tempo:
   retention: 72h      # hours
   storage: 10Gi
   # Charts of traces over time (request rate, errors, duration, per service) in Grafana's Drilldown > Traces: they are TraceQL
-  # metrics queries, which Tempo only answers with its metrics-generator "local-blocks" processor on. A little more memory and
-  # disk on the same volume. Off: searching and opening a trace still work, the Drilldown charts show an error.
+  # metrics queries, which Tempo only answers with its metrics-generator "local-blocks" processor on. It costs a little more
+  # memory and twice the disk: Tempo answers those queries for anything older than half an hour only from the processor's own
+  # copy of the spans, so every span is stored a second time on the same volume. Off: searching and opening a trace still work,
+  # the Drilldown charts show an error.
   traceqlMetrics: true
   resources:
     requests: {cpu: 100m, memory: 256Mi}
