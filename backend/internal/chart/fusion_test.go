@@ -273,8 +273,29 @@ func TestFusionTempoAnswersTraceQLMetricsQueries(t *testing.T) {
 		}
 	}
 	off := yamlInto(t, fusionRender(t, "f", "--set", "tempo.traceqlMetrics=false").configs["f-fusion-tempo"].Data["tempo.yaml"])
-	if off["metrics_generator"] != nil || off["overrides"] != nil {
+	if off["metrics_generator"] != nil || dig(off, "overrides", "defaults", "metrics_generator") != nil {
 		t.Errorf("traceqlMetrics=false still configures the generator: %v %v", off["metrics_generator"], off["overrides"])
+	}
+	// Where a span came from and its category get a parquet column each, whether or not the generator runs (Tempo 2.8 reads them
+	// from overrides.defaults.storage.parquet_dedicated_columns); the namespace is a column of vParquet4 already.
+	for _, cfg := range []map[string]any{tempo, off} {
+		cols, _ := dig(cfg, "overrides", "defaults", "storage", "parquet_dedicated_columns").([]any)
+		got := map[string]bool{}
+		for _, c := range cols {
+			m := c.(map[string]any)
+			if m["scope"] != "resource" || m["type"] != "string" {
+				t.Errorf("dedicated column %v: want a resource string column", m)
+			}
+			got[m["name"].(string)] = true
+		}
+		for _, want := range []string{"ikhnos.cluster.id", "ikhnos.org.id", "ikhnos.category"} {
+			if !got[want] {
+				t.Errorf("no dedicated column for %s: %v", want, cols)
+			}
+		}
+		if got["k8s.namespace.name"] {
+			t.Error("k8s.namespace.name is a fixed vParquet4 column; a dedicated one would only take a slot")
+		}
 	}
 }
 

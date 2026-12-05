@@ -52,8 +52,20 @@ data:
         local_blocks:
           filter_server_spans: false
           flush_to_storage: true
+{{- end }}
     overrides:
       defaults:
+        # Where a span came from and what it is about are resource attributes that queries filter on: the cluster on every
+        # read of a token limited to clusters and every cluster filter of the FUSION API, the organisation and the category in
+        # Grafana and hand-written TraceQL. A generic attribute is read out of one shared key/value column; these get a column
+        # each, which a query reads alone. k8s.namespace.name needs none: it is one of vParquet4's own resource columns
+        # (vParquet4 is the block format of the pinned Tempo, 2.8). New blocks only; existing ones are read as they are.
+        storage:
+          parquet_dedicated_columns:
+            {{- range list "ikhnos.cluster.id" "ikhnos.org.id" "ikhnos.category" }}
+            - {scope: resource, name: {{ . }}, type: string}
+            {{- end }}
+{{- if $t.traceqlMetrics }}
         metrics_generator:
           processors: [local-blocks]
 {{- end }}
