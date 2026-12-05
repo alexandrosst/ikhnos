@@ -49,6 +49,11 @@ const maxSelfClusters = 1000
 // SelfSample is the newest self-telemetry of one process. A pointer is nil when the figure does not exist for it (see above);
 // the two intervals are 0 when the agent did not say.
 type SelfSample struct {
+	// At is when the process took the sample, and the time its figures are written at. Written at the time of the push instead,
+	// a figure that is a minute or two old would read as just measured ("how old is the newest figure" would always say
+	// "now"), and the same sample pushed again a minute later would look like a second, fresh one. Zero means the time of
+	// the push.
+	At         time.Time
 	RSSBytes   uint64
 	Goroutines uint32
 	// CPUPercent is the process's CPU time since the previous sample, in percent of one CPU.
@@ -139,9 +144,15 @@ func (s SelfSample) agentPoints() []selfPoint {
 }
 
 // EncodeSelfMetrics writes the series as one OTLP/HTTP metrics request body (see EncodeAppInfo), a gauge for each name with a
-// data point for each process that has the figure, stamped at. It returns nil, 0 when no process has any figure.
+// data point for each process that has the figure, stamped with the time its sample was taken (SelfSample.At), or at when that
+// is not known. It returns nil, 0 when no process has any figure.
+//
+// The same sample is pushed again every minute until a newer one replaces it, and each time it is the same value at the same
+// time, which Prometheus takes as a repeat and keeps once. A sample is at most selfFreshFor (three minutes, in the server) old
+// when it is pushed, inside the store's out-of-order window (30 minutes, the chart's prometheus-config.yaml), so a time that
+// is older than the newest one Prometheus holds for the series is still accepted.
 func EncodeSelfMetrics(m SelfMetrics, at time.Time) (body []byte, series int) {
-	nano := uint64(at.UnixNano())
+	var nano uint64
 	point := func(v float64, cluster string) []byte {
 		var dp []byte
 		if cluster != "" {
@@ -174,12 +185,21 @@ func EncodeSelfMetrics(m SelfMetrics, at time.Time) (body []byte, series int) {
 		g.points = protowire.AppendBytes(g.points, point(*p.value, cluster))
 		series++
 	}
+	stamp := func(s SelfSample) {
+		t := s.At
+		if t.IsZero() {
+			t = at
+		}
+		nano = uint64(t.UnixNano())
+	}
 	if m.Server != nil {
+		stamp(*m.Server)
 		for _, p := range m.Server.serverPoints() {
 			add(p, "")
 		}
 	}
 	for _, c := range m.Clusters {
+		stamp(c.SelfSample)
 		for _, p := range c.agentPoints() {
 			add(p, c.Cluster)
 		}

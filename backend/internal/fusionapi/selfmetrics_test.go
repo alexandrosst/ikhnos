@@ -193,3 +193,45 @@ func TestTheSelfSeriesAreSystemMetrics(t *testing.T) {
 		}
 	}
 }
+
+// A figure is written at the time its sample was taken, not at the time of the push: "how old is the newest figure" must say how
+// old it is, and the same sample pushed again a minute later is a repeat (same time, same value), not a second fresh reading.
+func TestASelfFigureIsWrittenAtTheTimeItsSampleWasTaken(t *testing.T) {
+	push := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	srv := fullServer()
+	srv.At = push.Add(-40 * time.Second)
+	m := SelfMetrics{Server: srv, Clusters: []ClusterSelf{
+		{Cluster: "cl-1", SelfSample: SelfSample{At: push.Add(-150 * time.Second), RSSBytes: 1}},
+		{Cluster: "cl-2", SelfSample: SelfSample{RSSBytes: 2}}, // no time known: the push's
+	}}
+	body, _ := EncodeSelfMetrics(m, push)
+	times := map[string]time.Time{} // name{cluster} to the time it is written at
+	sm := readMsg(t, readMsg(t, readMsg(t, body)[1][0])[2][0])
+	for _, raw := range sm[2] {
+		metric := readMsg(t, raw)
+		for _, p := range readMsg(t, metric[5][0])[1] {
+			dp := readMsg(t, p)
+			cluster := ""
+			for _, a := range dp[7] {
+				if kv := readMsg(t, a); string(kv[1][0]) == "ikhnos_cluster_id" {
+					cluster = string(readMsg(t, kv[2][0])[1][0])
+				}
+			}
+			times[string(metric[1][0])+"{"+cluster+"}"] = time.Unix(0, int64(binary.LittleEndian.Uint64(dp[3][0]))).UTC()
+		}
+	}
+	for key, want := range map[string]time.Time{
+		SelfRSSBytes + "{}": srv.At, SelfGoroutines + "{}": srv.At,
+		AgentSelfRSSBytes + "{cl-1}": push.Add(-150 * time.Second), AgentSelfGoroutines + "{cl-1}": push.Add(-150 * time.Second),
+		AgentSelfRSSBytes + "{cl-2}": push,
+	} {
+		if got, ok := times[key]; !ok || !got.Equal(want) {
+			t.Errorf("%s is written at %v, want %v", key, got, want)
+		}
+	}
+	first, _ := EncodeSelfMetrics(SelfMetrics{Server: srv, Clusters: m.Clusters[:1]}, push)
+	second, _ := EncodeSelfMetrics(SelfMetrics{Server: srv, Clusters: m.Clusters[:1]}, push.Add(time.Minute))
+	if !reflect.DeepEqual(first, second) {
+		t.Error("the same samples pushed a minute later are written differently: Prometheus would take them as new readings")
+	}
+}

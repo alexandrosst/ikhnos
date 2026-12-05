@@ -43,6 +43,15 @@ func TestSelfMetricsAreTheFreshNewestSampleOfEachCluster(t *testing.T) {
 	if len(byID) != 2 || byID["cl-1"] != 200 || byID["cl-3"] != 500 {
 		t.Fatalf("clusters %v: want cl-1 by its newest agent and cl-3 on the edge of fresh; not cl-2 (quiet), not the agent with no cluster", byID)
 	}
+	// Each figure keeps the time its sample was taken, which is the time it is written at (not the time of the push).
+	if !got.Server.At.Equal(srv.At) {
+		t.Errorf("server sample at %v, want %v", got.Server.At, srv.At)
+	}
+	for _, c := range got.Clusters {
+		if want := map[string]time.Time{"cl-1": now.Add(-10 * time.Second), "cl-3": now.Add(-selfFreshFor)}[c.Cluster]; !c.At.Equal(want) {
+			t.Errorf("%s sample at %v, want %v", c.Cluster, c.At, want)
+		}
+	}
 	// A server that has not sampled for a while is not said to be fine.
 	stale := srv
 	stale.At = now.Add(-time.Hour)

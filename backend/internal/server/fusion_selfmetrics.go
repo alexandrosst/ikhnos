@@ -39,12 +39,13 @@ func (e fusionExtras) SelfMetrics(ctx context.Context) (fusionapi.SelfMetrics, e
 	return selfMetricsOf(srv, agents, e.a.C.Now()), nil
 }
 
-// selfMetricsOf turns the hub's newest samples into the series to write (see SelfMetrics).
+// selfMetricsOf turns the hub's newest samples into the series to write (see SelfMetrics), each with the time it was taken, so
+// a figure is written at the time it describes and not at the time of the push.
 func selfMetricsOf(srv *landscape.SelfReading, agents []landscape.SelfReading, now time.Time) fusionapi.SelfMetrics {
 	fresh := func(r landscape.SelfReading) bool { return !r.At.IsZero() && now.Sub(r.At) <= selfFreshFor }
 	var out fusionapi.SelfMetrics
 	if srv != nil && fresh(*srv) {
-		s := fusionapi.SelfSample{RSSBytes: srv.Sample.RSSBytes, Goroutines: srv.Sample.Goroutines, CPUPercent: srv.Sample.CPUPct,
+		s := fusionapi.SelfSample{At: srv.At, RSSBytes: srv.Sample.RSSBytes, Goroutines: srv.Sample.Goroutines, CPUPercent: srv.Sample.CPUPct,
 			ConnectedAgents: srv.Sample.ConnectedAgents, FlowIngestBytesPerSec: srv.Sample.FlowIngestBytesPerSec,
 			ModelCacheHitPercent: srv.Sample.ModelCacheHitPct, GCPauseMsPerSec: srv.Sample.GCPauseMsPerSec}
 		out.Server = &s
@@ -59,7 +60,7 @@ func selfMetricsOf(srv *landscape.SelfReading, agents []landscape.SelfReading, n
 		}
 	}
 	for id, a := range newest {
-		out.Clusters = append(out.Clusters, fusionapi.ClusterSelf{Cluster: id, SelfSample: fusionapi.SelfSample{
+		out.Clusters = append(out.Clusters, fusionapi.ClusterSelf{Cluster: id, SelfSample: fusionapi.SelfSample{At: a.At,
 			RSSBytes: a.Sample.RSSBytes, Goroutines: a.Sample.Goroutines, CPUPercent: a.Sample.CPUPct,
 			BandwidthSharePercent: a.Sample.BandwidthSharePct, FlowIntervalSeconds: a.Sample.FlowIntervalSeconds, ProbeIntervalSeconds: a.Sample.ProbeIntervalSeconds}})
 	}
