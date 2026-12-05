@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -326,6 +329,41 @@ func TestSafelyReconnectPushesAnErrorInsteadOfJustLoggingIt(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("safelyReconnect must not block when errs is already full")
+	}
+}
+
+// The receive loop's failure used to be sent on recvErr with a blocking send. When the renewal goroutine's panic had already filled its
+// one slot and stream() returned another way, nothing read it again, the loop never returned, and stream() waited for it for ever.
+func TestTheReceiveLoopReturnsWhenAnErrorIsAlreadyWaiting(t *testing.T) {
+	recvErr := make(chan error, 1)
+	recvErr <- errors.New("internal error in certificate renewal (reconnecting)")
+	srv := make(chan *ikhnosv1.ServerMessage)
+	stop := make(chan struct{})
+	returned := make(chan struct{})
+	go func() {
+		receiveLoop(func() (*ikhnosv1.ServerMessage, error) { return nil, context.Canceled }, srv, recvErr, stop)
+		close(returned)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		close(stop)
+		<-recvErr // unblocks the loop so the test process is not left with it
+		t.Fatal("the receive loop blocked reporting its failure while another error was waiting")
+	}
+	if err := <-recvErr; err == nil || !strings.Contains(err.Error(), "certificate renewal") {
+		t.Fatalf("the error already waiting was replaced: %v", err)
+	}
+
+	// With the slot free its own failure is what it reports.
+	go receiveLoop(func() (*ikhnosv1.ServerMessage, error) { return nil, io.EOF }, srv, recvErr, stop)
+	select {
+	case err := <-recvErr:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("reported %v, want EOF", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the receive loop did not report its failure")
 	}
 }
 

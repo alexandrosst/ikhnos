@@ -255,6 +255,30 @@ func (r *runner) noteStreamError(err error) {
 
 // ---- the stream ----
 
+// receiveLoop hands what the server sends to srv until the stream fails, then reports the failure on recvErr and returns.
+//
+// recvErr has one slot and more than one writer: the certificate renewal goroutine fills it when it panics. When that happened and
+// stream() then returned some other way, nobody would ever read the slot, and a blocking send of the failure that ending the stream
+// causes here would wait for ever, and stream()'s bg.Wait() with it: the agent would hang instead of reconnecting. An error already
+// waiting in the slot ends the connection just as well, so this one is dropped when the slot is taken.
+func receiveLoop(recv func() (*ikhnosv1.ServerMessage, error), srv chan<- *ikhnosv1.ServerMessage, recvErr chan<- error, done <-chan struct{}) {
+	for {
+		m, err := recv()
+		if err != nil {
+			select {
+			case recvErr <- err:
+			default: // another error is waiting and ends the connection anyway
+			}
+			return
+		}
+		select {
+		case srv <- m:
+		case <-done:
+			return
+		}
+	}
+}
+
 func (r *runner) stream(ctx context.Context, id *Identity) error {
 	conn, err := r.dial(id)
 	if err != nil {
@@ -309,20 +333,7 @@ func (r *runner) stream(ctx context.Context, id *Identity) error {
 		// heartbeating as if nothing were wrong while never again seeing a Config or Revoked message from the
 		// server for the rest of this connection - deaf, not disconnected, and with no external sign of it.
 		// safelyReconnect turns a panic here into exactly what a real Recv() error already does.
-		r.safelyReconnect("receive loop", func() {
-			for {
-				m, err := s.Recv()
-				if err != nil {
-					recvErr <- err
-					return
-				}
-				select {
-				case srv <- m:
-				case <-sctx.Done():
-					return
-				}
-			}
-		}, recvErr)
+		r.safelyReconnect("receive loop", func() { receiveLoop(s.Recv, srv, recvErr, sctx.Done()) }, recvErr)
 	}()
 	// sendErr gives the reason the server ended the stream when a send fails: the send only says EOF, and what the
 	// server said (a refused message, a revocation) is what the operator needs.
