@@ -194,7 +194,16 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 	}
 	shape(f, opts)
 	nameFused(f, s, opts.Names)
+	tidyWarnings(f)
 	return f, nil
+}
+
+// tidyWarnings gives each warning once (a store that is down is found down once for each of the trace's resources), and in an
+// order of their own: the joins run at once and finish in any order, and the same read must say the same thing the same way
+// twice.
+func tidyWarnings(f *Fused) {
+	f.Warnings = uniqueInOrder(f.Warnings)
+	sort.Strings(f.Warnings)
 }
 
 // fuseRun is one fused read in progress: the answer being built, and what every join of it shares.

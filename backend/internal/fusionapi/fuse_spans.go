@@ -20,7 +20,6 @@ func windowAround(tr *Trace, pad, max time.Duration) (w TimeRange, cut bool) {
 
 // shape applies the options that only narrow the answer: the span filter and the attributes and events left out.
 func shape(f *Fused, opts FuseOptions) {
-	f.Warnings = uniqueInOrder(f.Warnings) // a store that is down is found down once for each of the trace's resources
 	if opts.Spans.active() {
 		kept := f.Spans[:0:0]
 		for _, sp := range f.Spans {

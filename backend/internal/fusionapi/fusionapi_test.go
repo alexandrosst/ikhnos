@@ -925,10 +925,11 @@ func TestAMarginOfZeroIsNoMarginAndNotTheDefault(t *testing.T) {
 	}
 }
 
+// Each warning is given once, and in an order that does not depend on which join finished first.
 func TestTheSameWarningIsGivenOnce(t *testing.T) {
 	f := &Fused{Trace: &Trace{}, Warnings: []string{"metrics: down", "logs: slow", "metrics: down", "metrics: down"}}
-	shape(f, FuseOptions{})
-	if !reflect.DeepEqual(f.Warnings, []string{"metrics: down", "logs: slow"}) {
+	tidyWarnings(f)
+	if !reflect.DeepEqual(f.Warnings, []string{"logs: slow", "metrics: down"}) {
 		t.Fatalf("%v", f.Warnings)
 	}
 }
