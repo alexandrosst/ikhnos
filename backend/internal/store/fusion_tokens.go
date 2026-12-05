@@ -91,19 +91,9 @@ func stringsJSON(v []string) string {
 }
 
 // jsonStrings reads a stored scope list. An unreadable one is an error, never "no limit": a token whose scope cannot be
-// read must not be honoured, since an empty list means unrestricted. A JSON null is unreadable too: stringsJSON writes
-// "no limit" as [] and never as null, so a null is a column written by something else, and Go would decode it to the
-// same empty list as [] and so to a token with no limit.
-func jsonStrings(s string) ([]string, error) {
-	var v []string
-	if err := json.Unmarshal([]byte(s), &v); err != nil {
-		return nil, err
-	}
-	if v == nil {
-		return nil, errors.New("the list is null, not [] or a list of values")
-	}
-	return v, nil
-}
+// read must not be honoured, since an empty list means unrestricted. A JSON null is unreadable too (see DecodeColumn):
+// stringsJSON writes "no limit" as [] and never as null.
+func jsonStrings(s string) ([]string, error) { return DecodeColumn[[]string](s) }
 
 // membersJSON writes a token's pinned members for jsonMembers: none is [], never null.
 func membersJSON(v []FusionTokenMember) string {

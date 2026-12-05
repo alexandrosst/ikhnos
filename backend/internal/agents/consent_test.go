@@ -1,8 +1,13 @@
 package agents
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"ikhnos/internal/store"
 )
 
 func TestConsentNarrowsOnlyWhenSomethingIsTakenAway(t *testing.T) {
@@ -49,5 +54,31 @@ func TestUpgradeAndTeardownCommandsGuessTheNamespaceWhenNeverReported(t *testing
 	// The identity Secret's own name never depends on the release: every chart object has a fixed name.
 	if !strings.Contains(secret, "ikhnos-agent-identity") {
 		t.Fatalf("secret name should stay fixed regardless of release name: %q", secret)
+	}
+}
+
+// Stored overrides that cannot be decoded at all (or are null) read as every optional collector paused, the most restrictive
+// reading left, never as "no overrides"; overrides that decode keep their valid entries.
+func TestDamagedConsentReadsAsEveryCollectorPaused(t *testing.T) {
+	st, err := store.OpenSQLite(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	for _, damage := range []string{"null", `{"paused":["flow"`, ""} {
+		if err := st.SaveSnapshot(ctx, ConsentKey("ag-1"), []byte(damage), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		c, _, err := LoadConsent(ctx, st, "ag-1")
+		if err != nil || strings.Join(c.Paused, ",") != "flow,measure,probes" {
+			t.Errorf("%q: %+v, %v; want every collector paused", damage, c, err)
+		}
+	}
+	if err := st.SaveSnapshot(ctx, ConsentKey("ag-1"), []byte(`{"paused":["flow","no-such-collector"],"excluded":["shop"]}`), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if c, _, err := LoadConsent(ctx, st, "ag-1"); err != nil || strings.Join(c.Paused, ",") != "flow" || strings.Join(c.Excluded, ",") != "shop" {
+		t.Errorf("readable overrides: %+v, %v; want the valid entries kept", c, err)
 	}
 }

@@ -798,9 +798,9 @@ func parseDestination(s string) Destination {
 }
 
 // acceptedModalitiesJSON/parseAcceptedModalities encode/decode Operator.AcceptedModalities the same way
-// sourceClusterIDsJSON does for SourceClusterIDs; a blank or unparsable column (a row from before this
-// column existed) reads back as no restriction, per AcceptedModalities's own doc comment. A column that cannot
-// be parsed is not that case: it is damage, and it reads back as ModalityUnreadable, which accepts nothing.
+// sourceClusterIDsJSON does for SourceClusterIDs. A row from before this column existed holds [] (the column's
+// default), which reads back as no restriction, per AcceptedModalities's own doc comment. A column that cannot be
+// parsed, or holds null, is not that case: it is damage, and it reads back as ModalityUnreadable, which accepts nothing.
 func acceptedModalitiesJSON(m []Modality) string {
 	if len(m) == 0 {
 		return "[]"
@@ -809,14 +809,15 @@ func acceptedModalitiesJSON(m []Modality) string {
 	return string(b)
 }
 func parseAcceptedModalities(s string) []Modality {
-	var m []Modality
-	if err := json.Unmarshal([]byte(s), &m); err != nil {
+	m, err := DecodeColumn[[]Modality](s)
+	if err != nil {
 		return []Modality{ModalityUnreadable}
 	}
 	return m
 }
 
-// operatorLabelsJSON/parseOperatorLabels: the same whole-list JSON column convention as the two above.
+// operatorLabelsJSON/parseOperatorLabels: the same whole-list JSON column convention as the two above. A damaged column
+// reads back as no labels: labels only describe an operator, and having none grants nothing.
 func operatorLabelsJSON(l []OperatorLabel) string {
 	if len(l) == 0 {
 		return "[]"
@@ -825,8 +826,7 @@ func operatorLabelsJSON(l []OperatorLabel) string {
 	return string(b)
 }
 func parseOperatorLabels(s string) []OperatorLabel {
-	var l []OperatorLabel
-	_ = json.Unmarshal([]byte(s), &l)
+	l, _ := DecodeColumn[[]OperatorLabel](s)
 	return l
 }
 
@@ -1166,11 +1166,6 @@ func namespacesJSON(ns []string) string {
 	b, _ := json.Marshal(ns)
 	return string(b)
 }
-func parseNamespaces(s string) []string {
-	var ns []string
-	_ = json.Unmarshal([]byte(s), &ns)
-	return ns
-}
 
 // signalGrantsJSON/parseSignalGrants encode/decode TelemetryIntent.Signals - a small list of {ID, Source}
 // pairs with nothing in it ever queried across rows, the same reasoning destinationJSON gives for keeping
@@ -1182,27 +1177,15 @@ func signalGrantsJSON(sg []SignalGrant) string {
 	b, _ := json.Marshal(sg)
 	return string(b)
 }
-func parseSignalGrants(s string) []SignalGrant {
-	var sg []SignalGrant
-	_ = json.Unmarshal([]byte(s), &sg)
-	return sg
-}
 
-// routesJSON/parseRoutes encode/decode TelemetryIntent.Routes the way destinationJSON does Destination: one
-// small nested object, read whole. A blank or unparsable column reads back as no routes.
+// routesJSON encodes TelemetryIntent.Routes the way destinationJSON does Destination: one small nested object, read
+// whole (by scanTelemetryIntent, which refuses a damaged one).
 func routesJSON(r map[Modality]Destination) string {
 	if len(r) == 0 {
 		return "{}"
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
-}
-func parseRoutes(s string) map[Modality]Destination {
-	var r map[Modality]Destination
-	if err := json.Unmarshal([]byte(s), &r); err != nil || len(r) == 0 {
-		return nil
-	}
-	return r
 }
 
 const telemetryIntentCols = `id, org_id, agent_id, name, status, namespaces, exclude, signals, destination, routes, created_by, created_at, revoked_at, reason`
@@ -1220,11 +1203,21 @@ func scanTelemetryIntent(r scanner) (TelemetryIntent, error) {
 		return TelemetryIntent{}, err
 	}
 	ti.Status = TelemetryIntentStatus(st)
-	ti.Namespaces = parseNamespaces(ns)
-	ti.Exclude = parseNamespaces(exc)
-	ti.Signals = parseSignalGrants(sig)
-	ti.Destination = parseDestination(dest)
-	ti.Routes = parseRoutes(routes)
+	// The scope is read strictly: empty Namespaces means every namespace, empty Exclude leaves nothing out and empty Routes
+	// sends everything to Destination, so a damaged column read as empty would widen what the intent collects and where it
+	// goes. A damaged intent is refused instead (ErrDamaged, naming it): it can still be revoked or deleted by its id.
+	var e1, e2, e3, e4, e5 error
+	ti.Namespaces, e1 = DecodeColumn[[]string](ns)
+	ti.Exclude, e2 = DecodeColumn[[]string](exc)
+	ti.Signals, e3 = DecodeColumn[[]SignalGrant](sig)
+	ti.Destination, e4 = DecodeColumn[Destination](dest)
+	ti.Routes, e5 = DecodeColumn[map[Modality]Destination](routes)
+	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
+		return TelemetryIntent{}, fmt.Errorf("telemetry intent %s: %w", ti.ID, err)
+	}
+	if len(ti.Routes) == 0 {
+		ti.Routes = nil
+	}
 	ti.CreatedAt = fromMS(created)
 	ti.RevokedAt = fromNullMS(revoked)
 	return ti, nil

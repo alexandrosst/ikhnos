@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -686,9 +685,13 @@ func keepValid(in Consent) Consent {
 	return out
 }
 
-// LoadConsent reads an agent's overrides from the store. An agent with none stored has none; a stored value that
-// cannot be read is cleaned entry by entry (see keepValid). An error is returned only when the store itself could
-// not answer, which says nothing about what the overrides are: the caller must not take it for "none".
+// LoadConsent reads an agent's overrides from the store. An agent with none stored has none. A stored value that
+// decodes has each entry checked on its own, and an entry that no longer passes is left out (see keepValid). A stored
+// value that does not decode at all (or is null) reads as the most restrictive overrides left to give: every optional
+// collector paused. Its excluded namespaces cannot be recovered, but reading it as "no overrides" would quietly start
+// collecting what an administrator had asked the agent not to; saving the overrides again replaces it. An error is
+// returned only when the store itself could not answer, which says nothing about what the overrides are: the caller
+// must not take it for "none".
 func LoadConsent(ctx context.Context, st store.Store, agentID string) (Consent, time.Time, error) {
 	data, at, err := st.LoadSnapshot(ctx, ConsentKey(agentID))
 	if errors.Is(err, store.ErrNotFound) {
@@ -697,9 +700,9 @@ func LoadConsent(ctx context.Context, st store.Store, agentID string) (Consent, 
 	if err != nil {
 		return Consent{}, time.Time{}, err
 	}
-	var c Consent
-	if json.Unmarshal(data, &c) != nil {
-		return Consent{}, at, nil
+	c, err := store.DecodeColumn[Consent](string(data))
+	if err != nil {
+		return keepValid(Consent{Paused: collectorNames}), at, nil
 	}
 	return keepValid(c), at, nil
 }

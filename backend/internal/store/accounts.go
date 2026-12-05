@@ -17,8 +17,9 @@ import (
 
 const userCols = `id, username, password_hash, must_change, created_at, disabled_at, last_login, totp_secret, totp_enabled_at, totp_recovery, email, email_verified_at, email_otp_enabled_at, webauthn_credentials`
 
-// totpRecoveryJSON encodes/decodes User.TOTPRecovery as a JSON array; a blank or unparsable column (an
-// older row, or one never touched) reads back as no codes rather than an error.
+// totpRecoveryJSON encodes/decodes User.TOTPRecovery as a JSON array. A damaged column reads back as no codes rather than
+// an error: unlike a scope, an empty list here is the safe reading - it lets nobody in, it only takes away one way for the
+// person to recover their second factor - and refusing the whole account over it would lock them out instead.
 func totpRecoveryJSON(codes []string) string {
 	if len(codes) == 0 {
 		return "[]"
@@ -27,8 +28,7 @@ func totpRecoveryJSON(codes []string) string {
 	return string(b)
 }
 func parseTOTPRecovery(s string) []string {
-	var codes []string
-	_ = json.Unmarshal([]byte(s), &codes)
+	codes, _ := DecodeColumn[[]string](s)
 	return codes
 }
 
@@ -46,9 +46,9 @@ type webauthnCredentialJSON struct {
 	LastUsedAt   *int64   `json:"lastUsedAt,omitempty"`
 }
 
-// webauthnCredentialsJSON/parseWebAuthnCredentials encode and decode User.WebAuthnCredentials the same way
-// totpRecoveryJSON does for recovery codes: the whole list, read, modified and written back as one column -
-// see updateWebAuthnCredentials. A blank or unparsable column reads back as no credentials, not an error.
+// webauthnCredentialsJSON/parseWebAuthnCredentials encode and decode User.WebAuthnCredentials as one column: the whole
+// list, read, modified and written back - see updateWebAuthnCredentials. Unlike the recovery codes, a damaged column is an
+// error: read as no credentials, it would turn an account that signs in with a passkey into one the password alone opens.
 func webauthnCredentialsJSON(creds []WebAuthnCredential) string {
 	out := make([]webauthnCredentialJSON, len(creds))
 	for i, c := range creds {
@@ -75,20 +75,22 @@ func webauthnCredentialsJSON(creds []WebAuthnCredential) string {
 	return string(b)
 }
 
-func parseWebAuthnCredentials(s string) []WebAuthnCredential {
-	var raw []webauthnCredentialJSON
-	if err := json.Unmarshal([]byte(s), &raw); err != nil {
-		return nil
+func parseWebAuthnCredentials(s string) ([]WebAuthnCredential, error) {
+	raw, err := DecodeColumn[[]webauthnCredentialJSON](s)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]WebAuthnCredential, 0, len(raw))
-	for _, r := range raw {
+	for i, r := range raw {
+		// An entry this package never wrote is damage too, for the same reason: skipping it could leave a list that looks
+		// empty.
 		credID, err := base64.RawURLEncoding.DecodeString(r.CredentialID)
 		if err != nil {
-			continue // a row this package never wrote; skip rather than fail the whole account
+			return nil, fmt.Errorf("%w: passkey %d: %v", ErrDamaged, i, err)
 		}
 		pub, err := base64.RawURLEncoding.DecodeString(r.PublicKey)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("%w: passkey %d: %v", ErrDamaged, i, err)
 		}
 		c := WebAuthnCredential{CredentialID: credID, PublicKey: pub, SignCount: r.SignCount, Flags: r.Flags, Transports: r.Transports, Name: r.Name, CreatedAt: fromMS(r.CreatedAt)}
 		if r.LastUsedAt != nil {
@@ -96,7 +98,7 @@ func parseWebAuthnCredentials(s string) []WebAuthnCredential {
 		}
 		out = append(out, c)
 	}
-	return out
+	return out, nil
 }
 
 func (s *SQLite) scanUser(r scanner) (User, error) {
@@ -121,7 +123,10 @@ func (s *SQLite) scanUser(r scanner) (User, error) {
 	u.TOTPRecovery = parseTOTPRecovery(recovery)
 	u.EmailVerifiedAt = fromNullMS(emailVerifiedAt)
 	u.EmailOTPEnabledAt = fromNullMS(emailOTPEnabledAt)
-	u.WebAuthnCredentials = parseWebAuthnCredentials(webauthnCreds)
+	// A damaged list does not fail the read of the user: the account must still be found, listed and administered. It is
+	// marked instead, and sign-in refuses it (accounts.Login).
+	u.WebAuthnCredentials, err = parseWebAuthnCredentials(webauthnCreds)
+	u.WebAuthnUnreadable = err != nil
 	return u, nil
 }
 
@@ -305,7 +310,12 @@ func (s *SQLite) updateWebAuthnCredentials(ctx context.Context, id string, fn fu
 		}
 		return err
 	}
-	next, err := fn(parseWebAuthnCredentials(raw))
+	current, err := parseWebAuthnCredentials(raw)
+	if err != nil {
+		// Writing a changed list back over one nobody can read would silently drop every passkey in it.
+		return fmt.Errorf("the stored passkeys of user %s cannot be read and are left as they are: %w", id, err)
+	}
+	next, err := fn(current)
 	if err != nil {
 		return err
 	}

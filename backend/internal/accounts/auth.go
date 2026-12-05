@@ -399,6 +399,14 @@ func (c *Service) Login(ctx context.Context, ip, username, password string) (sec
 		c.AuditOrg(ctx, "", AnonymousActor.String(), "login-failed", "user", kernel.Printable(name, 64), "from "+ip)
 		return "", store.User{}, kernel.Errf(kernel.KindUnauthenticated, "wrong username or password")
 	}
+	if u.WebAuthnUnreadable {
+		// The stored passkeys cannot be read, so whether this account needs one is unknown: going on with the factors that
+		// can be read could let the password alone open an account that signs in with a passkey. Checked only once the
+		// password is right, so the answer tells nothing to someone who does not know it.
+		c.Log.Error("sign-in refused: the account's stored passkeys cannot be read", "user", u.ID)
+		c.auditUser(ctx, u, "login-refused", "the stored passkeys cannot be read", ip)
+		return "", store.User{}, kernel.Errf(kernel.KindForbidden, "this account's passkeys cannot be read, so it cannot sign in; an administrator must repair the account")
+	}
 	if methods := twoFactorMethods(u); len(methods) > 0 {
 		// The password alone is not a finished sign-in, so it must not clear the account's backoff: Login2FA clears
 		// it once a second factor matches. Clearing it here would let someone who knows the password start over

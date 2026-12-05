@@ -355,8 +355,8 @@ func (c *Service) UpdateTelemetryIntentDestinations(ctx context.Context, actor, 
 }
 
 func (c *Service) RevokeTelemetryIntent(ctx context.Context, actor, id, reason string) error {
-	if _, err := c.telemetryIntentInOrg(ctx, id); err != nil {
-		return err
+	if _, err := c.telemetryIntentInOrg(ctx, id); err != nil && !errors.Is(err, store.ErrDamaged) {
+		return err // a damaged intent exists all the same, and revoking it is how it stops being refused
 	}
 	reason = kernel.Printable(reason, kernel.MaxReason)
 	err := c.Store.RevokeTelemetryIntent(ctx, c.OrgID, id, reason, c.Now(), store.WithAudit(c.AuditRow(c.OrgID, actor, "telemetry-intent-revoked", "telemetry-intent", id, reason)))
@@ -367,8 +367,8 @@ func (c *Service) RevokeTelemetryIntent(ctx context.Context, actor, id, reason s
 }
 
 func (c *Service) DeleteTelemetryIntent(ctx context.Context, actor, id string) error {
-	if _, err := c.telemetryIntentInOrg(ctx, id); err != nil {
-		return err
+	if _, err := c.telemetryIntentInOrg(ctx, id); err != nil && !errors.Is(err, store.ErrDamaged) {
+		return err // a damaged intent exists all the same, and deleting it is how it goes away
 	}
 	err := c.Store.DeleteTelemetryIntent(ctx, c.OrgID, id, store.WithAudit(c.AuditRow(c.OrgID, actor, "telemetry-intent-deleted", "telemetry-intent", id, "")))
 	if errors.Is(err, store.ErrNotFound) {

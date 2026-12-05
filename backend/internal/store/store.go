@@ -4,7 +4,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -24,7 +27,27 @@ var (
 	// ErrWrongCluster means the token was created for one specific cluster and the agent reported another.
 	// The token is not consumed, so the right cluster can still use it.
 	ErrWrongCluster = errors.New("the enrollment token is bound to a different cluster")
+	// ErrDamaged means a stored value could not be read back: a JSON column that does not parse, or holds null where this
+	// package always writes a value. What depends on it is refused rather than read as empty, because empty usually means
+	// "no limit" (see DecodeColumn).
+	ErrDamaged = errors.New("a stored value is damaged")
 )
+
+// DecodeColumn reads a JSON column this package wrote. Text that does not parse is an error (ErrDamaged), and so is a JSON
+// null: every column of this kind is written as [] or {} when it holds nothing, so null was written by something else, and
+// Go would decode it to the same empty list as [] - which for a scope or a list of passkeys means "no limit" or "none", the
+// most permissive reading of a value nobody can read. A caller for which empty is the safe reading (a list of labels, of
+// recovery codes) may ignore the error, and says why where it does.
+func DecodeColumn[T any](s string) (T, error) {
+	var v T
+	if strings.TrimSpace(s) == "null" {
+		return v, fmt.Errorf("%w: null where a value is always written", ErrDamaged)
+	}
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		return v, fmt.Errorf("%w: %v", ErrDamaged, err)
+	}
+	return v, nil
+}
 
 type AgentStatus string
 
@@ -419,6 +442,10 @@ type User struct {
 	// Unlike TOTP and email there is no separate enabled flag: a credential only ever lands here once
 	// FinishRegistration has verified it end to end, so its mere presence means it can be used to sign in.
 	WebAuthnCredentials []WebAuthnCredential
+	// WebAuthnUnreadable says the stored passkeys could not be read (the column is damaged), so WebAuthnCredentials is
+	// empty without meaning the account has none. Sign-in refuses such an account, which may be one that needs a passkey,
+	// rather than let the password alone in; and the stored list is never written over (see AddWebAuthnCredential).
+	WebAuthnUnreadable bool
 }
 
 // WebAuthnCredential is one passkey or security key registered to an account (a phone's platform
