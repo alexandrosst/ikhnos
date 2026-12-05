@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -27,8 +28,9 @@ func TestAnErrorIsAnsweredWithItsKindsStatusAndItsMessage(t *testing.T) {
 	want := map[kernel.Kind]int{
 		kernel.KindInvalid: 400, kernel.KindUnauthenticated: 401, kernel.KindNotFound: 404, kernel.KindConflict: 409,
 		kernel.KindRateLimited: 429, kernel.KindInternal: 500, kernel.KindForbidden: 403, kernel.KindTwoFactorRequired: 401,
+		kernel.KindUnavailable: 503, kernel.KindTooLarge: 413,
 	}
-	for k := kernel.KindInvalid; k <= kernel.KindTwoFactorRequired; k++ {
+	for k := kernel.KindInvalid; k <= kernel.KindTooLarge; k++ {
 		code, ok := want[k]
 		if !ok {
 			t.Fatalf("kind %d is not in the table of this test: say what it answers", k)
@@ -87,6 +89,30 @@ func TestDecodeRefusesWhatTheTypeDoesNotHave(t *testing.T) {
 		var e *kernel.Error
 		if !errors.As(err, &e) || e.Kind != kernel.KindInvalid {
 			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
+
+// A body cut short by http.MaxBytesReader is not a malformed one: the client is told 413 so it knows that sending less would work.
+func TestABodyOverTheRoutesLimitIsTooLargeNotInvalid(t *testing.T) {
+	var v struct {
+		Name string `json:"name"`
+	}
+	for name, read := range map[string]func(*http.Request) error{
+		"Decode":      func(r *http.Request) error { return Decode(r, &v) },
+		"DropRetired": func(r *http.Request) error { return DropRetired(r, "old") },
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"`+strings.Repeat("a", 100)+`"}`))
+		r.Body = http.MaxBytesReader(w, r.Body, 16)
+		err := read(r)
+		var e *kernel.Error
+		if !errors.As(err, &e) || e.Kind != kernel.KindTooLarge {
+			t.Fatalf("%s: %v", name, err)
+		}
+		Fail(w, slog.Default(), err)
+		if w.Code != 413 {
+			t.Fatalf("%s: answered %d", name, w.Code)
 		}
 	}
 }

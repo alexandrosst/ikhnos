@@ -37,6 +37,9 @@ const (
 	// restarting, a walk ran out of time): the record may well exist, and asking again later may work. It is not "not found",
 	// and it is not a bug in the server, so monitoring that counts 500s does not count it.
 	KindUnavailable
+	// KindTooLarge is a request body over the limit its route reads. It is told apart from KindInvalid so that a client
+	// whose body is merely too big learns that sending less would work, instead of looking for a mistake in what it sent.
+	KindTooLarge
 )
 
 // Error carries a category the transport layers map to gRPC codes / HTTP statuses.

@@ -63,6 +63,7 @@ var status = map[kernel.Kind]int{
 	kernel.KindForbidden:         http.StatusForbidden,
 	kernel.KindTwoFactorRequired: http.StatusUnauthorized,
 	kernel.KindUnavailable:       http.StatusServiceUnavailable,
+	kernel.KindTooLarge:          http.StatusRequestEntityTooLarge,
 }
 
 // RetryAfterSeconds is what a client is told to wait before asking again when a store it needs cannot answer.
@@ -98,9 +99,19 @@ func Decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return kernel.Errf(kernel.KindInvalid, "invalid request body")
+		return bodyErr(err)
 	}
 	return nil
+}
+
+// bodyErr is the answer to a request body that could not be read: 413 when it ran past the route's http.MaxBytesReader, so the
+// client knows a smaller body would be accepted, and 400 for anything else wrong with it.
+func bodyErr(err error) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return kernel.Errf(kernel.KindTooLarge, "request body is larger than the %d bytes this route accepts", tooBig.Limit)
+	}
+	return kernel.Errf(kernel.KindInvalid, "invalid request body")
 }
 
 // DecodeWithout is Decode for a body an older page may still send with keys this version retired (see DropRetired): any other unknown
@@ -117,7 +128,7 @@ func DecodeWithout(r *http.Request, v any, paths ...string) error {
 func DropRetired(r *http.Request, paths ...string) error {
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		return kernel.Errf(kernel.KindInvalid, "invalid request body")
+		return bodyErr(err)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(retired.WithoutKeys(data, paths...)))
 	return nil
