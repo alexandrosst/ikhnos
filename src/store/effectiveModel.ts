@@ -16,6 +16,11 @@ import { useServer } from './server'
 let lastEtag: { key: string; etag: string | undefined } | undefined
 let skewedFor: string | undefined
 let inflight: { key: string; promise: Promise<void> } | undefined
+// The tag names the model held, so it goes when the model does: useObserved.clear() (sign-out, a switch of organisation) drops the model
+// but cannot reach this module's variables, and a tag kept past it made the next read a 304 that kept no model at all, for good.
+useObserved.subscribe((s, prev) => {
+  if (prev.model !== undefined && s.model === undefined) lastEtag = undefined
+})
 
 /**
  * The server's effective model for the organisation in use, loaded while something on screen needs it (the
@@ -42,7 +47,9 @@ export function useEffectiveModel() {
     const connKey = `${c.url}|${c.org ?? ''}`
     const tickKey = `${connKey}|${polledAt ?? generatedAt}`
     if (!inflight || inflight.key !== tickKey) {
-      const priorEtag = lastEtag?.key === connKey ? lastEtag.etag : undefined
+      // "Has it changed?" is only worth asking about a model that is held: without one, a 304 would leave nothing to show.
+      const held = useObserved.getState().model !== undefined
+      const priorEtag = held && lastEtag?.key === connKey ? lastEtag.etag : undefined
       inflight = {
         key: tickKey,
         promise: api
