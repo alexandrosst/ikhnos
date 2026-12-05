@@ -75,6 +75,9 @@ type Fused struct {
 	Changes []ChangeEvent `json:"changes,omitempty"`
 	// SpansOmitted counts spans the span_* filters left out; the trace's spanCount is that of the whole trace.
 	SpansOmitted int `json:"spansOmitted,omitempty"`
+	// SpanMetricsOmitted counts spans that were given none of their resource's metrics or promql_spans queries because the
+	// points all the spans may carry between them (maxSpanPoints) were spent on earlier spans.
+	SpanMetricsOmitted int `json:"spanMetricsOmitted,omitempty"`
 	// Application is the application the joins were narrowed to (application=); the trace's spans are all there regardless.
 	Application *AppRef           `json:"application,omitempty"`
 	Sources     map[string]string `json:"sources"`
@@ -180,14 +183,10 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 		return nil, err
 	}
 	f := run.f
-	metricsHit, queriesHit := attachToSpans(f, opts, opts.Metrics, len(opts.PromQL) > 0 && opts.PromQLSpans)
-	for _, k := range []struct {
-		kind string
-		hit  bool
-	}{{SignalMetrics, metricsHit}, {SourcePromQL, queriesHit}} {
-		if k.hit {
-			f.Warnings = append(f.Warnings, fmt.Sprintf("%s: the spans carry more than %d metric and query points between them; later spans keep each series' summary but not its points", k.kind, maxSpanPoints))
-		}
+	cuts := spanCuts{metrics: opts.Metrics, queries: len(opts.PromQL) > 0 && opts.PromQLSpans, metricsPad: opts.SpanPad, queriesPad: opts.SpanPad}
+	if f.SpanMetricsOmitted = attachToSpans(f, opts, cuts); f.SpanMetricsOmitted > 0 {
+		f.Warnings = append(f.Warnings, fmt.Sprintf("spans: the spans carry at most %d metric and query points between them; %d later spans (in start order) "+
+			"carry none (spanMetricsOmitted), though their resources carry the series over the whole trace", maxSpanPoints, f.SpanMetricsOmitted))
 	}
 	shape(f, opts)
 	nameFused(f, s, opts.Names)

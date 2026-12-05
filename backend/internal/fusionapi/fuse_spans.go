@@ -52,13 +52,8 @@ func shape(f *Fused, opts FuseOptions) {
 	}
 }
 
-// spanBudget is what is left of the points all the spans of one fused read may carry between them (maxSpanPoints), metrics
-// and the caller's queries alike.
-type spanBudget struct{ left int }
-
-// cut is the part of a series inside [from, to] (unix seconds), summarised; ok is false when no point falls inside. Its
-// points come out of the budget; when there are not enough left it keeps the summary, loses the points and sets hit.
-func (b *spanBudget) cut(m MetricSeries, from, to float64, hit *bool) (out MetricSeries, ok bool) {
+// cutSeries is the part of a series inside [from, to] (unix seconds), summarised; ok is false when no point falls inside.
+func cutSeries(m MetricSeries, from, to float64) (out MetricSeries, ok bool) {
 	var in []Point
 	for _, p := range m.Points {
 		if p[0] >= from && p[0] <= to {
@@ -70,25 +65,31 @@ func (b *spanBudget) cut(m MetricSeries, from, to float64, hit *bool) (out Metri
 	}
 	out = MetricSeries{Name: m.Name, Category: m.Category, Labels: m.Labels, Points: in}
 	out.summarise()
-	if len(in) > b.left {
-		out.Points, *hit = nil, true
-	} else {
-		b.left -= len(in)
-	}
 	return out, true
 }
 
-// attachToSpans gives each span the part of its resource's series that falls inside the span's own time widened by pad either
-// side: the metrics (metrics) and the caller's per-resource queries (queries). It reads nothing more from the stores - the
-// resource's series, already read over the whole trace, are cut - and only the spans the span filter keeps are given any, so
-// the budget is not spent on spans the answer then leaves out. A resource whose read failed has nothing to cut; the others still
-// are. It says, per kind, whether the budget ran out.
-func attachToSpans(f *Fused, opts FuseOptions, metrics, queries bool) (metricsHit, queriesHit bool) {
+// spanCuts says what attachToSpans cuts to the spans: the metrics, the caller's per-resource queries, and the margin either side
+// of a span's own time that each is cut with.
+type spanCuts struct {
+	metrics, queries       bool
+	metricsPad, queriesPad time.Duration
+}
+
+// attachToSpans gives each span the part of its resource's series that falls inside the span's own time widened by a margin
+// either side: the metrics and the caller's per-resource queries (cuts). It reads nothing more from the stores - the resource's
+// series, already read over the whole trace, are cut - and only the spans the span filter keeps are given any, so the points
+// are not spent on spans the answer then leaves out. A resource whose read failed has nothing to cut; the others still are.
+//
+// All the spans of one read share maxSpanPoints, metrics and queries alike, in start order. The first span whose series would
+// take more than is left gets none, and nor does any span after it: a series without its points would still be repeated on
+// every one of thousands of spans, and the answer would grow with the trace however small the budget. omitted counts the spans
+// that would have had series and were given none; their resources still carry the series whole.
+func attachToSpans(f *Fused, opts FuseOptions, cuts spanCuts) (omitted int) {
 	byKey := make(map[string]*Resource, len(f.Resources))
 	for _, r := range f.Resources {
 		byKey[r.Key] = r
 	}
-	b := &spanBudget{maxSpanPoints}
+	left, spent := maxSpanPoints, false
 	for _, sp := range f.Spans {
 		r := byKey[sp.Resource]
 		if r == nil || (opts.Spans.active() && !opts.Spans.keeps(sp)) {
@@ -99,27 +100,46 @@ func attachToSpans(f *Fused, opts FuseOptions, metrics, queries bool) (metricsHi
 			// it would be all of them, and the window, taken in unix nanoseconds, would not even fit.
 			continue
 		}
-		from, to := float64(sp.Start.Add(-opts.SpanPad).UnixNano())/1e9, float64(sp.End.Add(opts.SpanPad).UnixNano())/1e9
-		if metrics {
+		window := func(pad time.Duration) (float64, float64) {
+			return float64(sp.Start.Add(-pad).UnixNano()) / 1e9, float64(sp.End.Add(pad).UnixNano()) / 1e9
+		}
+		var metrics []MetricSeries
+		var queries []QueryResult
+		points := 0
+		if cuts.metrics {
+			from, to := window(cuts.metricsPad)
 			for _, m := range r.Metrics {
-				if cut, ok := b.cut(m, from, to, &metricsHit); ok {
-					sp.Metrics = append(sp.Metrics, cut)
+				if cut, ok := cutSeries(m, from, to); ok {
+					metrics, points = append(metrics, cut), points+len(cut.Points)
 				}
 			}
 		}
-		if queries {
+		if cuts.queries {
+			from, to := window(cuts.queriesPad)
 			for _, qr := range r.Queries {
 				out := QueryResult{Name: qr.Name, Error: qr.Error, Series: []MetricSeries{}}
 				for _, m := range qr.Series {
-					if cut, ok := b.cut(m, from, to, &queriesHit); ok {
-						out.Series = append(out.Series, cut)
+					if cut, ok := cutSeries(m, from, to); ok {
+						out.Series, points = append(out.Series, cut), points+len(cut.Points)
 					}
 				}
 				if len(out.Series) > 0 || out.Error != "" {
-					sp.Queries = append(sp.Queries, out)
+					queries = append(queries, out)
 				}
 			}
 		}
+		if points == 0 && len(queries) == 0 {
+			continue
+		}
+		if spent || points > left {
+			spent = true
+			if points > 0 {
+				omitted++
+			}
+			continue
+		}
+		left -= points
+		sp.Metrics, sp.Queries = append(sp.Metrics, metrics...), append(sp.Queries, queries...)
 	}
-	return metricsHit, queriesHit
+	return omitted
 }

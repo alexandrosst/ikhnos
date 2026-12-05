@@ -1243,6 +1243,7 @@ export interface Fused {
   queries?: QueryResult[]
   changes?: ChangeEvent[]
   spansOmitted?: number
+  spanMetricsOmitted?: number
   application?: AppRef
   sources: Record<string, string>
   joins?: Record<string, string>

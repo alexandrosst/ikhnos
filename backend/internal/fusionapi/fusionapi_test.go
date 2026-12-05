@@ -828,8 +828,9 @@ func TestFuseTraceCutsEachResourcesSeriesToEachSpansOwnTime(t *testing.T) {
 	}
 }
 
-// Spans of one resource that overlap repeat the same samples; past the budget a span keeps each series' summary and drops
-// its points, and the read says so.
+// Spans of one resource that overlap repeat the same samples; once the budget is spent the later spans carry no series at
+// all (a summary without points, repeated on thousands of spans, would still grow the answer with the trace), and the read
+// counts them.
 func TestSpanMetricsStayWithinAPointBudget(t *testing.T) {
 	r := &Resource{Key: "k", Metrics: []MetricSeries{{Name: "m", Points: func() []Point {
 		var p []Point
@@ -843,21 +844,23 @@ func TestSpanMetricsStayWithinAPointBudget(t *testing.T) {
 	for i := 0; i < maxSpanPoints/100+5; i++ {
 		f.Spans = append(f.Spans, &Span{Resource: "k", Start: start, End: start.Add(100 * time.Second)})
 	}
-	if hit, _ := attachToSpans(f, FuseOptions{}, true, false); !hit {
-		t.Fatal("the budget was not reported as reached")
+	omitted := attachToSpans(f, FuseOptions{}, spanCuts{metrics: true})
+	if omitted != 5 {
+		t.Fatalf("%d spans counted as omitted, want 5", omitted)
 	}
-	points, summaryOnly := 0, 0
-	for _, sp := range f.Spans {
-		if len(sp.Metrics) != 1 || sp.Metrics[0].Max == nil || *sp.Metrics[0].Max == 0 {
-			t.Fatalf("a span lost its summary: %+v", sp.Metrics)
-		}
-		points += len(sp.Metrics[0].Points)
-		if sp.Metrics[0].Points == nil {
-			summaryOnly++
+	points := 0
+	for i, sp := range f.Spans {
+		if i < maxSpanPoints/100 {
+			if len(sp.Metrics) != 1 || len(sp.Metrics[0].Points) != 100 {
+				t.Fatalf("span %d, within the budget, carries %+v", i, sp.Metrics)
+			}
+			points += len(sp.Metrics[0].Points)
+		} else if len(sp.Metrics) != 0 {
+			t.Fatalf("span %d, past the budget, carries %d series", i, len(sp.Metrics))
 		}
 	}
-	if points > maxSpanPoints || summaryOnly == 0 {
-		t.Fatalf("points = %d (budget %d), summary-only spans = %d", points, maxSpanPoints, summaryOnly)
+	if points > maxSpanPoints {
+		t.Fatalf("points = %d (budget %d)", points, maxSpanPoints)
 	}
 }
 

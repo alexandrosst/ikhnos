@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -98,5 +100,66 @@ func TestTheAppViewIsHeldToTheResourcesPod(t *testing.T) {
 		if !reflect.DeepEqual(one[web.Key][0], web.Metrics) {
 			t.Fatalf("%+v: read at once %v, one by one %v", views, web.Metrics, one[web.Key][0])
 		}
+	}
+}
+
+// densePromQL answers every query, metric views and promql alike, with n series that each have a point every 15 seconds over
+// the asked range.
+func densePromQL(n int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start, _ := strconv.ParseFloat(formOf(r).Get("start"), 64)
+		end, _ := strconv.ParseFloat(formOf(r).Get("end"), 64)
+		var vals [][]any
+		for t := start; t <= end; t += 15 {
+			vals = append(vals, []any{t, "1"})
+		}
+		var res []any
+		for i := 0; i < n; i++ {
+			res = append(res, map[string]any{"metric": map[string]string{"__name__": fmt.Sprintf("m%02d", i), "service_name": "web",
+				"k8s_namespace_name": "shop", "ikhnos_cluster_id": "cl-1"}, "values": vals})
+		}
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": res}})
+	}
+}
+
+// Past the point budget, the later spans carry no series at all, metrics or queries: a read of thousands of spans stays bounded
+// whatever its length. The answer counts them and says so once.
+func TestPastThePointBudgetTheLaterSpansCarryNoSeries(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, bigTrace(3000)) }
+	f.prom = densePromQL(15)
+	qs, err := ParsePromQueries([]string{`q=up{service_name="${service}"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Metrics: true, PromQL: qs, PromQLSpans: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, points := 0, 0
+	for _, sp := range got.Spans {
+		if len(sp.Metrics) > 0 || len(sp.Queries) > 0 {
+			with++
+		}
+		for _, m := range sp.Metrics {
+			points += len(m.Points)
+		}
+		for _, q := range sp.Queries {
+			for _, m := range q.Series {
+				points += len(m.Points)
+			}
+		}
+	}
+	if got.SpanMetricsOmitted == 0 || with+got.SpanMetricsOmitted != len(got.Spans) || points > maxSpanPoints {
+		t.Fatalf("%d spans with series, %d omitted, of %d; %d points", with, got.SpanMetricsOmitted, len(got.Spans), points)
+	}
+	said := 0
+	for _, w := range got.Warnings {
+		if strings.Contains(w, "spanMetricsOmitted") {
+			said++
+		}
+	}
+	if said != 1 {
+		t.Fatalf("the budget is said %d times: %v", said, got.Warnings)
 	}
 }

@@ -109,7 +109,7 @@ const (
 	defaultSpanPad = 30 * time.Second
 	// maxSpanPoints is the most metric points all the spans of one fused read carry between them. Spans of one resource
 	// that overlap in time repeat the same samples, so a trace with thousands of spans would otherwise multiply the answer;
-	// past it a span keeps each series' min, max, average and last value but not its points.
+	// past it the later spans carry no series at all (see attachToSpans).
 	maxSpanPoints         = 20000
 	defaultMaxContextLogs = 50
 	hardMaxContextLogs    = 500

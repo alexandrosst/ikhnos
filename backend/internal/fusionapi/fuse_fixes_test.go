@@ -71,9 +71,9 @@ func TestTheSpanBudgetIsSpentOnlyOnTheSpansKept(t *testing.T) {
 	}
 	one := &Span{Resource: "small", Service: "small", Start: start, End: start.Add(100 * time.Second)}
 	f.Spans = append(f.Spans, one)
-	hit, _ := attachToSpans(f, FuseOptions{Spans: SpanFilter{Service: "small"}}, true, false)
-	if hit || len(one.Metrics) != 1 || len(one.Metrics[0].Points) != 100 {
-		t.Fatalf("budget hit %v, the kept span has %+v", hit, one.Metrics)
+	omitted := attachToSpans(f, FuseOptions{Spans: SpanFilter{Service: "small"}}, spanCuts{metrics: true})
+	if omitted != 0 || len(one.Metrics) != 1 || len(one.Metrics[0].Points) != 100 {
+		t.Fatalf("%d spans omitted, the kept span has %+v", omitted, one.Metrics)
 	}
 	if len(f.Spans[0].Metrics) != 0 {
 		t.Fatal("a span the filter leaves out was given points")
@@ -86,8 +86,7 @@ func TestTheSpanBudgetIsSpentOnlyOnTheSpansKept(t *testing.T) {
 	for _, r := range []*Resource{big, small} {
 		r.Queries = []QueryResult{{Name: "q", Series: series()}}
 	}
-	mHit, qHit := attachToSpans(f, FuseOptions{}, true, true)
-	if !mHit && !qHit {
+	if omitted := attachToSpans(f, FuseOptions{}, spanCuts{metrics: true, queries: true}); omitted == 0 {
 		t.Fatal("two kinds of points beyond one budget were not reported")
 	}
 	total := 0
@@ -349,7 +348,7 @@ func TestASpanWithAnEndButNoStartHasNoDuration(t *testing.T) {
 	cart := tr.Resources[0]
 	cart.Metrics = []MetricSeries{{Name: "up", Points: []Point{{at, 1}, {float64(base)/1e9 - 1e6, 1}}}}
 	fz := &Fused{Trace: tr}
-	attachToSpans(fz, FuseOptions{SpanPad: time.Second}, true, false)
+	attachToSpans(fz, FuseOptions{}, spanCuts{metrics: true, metricsPad: time.Second})
 	for _, sp := range tr.Spans {
 		if sp.Resource != cart.Key {
 			continue
