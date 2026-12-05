@@ -4,7 +4,12 @@
 {{- $sel := include "fusion.selector" (dict "root" . "component" "central") }}
 {{- $tls := include "fusion.centralTLSSecret" . }}
 # Created empty and kept as it is found: the ikhnos server puts the certificates in (by this exact name, which is why it
-# is not configurable), and a later `helm upgrade` carries what is there forward instead of wiping it.
+# is not configurable), and a later `helm upgrade` carries what is there forward instead of wiping it. That needs `lookup`.
+# Where there is none (`helm template`, Argo CD), the Secret is rendered with no data at all: applied
+# (client-side or server-side) it then leaves the data the server patched in alone, since the manifest never claimed it. A
+# replace (Argo CD's Replace=true, `helm upgrade --force`, `kubectl replace`) does empty it; the server writes the
+# certificates again when it starts or when FUSION is turned on. The data is not dropped for Helm either: releases made so
+# far hold it in their manifest, and a render without it would make the next upgrade delete it from the live Secret.
 apiVersion: v1
 kind: Secret
 metadata:

@@ -320,3 +320,35 @@ func TestAgentCollectorsRestartWhenTheClientCertificateChanges(t *testing.T) {
 		t.Errorf("offline render annotations: %v", off)
 	}
 }
+
+// The central gateway's receiver Secret is filled in by the server. Under Helm (lookup works) a render carries what is there
+// forward, so an upgrade does not delete it; offline (helm template, Argo CD) it is rendered with no data key at all, so an
+// apply claims nothing of what the server wrote.
+func TestFusionReceiverSecretKeepsWhatTheServerWrote(t *testing.T) {
+	secret := func(rendered string) map[string]any {
+		t.Helper()
+		for _, doc := range strings.Split(rendered, "\n---") {
+			var o map[string]any
+			if err := sigsyaml.Unmarshal([]byte(doc), &o); err != nil || o["kind"] != "Secret" {
+				continue
+			}
+			if o["metadata"].(map[string]any)["name"] == "rel-fusion-central-receiver-tls" {
+				return o
+			}
+		}
+		t.Fatalf("no receiver Secret in:\n%s", rendered)
+		return nil
+	}
+	if o := secret(helmTemplateInCluster(t, Fusion, "")); o["data"] != nil || o["stringData"] != nil {
+		t.Errorf("offline, the receiver Secret claims data: %v", o)
+	}
+	k, kc := startFakeKubernetes(t)
+	if o := secret(helmTemplateInCluster(t, Fusion, kc)); o["data"] != nil {
+		t.Errorf("no Secret yet, and the render claims data: %v", o)
+	}
+	k.set("rel-fusion-central-receiver-tls", map[string]string{"tls.crt": "cert-1", "tls.key": "key-1", "ca.crt": "ca-1"})
+	data, _ := secret(helmTemplateInCluster(t, Fusion, kc))["data"].(map[string]any)
+	if data["tls.crt"] != base64.StdEncoding.EncodeToString([]byte("cert-1")) || len(data) != 3 {
+		t.Errorf("an upgrade does not carry the server's certificates forward: %v", data)
+	}
+}
