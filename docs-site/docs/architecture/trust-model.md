@@ -94,10 +94,6 @@ needs to watch this cluster's object graph the way a cluster's own collectors do
 scope is assigned and why chaining operators is rejected in this release, is in [Regional
 operators](./regional-operators.md).
 
-## The quick-start gateway token: removed
-
-An earlier version let the server mint a bearer token for an nginx gateway in front of a quick-started backend. The token could not be revoked before it expired (up to seven days), the server never checked it, and the generator that used it is gone, so the endpoints, the store methods and the table were removed. A gateway someone applied while the feature existed keeps working as it was deployed: its token is a string in the Secret that person applied, and the server never sees that traffic. Replacing it is a change to that Secret, by hand. Nothing on this server mints or stores such a token now.
-
 ## The CA private key: bare binary vs. the chart you actually install
 
 `internal/pki`'s own warning, logged whenever `--ca-key-passphrase-file` isn't set, says the CA private key

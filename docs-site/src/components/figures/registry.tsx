@@ -1,8 +1,8 @@
 import {TargetArchitecture, ChangeSequence, MigrationRoadmap, WorkingPlan, PlanePlan, CrdFlow} from './history';
 import {ContinuumOverview, SystemAtAGlance, OnboardingJourney, EnrollmentSequence, TrustChain, TelemetryFlow} from './product';
-import {ServerLayers, FactsToViews, AgentStream, AgentInside, ConfigChannel, DecisionLoop, FrontendLayers} from './inside';
+import {ServerLayers, FactsToViews, AgentStream, AgentInside, ConfigChannel, FrontendLayers} from './inside';
 import {DistributedPlanes, ObservabilityPlanes, ControlPlaneParts, DataPlaneParts, ComponentAnatomy} from './planes';
-import {EntityVersions, BoundedWalk, ExposureOptions, ReleasePipeline} from './memory';
+import {EntityVersions, BoundedWalk, ExposureOptions} from './memory';
 
 /** Every figure by name. The render harness and the docs both read this list. */
 export const figures = {
@@ -23,7 +23,6 @@ export const figures = {
   AgentStream,
   AgentInside,
   ConfigChannel,
-  DecisionLoop,
   FrontendLayers,
   DistributedPlanes,
   ObservabilityPlanes,
@@ -33,5 +32,4 @@ export const figures = {
   EntityVersions,
   BoundedWalk,
   ExposureOptions,
-  ReleasePipeline,
 };

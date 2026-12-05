@@ -1,5 +1,5 @@
 /*
- * Figures for how history is kept, how an exposure is chosen and how a release is made.
+ * Figures for how history is kept and how an exposure is chosen.
  */
 import {Arrow, Box, Fig, Lines, Pill, T, accent, bad, edge, good} from './kit';
 
@@ -125,51 +125,6 @@ export function ExposureOptions() {
       <Box x={24} y={370} w={712} h={50} color={bad} />
       <T x={40} y={392} bold>Never in the path: anything that ends TLS</T>
       <T x={40} y={409} small muted>An HTTP ingress in its default mode, an HTTPS-to-HTTP load balancer, a mesh sidecar. The admin port is the opposite.</T>
-    </Fig>
-  );
-}
-
-/** What each workflow does, from a push to a signed image. */
-export function ReleasePipeline() {
-  const f = 'rel';
-  return (
-    <Fig id={f} height={388} label="A push runs CI; a push to main publishes an edge build; a version tag publishes a release; everything published is signed with cosign; a change to the docs publishes the site" title="From a push to a signed release" subtitle="Three workflows, each with one job.">
-      <Box x={24} y={64} w={176} h={64} />
-      <T x={40} y={90} bold>Every push</T>
-      <T x={40} y={108} small muted>and pull request</T>
-      <Arrow fig={f} d="M200 96H236" />
-      <Box x={236} y={64} w={500} h={64} />
-      <T x={252} y={88} bold mono>ci.yml</T>
-      <T x={252} y={106} small muted>Build, vet and race-test the backend. Lint, type-check, build and test the frontend.</T>
-      <T x={252} y={120} small muted>Scan dependencies on both. Nothing is published.</T>
-
-      <Box x={24} y={152} w={176} h={64} />
-      <T x={40} y={178} bold>Push to main</T>
-      <T x={40} y={196} small muted>or a tag v*.*.*</T>
-      <Arrow fig={f} d="M200 184H236" />
-      <Box x={236} y={152} w={500} h={64} hi />
-      <T x={252} y={176} bold mono>release.yml</T>
-      <T x={252} y={194} small muted>Build the server and agent images and the four Helm charts, push them to GHCR,</T>
-      <T x={252} y={208} small muted>sign them with cosign, and bake the GHCR namespace into the chart defaults.</T>
-
-      <Box x={236} y={240} w={242} h={60} />
-      <T x={252} y={262} small bold>main: the edge build</T>
-      <T x={252} y={278} small muted mono>edge, chart 0.0.0-edge.g&lt;sha&gt;</T>
-      <T x={252} y={292} small muted>never to be depended on</T>
-      <Box x={494} y={240} w={242} h={60} hi />
-      <T x={510} y={262} small bold>A tag: a release</T>
-      <T x={510} y={278} small muted mono>that version, and latest</T>
-      <T x={510} y={292} small muted>a pre-release leaves latest alone</T>
-      <Arrow fig={f} d="M357 216V240" />
-      <Arrow fig={f} d="M615 216V240" accented />
-
-      <Box x={24} y={324} w={176} h={46} />
-      <T x={40} y={344} bold>Docs change</T>
-      <T x={40} y={360} small muted>under docs-site/</T>
-      <Arrow fig={f} d="M200 347H236" />
-      <Box x={236} y={324} w={500} h={46} />
-      <T x={252} y={344} bold mono>docs.yml</T>
-      <T x={252} y={360} small muted>Build this site and publish it to GitHub Pages.</T>
     </Fig>
   );
 }

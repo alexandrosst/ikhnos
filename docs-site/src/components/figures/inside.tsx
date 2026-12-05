@@ -1,10 +1,10 @@
 /*
  * The figures for someone who works on ikhnos, or wants to know how it is built: the layers of the server, how facts become
- * views, the agent and its stream, how a Config is known to be in force, the decision loop and the layers of the frontend.
+ * views, the agent and its stream, how a Config is known to be in force, and the layers of the frontend.
  * They draw what the code is today. Where a figure names a package, a message or a test, it is the one in the repository.
  */
 import type {ReactNode} from 'react';
-import {Arrow, Box, Fig, Lines, Pill, Step, T, accent, bad, good, quiet, warn} from './kit';
+import {Arrow, Box, Fig, Lines, Step, T, accent} from './kit';
 
 /** A small package-name chip. */
 function Chip({x, y, w, h = 24, children, hi, dashed}: {x: number; y: number; w: number; h?: number; children: ReactNode; hi?: boolean; dashed?: boolean}) {
@@ -292,42 +292,6 @@ export function ConfigChannel() {
           </foreignObject>
         </g>
       ))}
-    </Fig>
-  );
-}
-
-/** The decision loop: an advisor proposes, policy decides what it needs, a person decides. */
-export function DecisionLoop() {
-  const f = 'loop';
-  const steps: [number, string, string[], boolean][] = [
-    [24, 'An advisor', ['Any program: rules,', 'a model, a script. It', 'holds an editor’s token.'], false],
-    [210, 'A proposal', ['A typed change, up to', '20 facts of evidence,', 'and a predicted effect.'], false],
-    [396, 'A person decides', ['Accepting a widening', 'takes an administrator;', 'narrowing, an editor.'], true],
-    [582, 'The same path', ['The code a manual', 'change uses: same', 'checks and audit.'], false],
-  ];
-  return (
-    <Fig id={f} height={384} label="An advisor submits a typed proposal; the server works out whether it widens access; a person accepts or rejects; an accepted change goes through the same code as a manual one; later an outcome records what was predicted beside what was observed" title="The decision loop for agent access" subtitle="An advisor proposes. The server's policy decides what approval is needed. A person decides. Mode: advise.">
-      {steps.map(([x, name, lines, hi], i) => (
-        <g key={name}>
-          <Box x={x} y={68} w={154} h={110} hi={hi} />
-          <Step x={x} y={68} n={i + 1} />
-          <T x={x + 18} y={94} bold>{name}</T>
-          <Lines x={x + 18} y={114} lines={lines} />
-          {i < steps.length - 1 && <Arrow fig={f} d={`M${x + 154} 123H${x + 186 - 0}`} />}
-        </g>
-      ))}
-      <T x={24} y={216} small bold>What a proposal can be in</T>
-      {([
-        ['pending', quiet], ['accepted', warn], ['applied', good], ['rejected', bad], ['failed', bad], ['expired', quiet],
-      ] as [string, string][]).map(([s, c], i) => (
-        <Pill key={s} x={24 + i * 96} y={226} w={86} color={c}>{s}</Pill>
-      ))}
-      <Box x={24} y={270} w={712} h={90} band />
-      <T x={40} y={294} bold>Later, an outcome</T>
-      <T x={40} y={312} small muted>The server records what was predicted (for example, link traffic halves) beside what was observed,</T>
-      <T x={40} y={328} small muted>keyed to the advisor, so a person can see which advisor to trust. Policy is the server’s, never</T>
-      <T x={40} y={344} small muted>the advisor’s: whether a change widens what is shared is worked out here.</T>
-      <Arrow fig={f} d="M659 178V270" />
     </Fig>
   );
 }
