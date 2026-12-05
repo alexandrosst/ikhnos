@@ -227,7 +227,15 @@ metadata:
     app.kubernetes.io/component: telemetry-cluster
 spec:
   replicas: 1
-  strategy: {type: Recreate}
+  # The new pod first, the old one only once the new one is Ready. With Recreate the OTLP endpoint every application pushes to
+  # was gone for every rollout, for as long as the new pod took to start (minutes on a large cluster, where k8sattributes
+  # waits for its pod cache), and an SDK keeps only a few seconds of retries. The price is the overlap: for the seconds both
+  # pods run, both watch the cluster and scrape the exporters, so the cluster-state samples and exporter scrapes of that
+  # window arrive twice (the same series, a few seconds apart, harmless) and a Kubernetes event that happens in it is
+  # delivered twice (k8sobjects in watch mode starts from the current resourceVersion and sends no earlier events). Neither
+  # receiver here elects a leader, and a lease would only trade those seconds of duplicates for a gap. Nothing else of the
+  # pod is shared: its queue (telemetry.export.queue.persistent) is an emptyDir of its own.
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
   selector:
     matchLabels: {app.kubernetes.io/name: ikhnos-telemetry-cluster, app.kubernetes.io/instance: {{ .Release.Name }}}
   template:

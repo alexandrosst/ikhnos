@@ -356,3 +356,17 @@ func TestScopeFilterRunsBeforeRedactionInEveryAppPipeline(t *testing.T) {
 		}
 	}
 }
+
+// The cluster collector is the OTLP endpoint every application pushes to. With Recreate it was gone for every rollout, for
+// as long as the new pod took to become Ready (minutes on a large cluster, waiting for its pod cache), longer than an SDK
+// retries. The new pod comes up first and the old one goes once it is Ready.
+func TestTheClusterCollectorStaysReachableThroughARollout(t *testing.T) {
+	r, _ := clusterCfg(t, "--set", "telemetry.applicationMetrics.metrics.enabled=true")
+	s := r.deployments["ikhnos-telemetry-cluster"].Spec.Strategy
+	if s.Type != "RollingUpdate" || s.RollingUpdate == nil || s.RollingUpdate.MaxSurge.String() != "1" || s.RollingUpdate.MaxUnavailable.String() != "0" {
+		t.Errorf("strategy = %+v, want RollingUpdate with maxSurge 1 and maxUnavailable 0", s)
+	}
+	if c := r.deployments["ikhnos-telemetry-cluster"].Spec.Template.Spec.Containers[0]; c.ReadinessProbe == nil {
+		t.Error("without a readiness probe the old pod would go before the new one listens")
+	}
+}
