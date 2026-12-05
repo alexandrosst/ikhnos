@@ -27,31 +27,18 @@ var genesis = make([]byte, sha256.Size)
 
 // migrateAuditChain adds the hash column (PRAGMA user_version 2). Existing rows keep a NULL hash.
 func migrateAuditChain(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 2 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	has, err := hasColumn(tx, "audit", "hash")
-	if err != nil {
-		return err
-	}
-	if !has {
-		if _, err := tx.Exec(`ALTER TABLE audit ADD COLUMN hash BLOB`); err != nil {
+	return migrateStep(db, 2, func(tx *sql.Tx) error {
+		has, err := hasColumn(tx, "audit", "hash")
+		if err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if !has {
+			if _, err := tx.Exec(`ALTER TABLE audit ADD COLUMN hash BLOB`); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func hasColumn(tx *sql.Tx, table, col string) (bool, error) {

@@ -7,29 +7,16 @@ import "database/sql"
 // operator created before labels existed was installed without any, and nothing here can change what its
 // running collector stamps.
 func migrateOperatorLabels(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 12 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	has, err := hasColumn(tx, "operators", "labels")
-	if err != nil {
-		return err
-	}
-	if !has {
-		if _, err := tx.Exec(`ALTER TABLE operators ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`); err != nil {
+	return migrateStep(db, 12, func(tx *sql.Tx) error {
+		has, err := hasColumn(tx, "operators", "labels")
+		if err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 12`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if !has {
+			if _, err := tx.Exec(`ALTER TABLE operators ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

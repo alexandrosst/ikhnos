@@ -11,33 +11,18 @@ import "database/sql"
 // Each column is looked for whatever the version says, so that a database a draft of version 21 wrote without one of them
 // gets it too; the version is set only when it is below 21.
 func migrateFusionTokenApplications(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v > 21 {
-		return nil // (a newer build's database is refused before this runs; nothing here is its to change)
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, col := range []string{"applications", "application_members"} {
-		has, err := hasColumn(tx, "fusion_tokens", col)
-		if err != nil {
-			return err
-		}
-		if !has {
-			if _, err := tx.Exec(`ALTER TABLE fusion_tokens ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT '[]'`); err != nil {
+	return migrateRepairStep(db, 21, func(tx *sql.Tx) error {
+		for _, col := range []string{"applications", "application_members"} {
+			has, err := hasColumn(tx, "fusion_tokens", col)
+			if err != nil {
 				return err
 			}
+			if !has {
+				if _, err := tx.Exec(`ALTER TABLE fusion_tokens ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT '[]'`); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	if v < 21 {
-		if _, err := tx.Exec(`PRAGMA user_version = 21`); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }

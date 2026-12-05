@@ -9,38 +9,25 @@ import "database/sql"
 // indexed because the heartbeat endpoint finds the operator by the secret alone (no organisation or
 // operator id travels with it).
 func migrateHeartbeat(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 9 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, col := range []struct{ name, typ string }{
-		{"heartbeat_hash", "BLOB"},
-		{"heartbeat_enabled_at", "INTEGER"},
-		{"last_seen_at", "INTEGER"},
-	} {
-		has, err := hasColumn(tx, "operators", col.name)
-		if err != nil {
-			return err
-		}
-		if !has {
-			if _, err := tx.Exec(`ALTER TABLE operators ADD COLUMN ` + col.name + ` ` + col.typ); err != nil {
+	return migrateStep(db, 9, func(tx *sql.Tx) error {
+		for _, col := range []struct{ name, typ string }{
+			{"heartbeat_hash", "BLOB"},
+			{"heartbeat_enabled_at", "INTEGER"},
+			{"last_seen_at", "INTEGER"},
+		} {
+			has, err := hasColumn(tx, "operators", col.name)
+			if err != nil {
 				return err
 			}
+			if !has {
+				if _, err := tx.Exec(`ALTER TABLE operators ADD COLUMN ` + col.name + ` ` + col.typ); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS operators_heartbeat_hash ON operators(heartbeat_hash)`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 9`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS operators_heartbeat_hash ON operators(heartbeat_hash)`); err != nil {
+			return err
+		}
+		return nil
+	})
 }

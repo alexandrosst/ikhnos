@@ -8,29 +8,16 @@ import "database/sql"
 // comment says means "accepts everything" - the only behaviour an operator could have before this column
 // existed, so nothing changes for it.
 func migrateTelemetry(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 8 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	has, err := hasColumn(tx, "operators", "accepted_modalities")
-	if err != nil {
-		return err
-	}
-	if !has {
-		if _, err := tx.Exec(`ALTER TABLE operators ADD COLUMN accepted_modalities TEXT NOT NULL DEFAULT '[]'`); err != nil {
+	return migrateStep(db, 8, func(tx *sql.Tx) error {
+		has, err := hasColumn(tx, "operators", "accepted_modalities")
+		if err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 8`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if !has {
+			if _, err := tx.Exec(`ALTER TABLE operators ADD COLUMN accepted_modalities TEXT NOT NULL DEFAULT '[]'`); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

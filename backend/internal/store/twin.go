@@ -130,67 +130,54 @@ CREATE TABLE IF NOT EXISTS model_state (
 // removed, the overrides and assignments people made on them are kept as references, and the note tells the next
 // person to open it what happened. A workspace that cannot be read is left exactly as it is.
 func migrateTwin(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 4 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(twinSchema); err != nil {
-		return err
-	}
-	has, err := hasColumn(tx, "workspace", "note")
-	if err != nil {
-		return err
-	}
-	if !has {
-		if _, err := tx.Exec(`ALTER TABLE workspace ADD COLUMN note TEXT NOT NULL DEFAULT ''`); err != nil {
+	return migrateStep(db, 4, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(twinSchema); err != nil {
 			return err
 		}
-	}
-	rows, err := tx.Query(`SELECT org_id, data FROM workspace`)
-	if err != nil {
-		return err
-	}
-	type upd struct {
-		org  string
-		data []byte
-		note string
-	}
-	var todo []upd
-	for rows.Next() {
-		var org string
-		var data []byte
-		if err := rows.Scan(&org, &data); err != nil {
+		has, err := hasColumn(tx, "workspace", "note")
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := tx.Exec(`ALTER TABLE workspace ADD COLUMN note TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.Query(`SELECT org_id, data FROM workspace`)
+		if err != nil {
+			return err
+		}
+		type upd struct {
+			org  string
+			data []byte
+			note string
+		}
+		var todo []upd
+		for rows.Next() {
+			var org string
+			var data []byte
+			if err := rows.Scan(&org, &data); err != nil {
+				rows.Close()
+				return err
+			}
+			out, rep, err := workspace.Declare(data)
+			if err != nil || !rep.Changed() && workspace.Peek(data) == workspace.CurrentVersion {
+				continue // unreadable or newer: never rewritten here
+			}
+			todo = append(todo, upd{org, out, rep.Note()})
+		}
+		if err := rows.Err(); err != nil {
 			rows.Close()
 			return err
 		}
-		out, rep, err := workspace.Declare(data)
-		if err != nil || !rep.Changed() && workspace.Peek(data) == workspace.CurrentVersion {
-			continue // unreadable or newer: never rewritten here
-		}
-		todo = append(todo, upd{org, out, rep.Note()})
-	}
-	if err := rows.Err(); err != nil {
 		rows.Close()
-		return err
-	}
-	rows.Close()
-	for _, u := range todo {
-		if _, err := tx.Exec(`UPDATE workspace SET data=?, note=? WHERE org_id=?`, u.data, u.note, u.org); err != nil {
-			return err
+		for _, u := range todo {
+			if _, err := tx.Exec(`UPDATE workspace SET data=?, note=? WHERE org_id=?`, u.data, u.note, u.org); err != nil {
+				return err
+			}
 		}
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 // ---- tombstones ----

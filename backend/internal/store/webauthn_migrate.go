@@ -10,29 +10,16 @@ import "database/sql"
 // no passkey means this method of signing in simply is not offered, with no separate enabled flag to keep
 // in sync (unlike TOTP and email, a credential either exists, fully registered, or was never stored at all).
 func migrateWebAuthn(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 7 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	has, err := hasColumn(tx, "users", "webauthn_credentials")
-	if err != nil {
-		return err
-	}
-	if !has {
-		if _, err := tx.Exec(`ALTER TABLE users ADD COLUMN webauthn_credentials TEXT NOT NULL DEFAULT '[]'`); err != nil {
+	return migrateStep(db, 7, func(tx *sql.Tx) error {
+		has, err := hasColumn(tx, "users", "webauthn_credentials")
+		if err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 7`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if !has {
+			if _, err := tx.Exec(`ALTER TABLE users ADD COLUMN webauthn_credentials TEXT NOT NULL DEFAULT '[]'`); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

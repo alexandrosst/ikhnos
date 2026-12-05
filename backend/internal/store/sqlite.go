@@ -1405,46 +1405,72 @@ func (s *SQLite) DeleteSnapshots(ctx context.Context, keys ...string) error {
 	return err
 }
 
-// migrateTenancy turns a single-organisation database into a multi-tenant one. Before it, every user
-// belonged to exactly one organisation and carried a role of "admin" or "viewer"; now people are
-// global and hold a membership per organisation. The earliest administrator of each organisation
-// becomes its owner (someone must own it), the other administrators stay administrators and viewers
-// stay viewers. It runs once (PRAGMA user_version) and changes nothing on a fresh database.
-func migrateTenancy(db *sql.DB) error {
+// migrateStep runs one schema migration: step and the raise of PRAGMA user_version to version happen in one transaction, so a
+// start that stops half way leaves the database at the version before, and the next start runs the step again from the
+// beginning. A database already at version (or a newer one) is left alone. The version is written once, here, rather than
+// typed twice in each migration where the two could disagree.
+func migrateStep(db *sql.DB, version int, step func(*sql.Tx) error) error {
+	return migrateAt(db, version, false, step)
+}
+
+// migrateRepairStep is migrateStep for a migration that must also run on a database already at version: a draft of that
+// version may have written the schema without part of the change, so step looks for each piece and adds what is missing.
+// The version is raised only when it is below version.
+func migrateRepairStep(db *sql.DB, version int, step func(*sql.Tx) error) error {
+	return migrateAt(db, version, true, step)
+}
+
+func migrateAt(db *sql.DB, version int, repair bool, step func(*sql.Tx) error) error {
 	var v int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v >= 1 {
-		return nil
+	if v > version || v == version && !repair {
+		return nil // (a newer build's database is refused before this runs; nothing here is its to change)
 	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	// Every organisation id that already has data.
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO orgs(id, name, created_at, created_by)
+	if err := step(tx); err != nil {
+		return err
+	}
+	if v < version {
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// migrateTenancy turns a single-organisation database into a multi-tenant one. Before it, every user
+// belonged to exactly one organisation and carried a role of "admin" or "viewer"; now people are
+// global and hold a membership per organisation. The earliest administrator of each organisation
+// becomes its owner (someone must own it), the other administrators stay administrators and viewers
+// stay viewers. It runs once (PRAGMA user_version) and changes nothing on a fresh database.
+func migrateTenancy(db *sql.DB) error {
+	return migrateStep(db, 1, func(tx *sql.Tx) error {
+		// Every organisation id that already has data.
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO orgs(id, name, created_at, created_by)
 		SELECT org_id, org_id, MIN(t), '' FROM (
 		  SELECT org_id, created_at AS t FROM users UNION ALL SELECT org_id, created_at FROM agents
 		  UNION ALL SELECT org_id, created_at FROM tokens UNION ALL SELECT org_id, updated_at FROM workspace
 		) WHERE org_id <> '' GROUP BY org_id`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO memberships(org_id, user_id, role, created_at, added_by)
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO memberships(org_id, user_id, role, created_at, added_by)
 		SELECT org_id, id, CASE WHEN role='admin' THEN 'admin' ELSE 'viewer' END, created_at, '' FROM users WHERE org_id <> ''`); err != nil {
-		return err
-	}
-	// The earliest administrator of an organisation without an owner becomes the owner.
-	if _, err := tx.Exec(`UPDATE memberships SET role='owner' WHERE rowid IN (
+			return err
+		}
+		// The earliest administrator of an organisation without an owner becomes the owner.
+		if _, err := tx.Exec(`UPDATE memberships SET role='owner' WHERE rowid IN (
 		SELECT m.rowid FROM memberships m JOIN users u ON u.id=m.user_id
 		WHERE m.role='admin' AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.org_id=m.org_id AND o.role='owner')
 		AND u.created_at = (SELECT MIN(u2.created_at) FROM memberships m2 JOIN users u2 ON u2.id=m2.user_id WHERE m2.org_id=m.org_id AND m2.role='admin')
 		GROUP BY m.org_id)`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
-		return err
-	}
-	return tx.Commit()
+			return err
+		}
+		return nil
+	})
 }

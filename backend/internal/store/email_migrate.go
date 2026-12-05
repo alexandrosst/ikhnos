@@ -8,35 +8,22 @@ import "database/sql"
 // whether the feature is live, without a separate boolean that could drift out of sync with it. Existing
 // rows get the neutral defaults: no address, never verified, never enabled.
 func migrateEmail(db *sql.DB) error {
-	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return err
-	}
-	if v >= 6 {
-		return nil
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, c := range []struct{ table, col, ddl string }{
-		{"users", "email", `ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`},
-		{"users", "email_verified_at", `ALTER TABLE users ADD COLUMN email_verified_at INTEGER`},
-		{"users", "email_otp_enabled_at", `ALTER TABLE users ADD COLUMN email_otp_enabled_at INTEGER`},
-	} {
-		has, err := hasColumn(tx, c.table, c.col)
-		if err != nil {
-			return err
-		}
-		if !has {
-			if _, err := tx.Exec(c.ddl); err != nil {
+	return migrateStep(db, 6, func(tx *sql.Tx) error {
+		for _, c := range []struct{ table, col, ddl string }{
+			{"users", "email", `ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`},
+			{"users", "email_verified_at", `ALTER TABLE users ADD COLUMN email_verified_at INTEGER`},
+			{"users", "email_otp_enabled_at", `ALTER TABLE users ADD COLUMN email_otp_enabled_at INTEGER`},
+		} {
+			has, err := hasColumn(tx, c.table, c.col)
+			if err != nil {
 				return err
 			}
+			if !has {
+				if _, err := tx.Exec(c.ddl); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	if _, err := tx.Exec(`PRAGMA user_version = 6`); err != nil {
-		return err
-	}
-	return tx.Commit()
+		return nil
+	})
 }
