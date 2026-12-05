@@ -61,6 +61,19 @@ data:
       max_global_streams_per_user: 100000
       # The API accepts ranges of up to 31 days (744h); Loki's default stops at 30 days and an hour (721h).
       max_query_length: 744h
+      # A stream's labels are the OTLP resource attributes Loki indexes (18 by default in Loki 3.5, the service.*, k8s.*,
+      # cloud.* and deployment.* ones, distributor.otlp.default_resource_attributes_as_index_labels) and the two added below.
+      # Loki's default limit is 15 label names per stream (validation.max-label-names-per-series), and a stream past it is
+      # refused whole: a pod whose resource carries most of those attributes would lose every line. 25 is the 20 there can
+      # be, and room.
+      max_label_names_per_series: 25
+      # The most lines one query may return. It is Loki's default, written down because the FUSION API's log reads ask for
+      # up to this many lines at once (fusionapi.lokiMaxEntries, 5000) and Loki refuses a query that asks for more.
+      max_entries_limit_per_query: 5000
+      # The most series a metric query may return (Loki's default is 500, past which the query fails). The per-pod panels
+      # (Workloads: log lines by pod) over every namespace of a fleet pass 500; past a few thousand lines a graph says
+      # nothing more and costs memory to answer, so the limit stays.
+      max_query_series: 2000
       # Loki indexes only a fixed list of OTLP resource attributes as stream labels (service.*, k8s.*, ...) and keeps the
       # rest as structured metadata. Where the data came from is not on that list, so two clusters whose pods share a name
       # (a StatefulSet's web-0) were merged into one stream and every per-cluster query read all of them. These two are

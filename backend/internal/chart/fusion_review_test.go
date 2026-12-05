@@ -2,6 +2,7 @@ package chart
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -374,5 +375,38 @@ func TestFusionEveryAgentSourceHasACategoryRule(t *testing.T) {
 		if !seen[src] {
 			t.Errorf("fusionapi.SourceCategories names %q, which the agent chart never writes", src)
 		}
+	}
+}
+
+// Loki's limits that the data and the API depend on are written down. A stream carries up to Loki 3.5's 18 default OTLP index
+// labels plus the ones the chart adds, and a stream past max_label_names_per_series (15 by default) is refused whole. The API asks
+// one read for up to fusionapi's lokiMaxEntries lines, and Loki refuses a read that asks for more than its
+// max_entries_limit_per_query.
+func TestFusionLokiLimitsFitTheLabelsAndTheAPIsReads(t *testing.T) {
+	cfg := yamlInto(t, fusionRender(t, "f").configs["f-fusion-loki"].Data["loki.yaml"])
+	limits := sub(t, cfg, "limits_config")
+	added := 0
+	for _, a := range sub(t, limits, "otlp_config", "resource_attributes")["attributes_config"].([]any) {
+		if m := a.(map[string]any); m["action"] == "index_label" {
+			added += len(m["attributes"].([]any))
+		}
+	}
+	const lokiDefaultOTLPIndexLabels = 18 // pkg/loghttp/push/otlp_config.go, DefaultOTLPResourceAttributesAsIndexLabels, v3.5.0
+	if n, _ := limits["max_label_names_per_series"].(float64); int(n) < lokiDefaultOTLPIndexLabels+added {
+		t.Errorf("max_label_names_per_series = %v, below the %d labels a stream can carry", limits["max_label_names_per_series"], lokiDefaultOTLPIndexLabels+added)
+	}
+	src, err := os.ReadFile(filepath.Join("..", "fusionapi", "fuse_logs.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`const lokiMaxEntries = (\d+)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("fusionapi no longer declares lokiMaxEntries; find what the API's log reads ask for")
+	}
+	if got, _ := limits["max_entries_limit_per_query"].(float64); fmt.Sprint(int(got)) != string(m[1]) {
+		t.Errorf("max_entries_limit_per_query = %v, want %s (what the API's log reads ask for)", limits["max_entries_limit_per_query"], m[1])
+	}
+	if n, _ := limits["max_query_series"].(float64); n < 500 {
+		t.Errorf("max_query_series = %v: the per-pod panels need more than Loki's 500", limits["max_query_series"])
 	}
 }
