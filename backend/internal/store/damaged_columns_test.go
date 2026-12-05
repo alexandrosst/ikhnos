@@ -37,8 +37,8 @@ func openDamageRig(t *testing.T) (*SQLite, context.Context) {
 }
 
 // Every scope column of a telemetry intent is read strictly: read as empty, a damaged Namespaces would mean every namespace,
-// Exclude nothing left out, Routes everything to the default destination. The intent is refused instead (by Get and by
-// every list), and it can still be revoked and deleted by its id.
+// Exclude nothing left out, Routes everything to the default destination. Get refuses the intent instead, the lists give
+// it marked damaged with no scope at all, and it can still be revoked and deleted by its id.
 func TestADamagedTelemetryIntentIsRefusedNotReadAsUnrestricted(t *testing.T) {
 	for _, col := range []string{"namespaces", "exclude", "signals", "destination", "routes"} {
 		for _, damage := range []string{"null", "[broken"} {
@@ -55,11 +55,18 @@ func TestADamagedTelemetryIntentIsRefusedNotReadAsUnrestricted(t *testing.T) {
 			if got, err := st.GetTelemetryIntent(ctx, "o", "ti-1"); !errors.Is(err, ErrDamaged) {
 				t.Errorf("%s=%s: Get read it as %+v, %v", col, damage, got, err)
 			}
-			if got, err := st.ListTelemetryIntents(ctx, "o"); !errors.Is(err, ErrDamaged) {
-				t.Errorf("%s=%s: the organisation's list read it as %+v, %v", col, damage, got, err)
-			}
-			if got, err := st.ListTelemetryIntentsByAgent(ctx, "o", "ag-1"); !errors.Is(err, ErrDamaged) {
-				t.Errorf("%s=%s: the agent's list read it as %+v, %v", col, damage, got, err)
+			// The lists give it, marked damaged and with no scope, so that one damaged row does not fail every list of the
+			// organisation, and its id can still be seen to revoke or delete it.
+			for name, list := range map[string]func() ([]TelemetryIntent, error){
+				"the organisation's list": func() ([]TelemetryIntent, error) { return st.ListTelemetryIntents(ctx, "o") },
+				"the agent's list":        func() ([]TelemetryIntent, error) { return st.ListTelemetryIntentsByAgent(ctx, "o", "ag-1") },
+			} {
+				got, err := list()
+				if err != nil || len(got) != 1 || got[0].ID != "ti-1" || !errors.Is(got[0].Damaged, ErrDamaged) ||
+					len(got[0].Namespaces)+len(got[0].Exclude)+len(got[0].Signals)+len(got[0].Routes) != 0 ||
+					got[0].Destination != (Destination{}) {
+					t.Errorf("%s=%s: %s read it as %+v, %v", col, damage, name, got, err)
+				}
 			}
 			if err := st.RevokeTelemetryIntent(ctx, "o", "ti-1", "damaged", time.Now()); err != nil {
 				t.Errorf("%s=%s: a damaged intent could not be revoked: %v", col, damage, err)

@@ -156,12 +156,13 @@ func lokiEntry(stream map[string]string, v []json.RawMessage) (e LogEntry, mixed
 		}
 		return stream[k]
 	}
-	// The labels the rights are checked by come from the stream. A record's own attributes, which Loki keeps as structured
-	// metadata, are whatever its sender wrote; the stream's labels are what the agent stamped on the way in, and what
-	// Loki's own filter on the query matched. The namespace is a stream label only; the cluster id is one too, but older
-	// lines carry it as structured metadata alone (see logServices), so that is the fallback. A line whose metadata names
-	// another namespace or cluster than its stream is told as its stream has it, and not at all to a limited caller, which
-	// is not to be shown a line that claims to be from elsewhere.
+	// The labels the rights are checked by come from the stream. A record's own attributes, which Loki keeps as
+	// structured metadata, are whatever its sender wrote; the stream's labels are what the collectors stamped on the
+	// way in (from the connection, not from what the sender said of itself), and what Loki's own filter on the query
+	// matched. The namespace is a stream label only; the cluster id is one too, but older lines carry it as structured
+	// metadata alone (see logServices), so that is the fallback. A line whose metadata names another namespace or
+	// cluster than its stream is told as its stream has it, and not at all to a limited caller, which is not to be
+	// shown a line that claims to be from elsewhere.
 	ns, nsMixed := rightsLabel(stream, meta, lblNamespace, false)
 	cl, clMixed := rightsLabel(stream, meta, lblCluster, true)
 	e = LogEntry{

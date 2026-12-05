@@ -399,6 +399,10 @@ type TelemetryIntent struct {
 	CreatedAt time.Time
 	RevokedAt *time.Time
 	Reason    string
+	// Damaged is set, by the lists only, on an intent whose scope, destination or routes cannot be read: its identity and
+	// status are given so it can be seen, revoked and deleted, and its scope is left empty. Read it as collecting nothing
+	// and sending nowhere; never as the empty scope's "everything".
+	Damaged error `json:"-"`
 }
 
 // Resume is what a retried enrollment changes on the agent it continues.

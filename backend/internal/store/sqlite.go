@@ -1190,7 +1190,18 @@ func routesJSON(r map[Modality]Destination) string {
 
 const telemetryIntentCols = `id, org_id, agent_id, name, status, namespaces, exclude, signals, destination, routes, created_by, created_at, revoked_at, reason`
 
+// scanTelemetryIntent reads one intent, refusing a damaged one (ErrDamaged). scanListedTelemetryIntent is the lists' reading.
 func scanTelemetryIntent(r scanner) (TelemetryIntent, error) {
+	ti, err := scanListedTelemetryIntent(r)
+	if err == nil && ti.Damaged != nil {
+		return TelemetryIntent{}, ti.Damaged
+	}
+	return ti, err
+}
+
+// scanListedTelemetryIntent reads one intent for a list: a damaged one comes back with Damaged set and an empty scope, so
+// one damaged row does not make every list of the organisation fail, and its id stays visible to revoke or delete it.
+func scanListedTelemetryIntent(r scanner) (TelemetryIntent, error) {
 	var ti TelemetryIntent
 	var st, ns, exc, sig, dest, routes string
 	var created int64
@@ -1212,14 +1223,16 @@ func scanTelemetryIntent(r scanner) (TelemetryIntent, error) {
 	ti.Signals, e3 = DecodeColumn[[]SignalGrant](sig)
 	ti.Destination, e4 = DecodeColumn[Destination](dest)
 	ti.Routes, e5 = DecodeColumn[map[Modality]Destination](routes)
+	ti.CreatedAt = fromMS(created)
+	ti.RevokedAt = fromNullMS(revoked)
 	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
-		return TelemetryIntent{}, fmt.Errorf("telemetry intent %s: %w", ti.ID, err)
+		return TelemetryIntent{ID: ti.ID, OrgID: ti.OrgID, AgentID: ti.AgentID, Name: ti.Name, Status: ti.Status,
+			CreatedBy: ti.CreatedBy, CreatedAt: ti.CreatedAt, RevokedAt: ti.RevokedAt, Reason: ti.Reason,
+			Damaged: fmt.Errorf("telemetry intent %s: %w", ti.ID, err)}, nil
 	}
 	if len(ti.Routes) == 0 {
 		ti.Routes = nil
 	}
-	ti.CreatedAt = fromMS(created)
-	ti.RevokedAt = fromNullMS(revoked)
 	return ti, nil
 }
 
@@ -1245,7 +1258,7 @@ func (s *SQLite) ListTelemetryIntentsByAgent(ctx context.Context, org, agentID s
 	defer rows.Close()
 	var out []TelemetryIntent
 	for rows.Next() {
-		ti, err := scanTelemetryIntent(rows)
+		ti, err := scanListedTelemetryIntent(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1262,7 +1275,7 @@ func (s *SQLite) ListTelemetryIntents(ctx context.Context, org string) ([]Teleme
 	defer rows.Close()
 	var out []TelemetryIntent
 	for rows.Next() {
-		ti, err := scanTelemetryIntent(rows)
+		ti, err := scanListedTelemetryIntent(rows)
 		if err != nil {
 			return nil, err
 		}

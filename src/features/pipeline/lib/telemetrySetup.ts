@@ -85,7 +85,10 @@ export function arrivalCheck(o: { wanted: string[]; diagnostics?: AgentDiagnosti
     const label = MODALITY_LABEL[r.modality]
     const last = ago(r.lastSentAt, now)
     const lastData = last ? `Last data ${last}` : 'No data yet'
-    const held = r.queued > 0 ? ` ${r.queued.toLocaleString()} items are queued${r.queueCapacity > 0 ? ` of the ${r.queueCapacity.toLocaleString()} the queue holds` : ''}.` : ''
+    // The collector reports its queue in the queue's own unit: bytes for a queue in memory, batches for one on disk. So
+    // the sentence says how full it is, not how many of something it holds.
+    const full = r.queueCapacity > 0 ? Math.round((r.queued / r.queueCapacity) * 100) : undefined
+    const held = r.queued > 0 ? ` Data is queued${full !== undefined ? ` (the queue is ${full}% full)` : ''}.` : ''
     const lost = r.dropped > 0 ? ` ${r.dropped.toLocaleString()} items were dropped because the queue was full${r.lastDroppedAt ? ` (the last ${ago(r.lastDroppedAt, now)})` : ''}.` : ''
     if (r.state === 'failing') return { modality: r.modality, label, health: 'down', lastData, sentence: (r.failed === 0 ? `Data is waiting to be sent: the collector holds it and keeps trying, and none has got through (seen ${ago(r.lastFailedAt, now) ?? 'recently'}).${held}${lost} The destination may be unreachable or refusing it: the cluster collector's log says which.` : `${r.failed.toLocaleString()} sends failed (the last ${ago(r.lastFailedAt, now) ?? 'recently'}) and none got through since.${held}${lost}`) }
     if (r.state === 'exporting') {

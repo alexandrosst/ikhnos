@@ -50,7 +50,7 @@ describe('arrivalCheck: whether the data that was just set up arrives', () => {
     const h: AgentExportHealth = { podsReached: 3, podsFailed: 0, routes: [route('logs', 'failing', { sent: 0, failed: 0, lastFailedAt: iso(30), queued: 90, queueCapacity: 100, dropped: 12, lastDroppedAt: iso(60) })] }
     const a = check(diag({ installed: ['systemLogs'], health: h }), { wanted: ['systemLogs'] })
     expect(a.rows[0].health).toBe('down')
-    expect(a.rows[0].sentence).toMatch(/90 items are queued of the 100 the queue holds/)
+    expect(a.rows[0].sentence).toMatch(/Data is queued \(the queue is 90% full\)/)
     expect(a.rows[0].sentence).toMatch(/12 items were dropped because the queue was full \(the last 60 s ago\)/)
   })
 

@@ -242,6 +242,9 @@ func (c *Service) CreateTelemetryIntentWithRoutes(ctx context.Context, actor, ag
 		return store.TelemetryIntent{}, err
 	}
 	for _, e := range existing {
+		if e.Status == store.TelemetryIntentActive && e.Damaged != nil {
+			return store.TelemetryIntent{}, kernel.Errf(kernel.KindConflict, "agent %q has an active telemetry intent (%s) whose stored scope cannot be read; revoke or delete it, then create a new one", agent.Name, e.ID)
+		}
 		if e.Status == store.TelemetryIntentActive {
 			return store.TelemetryIntent{}, kernel.Errf(kernel.KindConflict, "agent %q already has an active telemetry intent (%s); update it instead of creating a second one", agent.Name, e.ID)
 		}

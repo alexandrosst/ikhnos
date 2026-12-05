@@ -24,8 +24,8 @@ func (e *env) damage(t *testing.T, table, column, id, value string) {
 	}
 }
 
-// A telemetry intent whose exclusions cannot be read is refused, not read as excluding nothing; and it can still be revoked and
-// deleted, which is how an administrator gets rid of it.
+// A telemetry intent whose exclusions cannot be read is refused, not read as excluding nothing; the lists mark it instead of
+// failing; and it can still be revoked and deleted, which is how an administrator gets rid of it.
 func TestADamagedTelemetryIntentIsRefusedAndCanStillBeRevokedAndDeleted(t *testing.T) {
 	e := newEnv(t)
 	agentID := e.approvedAgentID(t, testkit.FP)
@@ -38,8 +38,16 @@ func TestADamagedTelemetryIntentIsRefusedAndCanStillBeRevokedAndDeleted(t *testi
 	if got, err := e.core.Telemetry.GetTelemetryIntent(e.ctx, ti.ID); !errors.Is(err, store.ErrDamaged) {
 		t.Fatalf("a damaged intent was read as %+v, %v", got, err)
 	}
-	if got, err := e.core.Telemetry.ListTelemetryIntents(e.ctx); !errors.Is(err, store.ErrDamaged) {
+	// The list gives it marked damaged and with no scope, so the organisation's other intents stay readable; a new intent for
+	// the agent is refused with a message that says what to do.
+	if got, err := e.core.Telemetry.ListTelemetryIntents(e.ctx); err != nil || len(got) != 1 || !errors.Is(got[0].Damaged, store.ErrDamaged) ||
+		len(got[0].Exclude) != 0 {
 		t.Fatalf("the list read a damaged intent as %+v, %v", got, err)
+	}
+	if _, err := e.core.Telemetry.CreateTelemetryIntent(e.ctx, "alex", agentID, "again", nil, nil,
+		[]store.SignalGrant{{ID: "resourceUsage", Source: "builtin"}}, extDest("collector.example:4317")); err == nil ||
+		!strings.Contains(err.Error(), "cannot be read; revoke or delete it") {
+		t.Fatalf("a second intent next to a damaged one: %v", err)
 	}
 	if err := e.core.Telemetry.RevokeTelemetryIntent(e.ctx, "alex", ti.ID, "damaged"); err != nil {
 		t.Fatalf("revoking a damaged intent: %v", err)

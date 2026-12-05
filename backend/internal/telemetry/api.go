@@ -112,6 +112,11 @@ func (h API) listTelemetryIntents(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []telemetryIntentDoc{}
 	for _, ti := range ints {
+		if ti.Damaged != nil {
+			// Its scope cannot be read, so it cannot be shown as a scope; the log names it, to revoke or delete by its id.
+			s.Log.Error("a telemetry intent cannot be read and is left out of the list", "intent", ti.ID, "err", ti.Damaged)
+			continue
+		}
 		out = append(out, toTelemetryIntentDoc(ti))
 	}
 	httpkit.WriteJSON(w, 200, out)
