@@ -153,6 +153,36 @@ func TestFiveWrongCodesRejectTheEnrollment(t *testing.T) {
 	e.chainOK(t)
 }
 
+// The fifth wrong code says "the request was rejected" only when the reject (and its audit row) was written: a reject that did
+// not happen is reported as a failure, and the request stays locked all the same because the attempt was counted.
+func TestTheLastWrongCodeDoesNotClaimARejectThatWasNotWritten(t *testing.T) {
+	e := newEnv(t)
+	c := e.enrollCoded(t, testkit.FP)
+	for i := 0; i < 4; i++ {
+		if _, ok := attemptsLeft(e.core.Agents.Approve(e.ctx, "alex", c.Resp.AgentId, fmt.Sprintf("ZZZZ-ZZZ%d", i), 2)); !ok {
+			t.Fatalf("attempt %d was not a wrong code", i+1)
+		}
+	}
+	fs := &failAudit{Store: e.st}
+	e.core.Store = fs
+	fs.fail.Store(true)
+	err := e.core.Agents.Approve(e.ctx, "alex", c.Resp.AgentId, "ZZZZ-ZZZZ", 2)
+	var se *kernel.Error
+	if errors.As(err, &se) && se.Data["locked"] == true {
+		t.Fatalf("the answer says the request was rejected although the reject failed: %v", err)
+	}
+	if err == nil {
+		t.Fatal("a failed reject was answered as success")
+	}
+	if ag, _ := e.st.GetAgent(e.ctx, "org-1", c.Resp.AgentId); ag.Status != store.StatusPending {
+		t.Fatalf("agent = %s, want still pending (nothing was written)", ag.Status)
+	}
+	fs.fail.Store(false)
+	if err := e.core.Agents.Approve(e.ctx, "alex", c.Resp.AgentId, c.Code, 2); err == nil {
+		t.Fatal("the right code was accepted after the attempts ran out")
+	}
+}
+
 func TestParallelGuessesCannotExceedTheAttemptLimit(t *testing.T) {
 	e := newEnv(t)
 	c := e.enrollCoded(t, testkit.FP)

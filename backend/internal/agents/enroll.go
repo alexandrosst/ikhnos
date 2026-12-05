@@ -260,8 +260,17 @@ func (c *Service) Approve(ctx context.Context, actor, agentID, proof string, tie
 			return errWrongCode("that is not the code this cluster's agent printed. Check the agent's log and try again", left, false)
 		}
 		reason := "too many wrong approval codes"
-		_ = c.Store.RejectAgent(ctx, a.OrgID, a.ID, reason, c.Now(), store.WithAudit(c.AuditRow(c.OrgID, actor, "approval-locked", "agent", a.ID,
+		err := c.Store.RejectAgent(ctx, a.OrgID, a.ID, reason, c.Now(), store.WithAudit(c.AuditRow(c.OrgID, actor, "approval-locked", "agent", a.ID,
 			fmt.Sprintf("%d wrong approval codes in a row: the request is rejected", n))))
+		// "The request was rejected" is said only once it is: a reject that did not happen (the agent changed state meanwhile, or
+		// its audit row could not be written) is reported as what it is. The attempt is counted either way, so the request
+		// stays locked against further guesses.
+		if errors.Is(err, store.ErrBadState) {
+			return kernel.Errf(kernel.KindConflict, "agent changed state while approving")
+		}
+		if err := c.AuditedWrite(err, "approval-locked"); err != nil {
+			return err
+		}
 		return errWrongCode("that was the last attempt. The request was rejected: enroll the agent again with a new token", 0, true)
 	}
 	if CheckTier(tier, a.InstalledTier, a.TierCap) != TierAllowed {
