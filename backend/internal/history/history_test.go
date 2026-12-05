@@ -92,6 +92,41 @@ func TestMigrationSpanningTwoComparisonsIsStillRecognised(t *testing.T) {
 	}
 }
 
+// The same namespace/name/kind is a different service in each cluster. Two clusters losing theirs in one interval used to be one
+// removal, because what disappeared was kept by namespace/name/kind alone and the second overwrote the first.
+func TestTheSameServiceGoneFromTwoClustersIsTwoRemovals(t *testing.T) {
+	cs := []model.Cluster{cluster("c1", "athens"), cluster("c2", "patras"), cluster("c3", "volos")}
+	a := topo(cs, nil, []model.Service{svc("s-a", "c1", "api", 1), svc("s-b", "c2", "api", 1)})
+	none := topo(cs, nil, nil)
+	evs := NewDiffer().Diff(&a, none, t0)
+	if kinds(evs) != "service-removed,service-removed" || evs[0].ClusterID != "c1" || evs[1].ClusterID != "c2" {
+		t.Fatalf("got %v %+v", kinds(evs), evs)
+	}
+
+	// One of the two arriving in a third cluster is a move from one of them, and the other is still a removal.
+	moved := topo(cs, nil, []model.Service{svc("s-c", "c3", "api", 1)})
+	evs = NewDiffer().Diff(&a, moved, t0)
+	if kinds(evs) != "service-migrated,service-removed" || evs[0].ClusterID != "c3" || !strings.Contains(evs[0].Detail, "from athens to volos") || evs[1].ClusterID != "c2" {
+		t.Fatalf("got %v %+v", kinds(evs), evs)
+	}
+
+	// Across two comparisons, each removal is the first half of at most one move.
+	d := NewDiffer()
+	d.Diff(&a, none, t0)
+	one := topo(cs, nil, []model.Service{svc("s-c", "c3", "api", 1)})
+	if evs := d.Diff(&none, one, t0.Add(10*time.Minute)); kinds(evs) != "service-migrated" || !strings.Contains(evs[0].Detail, "from athens to volos") {
+		t.Fatalf("first arrival: %v %+v", kinds(evs), evs)
+	}
+	// The second removal is still remembered, so the service coming back to patras is a return, not a move from athens.
+	two := topo(cs, nil, []model.Service{svc("s-c", "c3", "api", 1), svc("s-b", "c2", "api", 1)})
+	if evs := d.Diff(&one, two, t0.Add(20*time.Minute)); kinds(evs) != "service-added" {
+		t.Fatalf("a return to the cluster it left: %v %+v", kinds(evs), evs)
+	}
+	if len(d.recent) != 0 {
+		t.Fatalf("both removals were accounted for, but %v is still remembered", d.recent)
+	}
+}
+
 func TestReschedulingBlamesTheNodeThatLeft(t *testing.T) {
 	cs := []model.Cluster{cluster("c1", "a")}
 	a := topo(cs, []model.Node{node("n1", "c1", "worker-1", "healthy"), node("n2", "c1", "worker-2", "healthy")}, []model.Service{svc("s1", "c1", "api", 1, "n1")})

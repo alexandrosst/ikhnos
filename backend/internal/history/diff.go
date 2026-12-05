@@ -2,6 +2,7 @@ package history
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,10 +27,12 @@ type removed struct {
 // Differ compares consecutive topologies and describes what changed. It remembers what recently
 // disappeared so that a move between clusters that spans two comparisons is still recognised.
 type Differ struct {
-	recent map[string]removed // namespace/name/kind -> where it was
+	// recent is, by namespace/name/kind, every cluster the service recently disappeared from. It is a list because the same
+	// namespace/name/kind is a different service in each cluster, and several of them can disappear together.
+	recent map[string][]removed
 }
 
-func NewDiffer() *Differ { return &Differ{recent: map[string]removed{}} }
+func NewDiffer() *Differ { return &Differ{recent: map[string][]removed{}} }
 
 func svcKey(s model.Service) string { return s.Namespace + "/" + s.Name + "/" + string(s.Kind) }
 
@@ -173,10 +176,12 @@ func (d *Differ) Diff(prev *model.Topology, cur model.Topology, now time.Time) [
 	for _, s := range cur.Services {
 		cs[s.ID] = s
 	}
-	gone := map[string]model.Service{} // by namespace/name/kind, removed in this comparison
+	// What was removed in this comparison, by namespace/name/kind. Each key holds a list: two clusters that both lose their
+	// default/api in the same interval lost two services, and each is one event (or one half of a move).
+	gone := map[string][]model.Service{}
 	for _, s := range prev.Services {
 		if _, ok := cs[s.ID]; !ok && !skipCluster(s.ClusterID) {
-			gone[svcKey(s)] = s
+			gone[svcKey(s)] = append(gone[svcKey(s)], s)
 		}
 	}
 	for _, s := range cur.Services {
@@ -188,20 +193,26 @@ func (d *Differ) Diff(prev *model.Topology, cur model.Topology, now time.Time) [
 		base := store.Event{TargetKind: store.TargetService, TargetID: s.ID, Name: s.Name, ClusterID: s.ClusterID, ClusterName: cname}
 		if !had {
 			k := svcKey(s)
-			if g, ok := gone[k]; ok && g.ClusterID != s.ClusterID {
+			// The arrival is the other half of one removal from another cluster, which is then not reported as a removal.
+			if i := slices.IndexFunc(gone[k], func(g model.Service) bool { return g.ClusterID != s.ClusterID }); i >= 0 {
+				g := gone[k][i]
+				gone[k] = slices.Delete(gone[k], i, i+1)
 				e := base
 				e.Kind, e.Severity = "service-migrated", store.SeverityNotice
 				e.Detail = fmt.Sprintf("%s moved from %s to %s", s.Name, clusterName(g.ClusterID), cname)
 				add(e)
-				delete(gone, k)
 				continue
 			}
-			if r, ok := d.recent[k]; ok && r.cluster != s.ClusterID && now.Sub(r.at) <= migrationWindow {
+			// A service back in the cluster it recently left came back; it did not move, and that removal is no longer a move's first half.
+			if i := slices.IndexFunc(d.recent[k], func(r removed) bool { return r.cluster == s.ClusterID }); i >= 0 {
+				d.recent[k] = slices.Delete(d.recent[k], i, i+1)
+			} else if i := slices.IndexFunc(d.recent[k], func(r removed) bool { return now.Sub(r.at) <= migrationWindow }); i >= 0 {
+				r := d.recent[k][i]
+				d.recent[k] = slices.Delete(d.recent[k], i, i+1)
 				e := base
 				e.Kind, e.Severity = "service-migrated", store.SeverityNotice
 				e.Detail = fmt.Sprintf("%s moved from %s to %s", s.Name, r.name, cname)
 				add(e)
-				delete(d.recent, k)
 				continue
 			}
 			e := base
@@ -274,14 +285,21 @@ func (d *Differ) Diff(prev *model.Topology, cur model.Topology, now time.Time) [
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		s := gone[k]
-		d.recent[k] = removed{cluster: s.ClusterID, name: clusterName(s.ClusterID), at: now}
-		add(store.Event{Kind: "service-removed", TargetKind: store.TargetService, TargetID: s.ID, Name: s.Name, ClusterID: s.ClusterID, ClusterName: clusterName(s.ClusterID),
-			Detail: fmt.Sprintf("%s stopped running in %s", s.Name, clusterName(s.ClusterID)), Severity: store.SeverityNotice})
+		ss := gone[k]
+		sort.Slice(ss, func(i, j int) bool { return ss[i].ClusterID < ss[j].ClusterID })
+		for _, s := range ss {
+			// A newer removal from the same cluster replaces an older one: it is the same service, gone again.
+			d.recent[k] = slices.DeleteFunc(d.recent[k], func(r removed) bool { return r.cluster == s.ClusterID })
+			d.recent[k] = append(d.recent[k], removed{cluster: s.ClusterID, name: clusterName(s.ClusterID), at: now})
+			add(store.Event{Kind: "service-removed", TargetKind: store.TargetService, TargetID: s.ID, Name: s.Name, ClusterID: s.ClusterID, ClusterName: clusterName(s.ClusterID),
+				Detail: fmt.Sprintf("%s stopped running in %s", s.Name, clusterName(s.ClusterID)), Severity: store.SeverityNotice})
+		}
 	}
-	for k, r := range d.recent { // forget old removals
-		if now.Sub(r.at) > migrationWindow {
+	for k, rs := range d.recent { // forget old removals
+		if rs = slices.DeleteFunc(rs, func(r removed) bool { return now.Sub(r.at) > migrationWindow }); len(rs) == 0 {
 			delete(d.recent, k)
+		} else {
+			d.recent[k] = rs
 		}
 	}
 
