@@ -152,6 +152,12 @@ type Hub struct {
 	serverSelf agents.SelfRing[agents.ServerSelfStatsSample]
 	// flow is what SampleSelfStats diffs to derive ServerSelfStatsSample.FlowIngestBytesPerSec.
 	flow agents.FlowIngest
+
+	// life guards retired. Every write-behind save of what the hub holds (an agent's facts and flow table, the tombstones and node
+	// identities, the history recorder's snapshots and events) runs while holding it for reading and does nothing once retired is set,
+	// so Retire, which takes it for writing, both waits for a save already under way and keeps every later one from happening.
+	life    sync.RWMutex
+	retired bool
 }
 
 func NewHub(c *Service) *Hub {
@@ -184,6 +190,50 @@ func (h *Hub) DropAll(reason string) {
 	for _, s := range ss {
 		s.Cancel(EndReason{reason, true})
 	}
+}
+
+// Retire ends the hub for good after its organisation's data was deleted from the database: it stops every write-behind save, ends
+// every live stream as DropAll does, and deletes again what a save made between the deletion and now wrote back.
+//
+// Without it a deleted organisation came back in part. Each ending stream saves its agent's facts and flow table on the way out, and
+// a sync or a recorder tick already running saves too, all after the rows were deleted, under keys no later deletion would ever reach.
+func (h *Hub) Retire(reason string) {
+	h.life.Lock()
+	h.retired = true
+	h.life.Unlock()
+	h.Mu.Lock()
+	ids := make([]string, 0, len(h.Views))
+	for id := range h.Views {
+		ids = append(ids, id)
+	}
+	h.Mu.Unlock()
+	h.DropAll(reason)
+	// The agents' rows are already gone, so their ids come from what the hub held: every agent it restored or that connected.
+	var keys []string
+	for _, id := range ids {
+		keys = append(keys, agentSnapshotKeys(id)...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), disconnectSaveTimeout)
+	defer cancel()
+	if err := h.C.Store.DeleteSnapshots(ctx, keys...); err != nil {
+		h.Log.Error("a deleted organisation's snapshots could not be removed again", "err", err)
+	}
+	// The organisation's own rows (tombstones, identities, history, events) a save wrote in the same window go the same way.
+	if err := h.C.Store.DeleteOrg(ctx, h.C.OrgID); err != nil {
+		h.Log.Error("a deleted organisation's rows could not be removed again", "err", err)
+	}
+}
+
+// whileLive runs save unless the hub was retired, and keeps Retire waiting while it runs. It reports whether save ran. save must not
+// call whileLive itself: a Retire waiting in between would make the inner call wait for ever.
+func (h *Hub) whileLive(save func()) bool {
+	h.life.RLock()
+	defer h.life.RUnlock()
+	if h.retired {
+		return false
+	}
+	save()
+	return true
 }
 
 // ReadStates runs fn with what each agent last reported, by agent id, while it holds the Hub's lock, for a caller outside
@@ -945,6 +995,10 @@ func validateModules(ms []*ikhnosv1.ModuleStatus) error {
 }
 
 func (h *Hub) persist(ctx context.Context, id string, force bool) {
+	h.whileLive(func() { h.persistNow(ctx, id, force) })
+}
+
+func (h *Hub) persistNow(ctx context.Context, id string, force bool) {
 	h.Mu.Lock()
 	v := h.Views[id]
 	if v == nil || v.dirtyAt.IsZero() || (!force && time.Since(v.savedAt) < snapshotEvery) || v.dirtyAt.Before(v.savedAt) {
@@ -972,6 +1026,10 @@ const disconnectSaveTimeout = 10 * time.Second
 func FlowsKey(agentID string) string { return agentID + "#flows" }
 
 func (h *Hub) persistFlows(ctx context.Context, id string, force bool) {
+	h.whileLive(func() { h.persistFlowsNow(ctx, id, force) })
+}
+
+func (h *Hub) persistFlowsNow(ctx context.Context, id string, force bool) {
 	h.Mu.Lock()
 	v := h.Views[id]
 	if v == nil || !v.flowsDirty || (!force && time.Since(v.flowsSaved) < snapshotEvery) {

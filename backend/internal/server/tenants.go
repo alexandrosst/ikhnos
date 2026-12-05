@@ -107,14 +107,19 @@ func (p *Platform) Tenant(ctx context.Context, id string) (*Tenant, error) {
 
 		p.mu.Lock()
 		delete(p.loading, id)
-		if err == nil && l.dropped {
-			t.Hub.DropAll("the organisation was deleted")
-			t.stop()
-			t, err = nil, kernel.Errf(kernel.KindNotFound, "no such organisation")
+		dropped := err == nil && l.dropped
+		if dropped {
+			err = kernel.Errf(kernel.KindNotFound, "no such organisation")
 		} else if err == nil {
 			p.tenants[id] = t
 		}
 		p.mu.Unlock()
+		// Retiring waits for a save under way and deletes rows again, so it is done without the lock every organisation shares.
+		if dropped {
+			t.Hub.Retire("the organisation was deleted")
+			t.stop()
+			t = nil
+		}
 		l.t, l.err = t, err
 		close(l.done)
 		return t, err
@@ -159,7 +164,7 @@ func (p *Platform) FlushAll(ctx context.Context) {
 	}
 }
 
-// drop stops an organisation's live state after its data was deleted, and ends its agents' streams.
+// drop stops an organisation's live state after its data was deleted, ends its agents' streams, and keeps anything from writing it back.
 func (p *Platform) drop(id string) {
 	p.mu.Lock()
 	t := p.tenants[id]
@@ -169,7 +174,9 @@ func (p *Platform) drop(id string) {
 	}
 	p.mu.Unlock()
 	if t != nil {
-		t.Hub.DropAll("the organisation was deleted")
+		// Retired, not only dropped: the streams it ends, and the work already running, would otherwise save the deleted
+		// organisation's facts back to the database on their way out.
+		t.Hub.Retire("the organisation was deleted")
 		t.stop()
 	}
 }

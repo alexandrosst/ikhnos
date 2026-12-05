@@ -287,8 +287,12 @@ func (h *Hub) Tombstones(ctx context.Context) []store.Tombstone {
 	return h.Tw.tombs.List(h.C.Now())
 }
 
-// Flush persists what changed in the registry and the tombstones and drops tombstones past retention.
+// Flush persists what changed in the registry and the tombstones and drops tombstones past retention. A retired hub saves nothing.
 func (h *Hub) Flush(ctx context.Context) {
+	h.whileLive(func() { h.flush(ctx) })
+}
+
+func (h *Hub) flush(ctx context.Context) {
 	tw := h.Tw
 	tw.mu.Lock()
 	loaded := tw.loaded

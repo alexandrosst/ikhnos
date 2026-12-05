@@ -101,6 +101,11 @@ func (h *Hub) Run(ctx context.Context) {
 func (r *recorder) tick(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A retired hub's organisation is deleted: recording it now would write its history back.
+	r.h.whileLive(func() { r.tickLocked(ctx) })
+}
+
+func (r *recorder) tickLocked(ctx context.Context) {
 	now := r.h.C.Now()
 	set := r.h.C.Settings()
 	if !r.loaded {
@@ -239,8 +244,10 @@ func (r *recorder) prune(ctx context.Context, now time.Time, set kernel.Settings
 func (h *Hub) ScanNow(ctx context.Context) {
 	h.rec.mu.Lock()
 	defer h.rec.mu.Unlock()
-	h.rec.loaded = true
-	h.rec.scan(ctx, h.C.Now(), true)
+	h.whileLive(func() {
+		h.rec.loaded = true
+		h.rec.scan(ctx, h.C.Now(), true)
+	})
 }
 
 // storeEvent is a convenience for the few places that add a single event.
