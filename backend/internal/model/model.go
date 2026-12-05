@@ -512,6 +512,20 @@ type CreateApplication struct {
 	// instead, strongest first. The winning one above is always index -1 of the full cascade; these
 	// are what it beat, offered so a person can pick one of them instead of typing a name by hand.
 	Alternatives []GroupingAlternative `json:"alternatives,omitempty"`
+	// Where lists, cluster by cluster, the services proposed and the namespaces they are in. Discovery makes one
+	// suggestion per application name for the whole organisation (the clusters' own suggestions of one name are
+	// merged, see interpret.MergeSuggestions), so a person sees every cluster the application spans in one place.
+	Where []AppPlace `json:"where,omitempty"`
+}
+
+// AppPlace is the part of an application-grouping suggestion found in one cluster.
+type AppPlace struct {
+	ClusterID  string   `json:"clusterId"`
+	Cluster    string   `json:"cluster"` // the cluster's name, for the sentence a person reads
+	Namespaces []string `json:"namespaces"`
+	ServiceIDs []string `json:"serviceIds"`
+	// Signal is the label (or namespace) that named the application in this cluster.
+	Signal string `json:"signal"`
 }
 
 // GroupingAlternative is a different name discovery could have used for this application, from a

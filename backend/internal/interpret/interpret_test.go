@@ -123,14 +123,18 @@ func TestApplicationGroupingPrecedence(t *testing.T) {
 			t.Errorf("%s: got %+v managed=%s", c.name, r, managedBy(c.w))
 		}
 	}
-	// Named groupings are shared across clusters, namespace ones are not.
+	// One name is one application in an organisation, whatever named it and wherever it was found: the
+	// namespace fallback too, so accepting "shop" in a second cluster adds to the first one's "shop" instead of
+	// making a second application of that name.
 	h := appRef{"Shop", OriginHelm, "high", ""}
-	if applicationID("o", h, "cl-a") != applicationID("o", appRef{"shop", OriginArgo, "high", ""}, "cl-b") {
+	if applicationID("o", h) != applicationID("o", appRef{"shop", OriginArgo, "high", ""}) {
 		t.Error("the same application name should be one application across clusters")
 	}
-	ns := appRef{"default", OriginNamespace, "low", ""}
-	if applicationID("o", ns, "cl-a") == applicationID("o", ns, "cl-b") {
-		t.Error("namespace groupings must stay per cluster")
+	if applicationID("o", appRef{"shop", OriginNamespace, "low", ""}) != applicationID("o", h) {
+		t.Error("a namespace grouping is the application of its name, like every other grouping")
+	}
+	if applicationID("o", h) == applicationID("p", h) || applicationID("o", h) == applicationID("o", appRef{"shop2", OriginHelm, "high", ""}) {
+		t.Error("another organisation or another name is another application")
 	}
 }
 

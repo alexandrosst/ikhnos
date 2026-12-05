@@ -1447,6 +1447,9 @@ func (h *Hub) buildTopology(ctx context.Context, agentList []store.Agent, now ti
 			onboarded = append(onboarded, oc)
 		}
 	}
+	// Each cluster proposes its own part of an application; one name is one application in the organisation, so
+	// the parts become one suggestion (otherwise a person is asked once per cluster for the same thing).
+	topo.Suggestions = interpret.MergeSuggestions(topo.Suggestions)
 	if len(onboarded) > 0 {
 		topo.Dependencies, topo.ExternalEndpoints = observed.Topology(h.C.OrgID, onboarded, now, h.StaleFlows())
 		// Needs every cluster's services already collected into topo.Services above (their Mesh facts

@@ -1,7 +1,6 @@
 package interpret
 
 import (
-	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -391,7 +390,7 @@ func Interpret(in Input) model.Topology {
 		id := svcID(in.ClusterID, w.Key)
 		cands := applicationCandidates(w)
 		ref := cands[0]
-		appID := applicationID(in.OrgID, ref, in.ClusterID)
+		appID := applicationID(in.OrgID, ref)
 		controlPlane := w.Mesh != nil && w.Mesh.ControlPlane
 		s := model.Service{
 			Provenance: prov(in.ClusterID+"/"+w.Key, st.Seq), ID: id, Name: w.Name, Namespace: w.Namespace, ClusterID: in.ClusterID,
@@ -472,9 +471,8 @@ func Interpret(in Input) model.Topology {
 	for _, appID := range ids {
 		g := groups[appID]
 		name := g.ref.name
-		desc := fmt.Sprintf("Grouped from %s in %s", g.ref.signal, in.Name)
 		app := model.Application{
-			Provenance: prov("app/"+strings.ToLower(name), st.Seq), ID: appID, Name: name, Description: desc, Origin: g.ref.origin, Confidence: model.Confidence(g.ref.confidence),
+			Provenance: prov("app/"+strings.ToLower(name), st.Seq), ID: appID, Name: name, Origin: g.ref.origin, Confidence: model.Confidence(g.ref.confidence),
 		}
 		app.Evidence = map[string]model.Evidence{"grouping": ev(g.ref.signal, g.ref.confidence, "")}
 		seen := map[string]bool{strings.ToLower(name): true}
@@ -487,12 +485,19 @@ func Interpret(in Input) model.Topology {
 			seen[key] = true
 			alts = append(alts, model.GroupingAlternative{Name: a.name, Origin: a.origin, Confidence: model.Confidence(a.confidence), Signal: a.signal})
 		}
-		out.Suggestions = append(out.Suggestions, model.Suggestion{
-			ID: "sg-app-" + appID + "-" + in.ClusterID, OrgID: in.OrgID, Kind: "application", AgentID: in.AgentID, CreatedAt: stamp, Status: "open",
-			Title:  fmt.Sprintf("Group %d %s in %s as “%s”", len(g.ids), plural(len(g.ids), "service", "services"), in.Name, name),
-			Detail: fmt.Sprintf("Detected from %s (%s confidence). Accepting creates the application and puts these services in it.", g.ref.signal, g.ref.confidence),
-			Apply:  model.CreateApplication{Type: "create-application", Application: app, ServiceIDs: g.ids, Alternatives: alts},
-		})
+		nss := make([]string, 0, len(g.ns))
+		for ns := range g.ns {
+			nss = append(nss, ns)
+		}
+		sort.Strings(nss)
+		// The id has no cluster in it: every cluster's suggestion for this name has the same id, and the hub merges
+		// them into one (MergeSuggestions), so a person is asked once per application, not once per cluster.
+		sg := model.Suggestion{
+			ID: "sg-app-" + appID, OrgID: in.OrgID, Kind: "application", AgentID: in.AgentID, CreatedAt: stamp, Status: "open",
+			Apply: model.CreateApplication{Type: "create-application", Application: app, ServiceIDs: g.ids, Alternatives: alts,
+				Where: []model.AppPlace{{ClusterID: in.ClusterID, Cluster: in.Name, Namespaces: nss, ServiceIDs: g.ids, Signal: g.ref.signal}}},
+		}
+		out.Suggestions = append(out.Suggestions, describeGrouping(sg))
 	}
 	return out
 }
