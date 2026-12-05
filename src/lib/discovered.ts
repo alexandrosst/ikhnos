@@ -49,6 +49,8 @@ export interface ServerAgent {
   /** The overlay network (a VPN or mesh) this cluster's nodes say they are on, and the other clusters that share it. */
   overlay?: Overlay
   overlayPeers?: OverlayPeer[]
+  /** Only for a revoked or rejected agent, and only for editors and above: what to run in the cluster to remove what is left there. */
+  teardown?: Agent['teardown']
 }
 
 export interface ServerState {
@@ -121,7 +123,8 @@ const LOCAL_KEYS = ['applicationId', 'siteId'] as const
  * Bring what an agent reported into the model.
  *  - Discovered values replace the stored base values; human overrides are kept untouched.
  *  - A record an agent no longer reports is tombstoned, but only when the server has a complete
- *    picture from that agent (so an empty or restarted server never wipes anything).
+ *    picture from that agent (so an empty or restarted server never wipes anything), or the agent was
+ *    revoked (its picture can only shrink from then on).
  *  - Records and settings that were typed by hand, and agents this server does not know, are left alone.
  */
 /**
@@ -154,7 +157,7 @@ function sameItems<T>(a: T[], b: T[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i])
 }
 
-function mergeList<T extends Rec>(existing: T[], incoming: T[], synced: Set<string>, now: string, tweak?: (merged: T) => T, refs?: { kind: DeclaredRef['kind']; left: Record<string, DeclaredRef> }): T[] {
+function mergeList<T extends Rec>(existing: T[], incoming: T[], settled: Set<string>, now: string, tweak?: (merged: T) => T, refs?: { kind: DeclaredRef['kind']; left: Record<string, DeclaredRef> }): T[] {
   const inc = new Map(incoming.map((r) => [r.id, r]))
   let changed = false
   const out = existing.map((e) => {
@@ -169,7 +172,7 @@ function mergeList<T extends Rec>(existing: T[], incoming: T[], synced: Set<stri
       changed = true
       return result
     }
-    if (e.source === 'discovered' && e.agentId && synced.has(e.agentId) && !e.deletedAt) {
+    if (e.source === 'discovered' && e.agentId && settled.has(e.agentId) && !e.deletedAt) {
       changed = true
       return { ...e, deletedAt: now }
     }
@@ -189,19 +192,24 @@ function mergeList<T extends Rec>(existing: T[], incoming: T[], synced: Set<stri
 export function mergeDiscovered(m: Model, doc: ServerState): Partial<Model> {
   const now = doc.generatedAt
   const synced = new Set(doc.agents.filter((a) => a.synced && a.status === 'approved').map((a) => a.id))
+  // A revoked agent never sends another picture, so the server's copy of what it reported is final: the server keeps showing it, marked
+  // revoked, for its retention window (or until another agent reports the cluster), then stops. A record of that agent the server no
+  // longer reports is therefore gone, exactly as one a synced agent stopped reporting is; without this it stayed here, frozen as
+  // "revoked", until the page was reloaded.
+  const settled = new Set([...synced, ...doc.agents.filter((a) => a.status === 'revoked').map((a) => a.id)])
   const t = doc.topology
 
   // The address an agent connects from is the cluster's exit address, when it is a public one.
   const exit = new Map(doc.agents.filter((a) => a.clusterId && a.connectingIp && ipScope(a.connectingIp) === 'public').map((a) => [a.clusterId as string, a.connectingIp as string]))
   const left: Record<string, DeclaredRef> = { ...m.refs }
   const ref = (kind: DeclaredRef['kind']) => ({ kind, left })
-  const clusters = mergeList(m.clusters, t.clusters, synced, now, (c) => (exit.has(c.id) ? { ...c, egressIp: exit.get(c.id) } : c), ref('cluster'))
-  const nodes = mergeList(m.nodes, t.nodes, synced, now, undefined, ref('node'))
-  const namespaces = mergeList(m.namespaces, t.namespaces, synced, now, undefined, ref('namespace'))
+  const clusters = mergeList(m.clusters, t.clusters, settled, now, (c) => (exit.has(c.id) ? { ...c, egressIp: exit.get(c.id) } : c), ref('cluster'))
+  const nodes = mergeList(m.nodes, t.nodes, settled, now, undefined, ref('node'))
+  const namespaces = mergeList(m.namespaces, t.namespaces, settled, now, undefined, ref('namespace'))
   // A service its labels put in an application that exists joins it - the application of that id, or the one that
   // took the id as an alias (accepted into an application of the same name that had another id).
   const appIndex = applicationIndex(m.applications)
-  const services = mergeList(m.services, t.services, synced, now, (s) => {
+  const services = mergeList(m.services, t.services, settled, now, (s) => {
     const to = !s.applicationId && s.applicationHint ? appIndex.get(s.applicationHint) : undefined
     return to ? { ...s, applicationId: to } : s
   }, ref('service'))
@@ -209,9 +217,13 @@ export function mergeDiscovered(m: Model, doc: ServerState): Partial<Model> {
   // Agents: server-known ones are replaced by id; local (sample) agents stay. An agent whose reported
   // fields haven't moved keeps its old object identity, and the whole list keeps its old identity when
   // nothing in it changed (see deepEqual's doc comment above).
+  //
+  // A revoked agent is left out of the app altogether: the person who revoked it is done with it, and every list, picker and count
+  // reads this one. The server still describes it (it keeps the record to refuse the agent's identity, for the audit trail and to
+  // name it in history), so it stays in `known`, which also drops a copy this browser held from before it was revoked.
   const known = new Map(doc.agents.map((a) => [a.id, a]))
   const existingAgents = new Map(m.agents.map((a) => [a.id, a]))
-  const mapped: Agent[] = doc.agents.map((a) => {
+  const mapped: Agent[] = doc.agents.filter((a) => a.status !== 'revoked').map((a) => {
     const next: Agent = {
       id: a.id,
       orgId: a.orgId,
@@ -245,6 +257,7 @@ export function mergeDiscovered(m: Model, doc: ServerState): Partial<Model> {
       pendingExpiresAt: a.pendingExpiresAt,
       overlay: a.overlay ?? undefined,
       overlayPeers: a.overlayPeers ?? [],
+      teardown: a.teardown,
     }
     const old = existingAgents.get(a.id)
     return old && deepEqual(next, old) ? old : next

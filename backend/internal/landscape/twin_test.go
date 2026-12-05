@@ -159,6 +159,51 @@ func TestARevokedAgentsPictureSurvivesARestartAsRevoked(t *testing.T) {
 	}
 }
 
+// TestTheStateDocumentKeepsDescribingARevokedAgentAfterItsPictureIsGone pins what the UI relies on to leave a revoked agent out of
+// every list and to drop what it discovered once that expires: the agent stays in the state document, marked revoked, with its
+// records marked revoked for the retention window, and after it the agent is still described (as revoked) while its records are not.
+// Were the agent left out of the document instead, the UI could not tell an expired picture from a server that has not loaded one.
+func TestTheStateDocumentKeepsDescribingARevokedAgentAfterItsPictureIsGone(t *testing.T) {
+	r := newHubRig(t)
+	h := r.hub
+	a := twinAgent(t, r.env, h, testkit.FP)
+	if _, _, err := h.ApplySync(a, testkit.TwinFull(testkit.FP, []*ikhnosv1.NodeFacts{testkit.TwinNode("n1", "")}), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.C.Agents.Revoke(r.ctx, "alex", a.ID, "decommissioned"); err != nil {
+		t.Fatal(err)
+	}
+	agentIn := func(doc StateDoc) *AgentDoc {
+		for i := range doc.Agents {
+			if doc.Agents[i].ID == a.ID {
+				return &doc.Agents[i]
+			}
+		}
+		return nil
+	}
+	doc, err := h.State(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := agentIn(doc); d == nil || d.Status != string(store.StatusRevoked) {
+		t.Fatalf("just revoked: %+v", d)
+	}
+	if len(doc.Topology.Clusters) != 1 || doc.Topology.Clusters[0].State != "revoked" || !doc.Topology.Clusters[0].Stale {
+		t.Fatalf("the picture of a just revoked agent must be shown as revoked, never as live: %+v", doc.Topology.Clusters)
+	}
+	*r.now = r.now.Add(8 * 24 * time.Hour)
+	doc, err = h.State(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := agentIn(doc); d == nil || d.Status != string(store.StatusRevoked) {
+		t.Fatalf("after the retention window the agent must still be described, as revoked: %+v", d)
+	}
+	if len(doc.Topology.Clusters) != 0 || len(doc.Topology.Nodes) != 0 {
+		t.Fatalf("after the retention window the picture must be gone: clusters %+v nodes %+v", doc.Topology.Clusters, doc.Topology.Nodes)
+	}
+}
+
 func TestADeletedWorkloadBecomesATombstoneAndComesBack(t *testing.T) {
 	r := newHubRig(t)
 	h := r.hub

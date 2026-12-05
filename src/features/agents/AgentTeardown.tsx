@@ -1,6 +1,7 @@
 import { CopyCommand } from '@/components/ui/CopyCommand'
 import type { Agent } from '@/lib/types'
-import { SectionLabel } from '@/components/ui/primitives'
+import { Button, Modal, SectionLabel } from '@/components/ui/primitives'
+import { useServer } from '@/store/server'
 
 /**
  * What is left in the cluster after an agent was revoked or rejected, and what to run about it. For an agent that a controller keeps
@@ -28,5 +29,22 @@ export function AgentTeardown({ status, teardown }: { status: 'revoked' | 'rejec
         <CopyCommand text={teardown.secret} />
       </div>
     </div>
+  )
+}
+
+/**
+ * Shown once an agent was revoked. A revoked agent leaves every list at once, its detail view included, so this is where what is left in
+ * the cluster is said, and the only place its cleanup commands are offered. They are read from the server's state as it arrives, because
+ * the server writes them (from the namespace and release the agent reported) and only for people who may see them.
+ */
+export function AgentRevokedModal({ agentId, name, onClose }: { agentId: string; name: string; onClose: () => void }) {
+  const teardown = useServer((s) => s.state?.agents.find((a) => a.id === agentId && a.status === 'revoked')?.teardown)
+  return (
+    <Modal open onClose={onClose} title={`${name} is revoked`} width="max-w-2xl" footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <div className="space-y-4" data-testid="agent-revoked">
+        <p className="text-sm text-nb-400">It is disconnected, can never come back with its identity, and is no longer listed. What it discovered stays in your topology, marked revoked, until it expires.</p>
+        {teardown && <AgentTeardown status="revoked" teardown={teardown} />}
+      </div>
+    </Modal>
   )
 }

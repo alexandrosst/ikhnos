@@ -29,6 +29,8 @@ Click a service, node or cluster to focus it. Hover a line to see its protocol, 
 
 Expand a row to open the agent's panel. It shows what the agent may see and what it sends right now: its [observability intent](../learn/observability-intent.md). This is where an administrator narrows what an agent shares, by pausing a collector or excluding namespaces. Widening needs a `helm upgrade` on the cluster, and the panel shows the exact command.
 
+An administrator revokes an agent from its panel. A revoked agent is no longer listed anywhere: a dialog then says what is left in the cluster and gives the commands that remove it. What the agent discovered stays in the topology, marked revoked, until the retention window ends ([more](../architecture/lifecycle.md)).
+
 The **Suggestions** tab holds what the server noticed but did not decide, such as an application grouping or a cluster worth connecting. Accept, correct or dismiss each one. **Seen and gone** lists agents that have left.
 
 ## Telemetry: Pipeline and FUSION

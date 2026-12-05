@@ -11,7 +11,14 @@ const cl = (over: Partial<Cluster> = {}) => ({ id: 'c1', name: 'edge-1', tier: '
 const ag = (over: Partial<Agent> = {}) => ({ id: 'a1', clusterId: 'c1', status: 'approved', accessTier: 2, name: 'edge-1', version: '1.0.0', modules: [], fingerprint: 'x', ...over }) as Agent
 
 let topologyState: { agents: Agent[]; clusters: Cluster[]; sites: never[]; suggestions: never[]; nodes?: never[] }
-let serverState: { status: string; canEdit: () => boolean; state?: { agents: Agent[] } }
+let serverState: { status: string; canEdit: () => boolean; state?: { agents: Agent[] }; refresh?: () => Promise<void> }
+// Only an administrator is offered Revoke; the page reads that from the connect flow, so the revoke tests turn it on.
+let canAdminister = false
+const revoke = vi.fn()
+vi.mock('@/lib/api', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/api')>()
+  return { ...real, api: { ...real.api, revoke: (...a: unknown[]) => revoke(...a) } }
+})
 
 vi.mock('@/store/topology', () => ({
   useTopology: () => topologyState,
@@ -28,7 +35,7 @@ vi.mock('@/store/server', () => ({
 // The access panel has its own tests and store; this page test is about the page around it.
 vi.mock('@/features/agents/components/AgentInsight', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/features/agents/components/AgentInsight')>()), AccessPanel: () => <div data-testid="access-stub" /> }))
 vi.mock('@/features/discovery/components/ConnectFlow', () => ({
-  useConnectFlow: () => ({ start: vi.fn(), dialogs: null, canStart: false, wizardOpen: false }),
+  useConnectFlow: () => ({ start: vi.fn(), dialogs: null, canStart: canAdminister, wizardOpen: false }),
 }))
 
 function Where() {
@@ -157,5 +164,60 @@ describe('AgentsPage', () => {
     renderPage('/agents?open=a1')
     expect(screen.getByTestId('agent-telemetry')).toBeInTheDocument()
     expect(screen.queryByTestId('setup-in-pipeline-a1')).toBeNull()
+  })
+
+  describe('revoking an agent', () => {
+    const teardown = { helm: 'helm uninstall ikhnos-agent -n ikhnos-system', secret: 'kubectl -n ikhnos-system delete secret ikhnos-agent-identity', namespaceGuessed: false, keptByController: false }
+
+    test('the agent leaves the page at once, and what is left in its cluster is said in a dialog with the commands', async () => {
+      canAdminister = true
+      const live = ag({ connected: true })
+      topologyState = { agents: [live, ag({ id: 'a2', name: 'edge-2', connected: true })], clusters: [cl()], sites: [], suggestions: [], nodes: [] }
+      serverState = { status: 'connected', canEdit: () => true, refresh: () => Promise.resolve(), state: { agents: [live as Agent] } }
+      // What the server answers: the agent is revoked, so the next state describes it as such (with its cleanup commands) and the
+      // topology store, which leaves revoked agents out, no longer has it.
+      revoke.mockImplementation(async () => {
+        topologyState = { ...topologyState, agents: topologyState.agents.filter((a) => a.id !== 'a1') }
+        serverState = { ...serverState, state: { agents: [{ ...live, status: 'revoked', teardown } as Agent] } }
+      })
+      try {
+        renderPage('/agents?open=a1')
+        fireEvent.click(screen.getByRole('button', { name: 'Revoke edge-1' }))
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
+        const notice = await screen.findByTestId('agent-revoked')
+        expect(revoke).toHaveBeenCalledWith({ url: '', org: 'o' }, 'a1', 'revoked in the UI')
+        expect(within(screen.getByRole('dialog')).getByText('edge-1 is revoked')).toBeInTheDocument()
+        expect(within(notice).getByText(/helm uninstall ikhnos-agent/)).toBeInTheDocument()
+        expect(within(notice).getByText(/delete secret ikhnos-agent-identity/)).toBeInTheDocument()
+        const rows = within(screen.getByTestId('agents-table')).getAllByTestId('agent-row')
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toHaveTextContent('edge-2')
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+        await waitFor(() => expect(screen.queryByTestId('agent-revoked')).toBeNull())
+      } finally {
+        canAdminister = false
+        revoke.mockReset()
+      }
+    })
+
+    test('a revoke the server refuses leaves the agent listed, says why, and shows no notice', async () => {
+      canAdminister = true
+      const live = ag({ connected: true })
+      topologyState = { agents: [live], clusters: [cl()], sites: [], suggestions: [], nodes: [] }
+      serverState = { status: 'connected', canEdit: () => true, refresh: () => Promise.resolve(), state: { agents: [live as Agent] } }
+      const { ApiError } = await import('@/lib/api')
+      revoke.mockRejectedValue(new ApiError(409, 'this agent is already revoked'))
+      try {
+        renderPage('/agents?open=a1')
+        fireEvent.click(screen.getByRole('button', { name: 'Revoke edge-1' }))
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
+        expect(await screen.findByText('this agent is already revoked')).toBeInTheDocument()
+        expect(screen.queryByTestId('agent-revoked')).toBeNull()
+        expect(screen.getAllByTestId('agent-row')).toHaveLength(1)
+      } finally {
+        canAdminister = false
+        revoke.mockReset()
+      }
+    })
   })
 })

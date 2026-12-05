@@ -10,7 +10,8 @@ export const HEALTH: Record<AgentHealth, { label: string; dot: LiveKind; text: s
   offline: { label: 'Disconnected', dot: 'offline', text: 'text-bad' },
   waiting: { label: 'Waiting for approval', dot: 'starting', text: 'text-warn' },
   expired: { label: 'Request expired', dot: 'idle', text: 'text-nb-400' },
-  gone: { label: 'Revoked', dot: 'idle', text: 'text-nb-500' },
+  // Revoked agents are never listed (see mergeDiscovered), so the only ones left in this state are rejected enrollments.
+  gone: { label: 'Rejected', dot: 'idle', text: 'text-nb-500' },
   unknown: { label: 'Not live', dot: 'idle', text: 'text-nb-400' },
 }
 /** Milliseconds until a certificate expires (negative once it has). */

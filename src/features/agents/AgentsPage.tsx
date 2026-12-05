@@ -9,6 +9,7 @@ import { HEALTH, inWords, msUntil } from '@/features/agents/lib/agentView'
 import { SortTh, useSort } from '@/components/ui/sort'
 import { TabPanel, Tabs } from '@/components/ui/Tabs'
 import { DiagnoseDrawer } from '@/features/agents/components/DiagnoseDrawer'
+import { AgentRevokedModal } from '@/features/agents/AgentTeardown'
 import DiscoveryPanel from '@/features/discovery/components/DiscoveryPanel'
 import { usePlacementSuggestions } from '@/lib/usePlacement'
 import ApprovalCard from '@/features/discovery/components/ApprovalCard'
@@ -38,6 +39,8 @@ export default function AgentsPage() {
   const wantOpen = sp.get('open')
   const [filter, setFilter] = useState<'all' | AgentHealth>('all')
   const [revoking, setRevoking] = useState<Agent | null>(null)
+  // The agent just revoked: it has left the list, so what is left in its cluster is said in a dialog instead.
+  const [revoked, setRevoked] = useState<{ id: string; name: string } | null>(null)
   const [diagnosing, setDiagnosing] = useState<string | null>(null)
   const [error, setError] = useState('')
   // A clock that only actually changes on its own tick, not on every re-render this page has plenty of
@@ -117,6 +120,8 @@ export default function AgentsPage() {
     if (!c) return
     try {
       await api.revoke(c, a.id, 'revoked in the UI')
+      if (open === a.id) setOpen(null)
+      setRevoked({ id: a.id, name: a.name })
       await refresh()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not revoke.')
@@ -283,12 +288,13 @@ export default function AgentsPage() {
       {revoking && (
         <ConfirmModal
           title={`Revoke ${revoking.name}?`}
-          message="The agent is disconnected at once and cannot come back with its current identity. Records it discovered stay in your topology. To reconnect the cluster you enroll it again with a new token. Nothing is removed from the cluster itself \u2014 its ServiceAccount, RBAC and pods stay running until you remove them there; you'll see ready-to-run cleanup commands on this agent's detail view once it's revoked."
+          message="The agent is disconnected at once, cannot come back with its current identity, and is no longer listed. Records it discovered stay in your topology, marked revoked, until they expire. To reconnect the cluster you enroll it again with a new token. Nothing is removed from the cluster itself \u2014 its ServiceAccount, RBAC and pods stay running until you remove them there; the commands that do it are shown once it is revoked."
           confirmLabel="Revoke"
           onConfirm={() => revoke(revoking)}
           onClose={() => setRevoking(null)}
         />
       )}
+      {revoked && <AgentRevokedModal agentId={revoked.id} name={revoked.name} onClose={() => setRevoked(null)} />}
     </>
   )
 }
