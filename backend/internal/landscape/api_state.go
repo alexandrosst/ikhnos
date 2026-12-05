@@ -36,6 +36,14 @@ func (h *API) getWorkspace(w http.ResponseWriter, r *http.Request) {
 					note = rep.Note()
 				}
 			}
+		} else if d, merges, changed := workspace.RepairApplications(data); changed {
+			// Saved while an application accepted in several clusters made a copy per cluster: shown as one, as the
+			// next save will store it (Declare repairs the same way), and the person is told what was merged.
+			data = d
+			if note != "" {
+				note += " "
+			}
+			note += workspace.MergeNote(merges)
 		}
 		out.Data, out.Note = data, note
 	}

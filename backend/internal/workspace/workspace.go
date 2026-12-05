@@ -73,16 +73,41 @@ type Report struct {
 	Refs int `json:"refs"`
 	// Dropped counts other observed data removed: open suggestions, observed dependencies, measured links, agents.
 	Dropped map[string]int `json:"dropped,omitempty"`
+	// Merged lists the applications of one name that were made one again (see RepairApplications).
+	Merged []AppMerge `json:"merged,omitempty"`
 }
 
-// Changed reports whether anything observed was found in the document.
-func (r Report) Changed() bool { return len(r.Stripped) > 0 || len(r.Dropped) > 0 }
+// Changed reports whether anything observed was found in the document, or copies of an application were merged.
+func (r Report) Changed() bool { return len(r.Stripped) > 0 || len(r.Dropped) > 0 || len(r.Merged) > 0 }
 
 // Note is the sentence shown to a person when their document was cleaned; empty when nothing was.
 func (r Report) Note() string {
 	if !r.Changed() {
 		return ""
 	}
+	merged := MergeNote(r.Merged)
+	if len(r.Stripped) == 0 && len(r.Dropped) == 0 {
+		return merged
+	}
+	if merged != "" {
+		merged = " " + merged
+	}
+	return r.observedNote() + merged
+}
+
+// MergeNote is the sentence that says which applications RepairApplications made one; empty when it made none.
+func MergeNote(merges []AppMerge) string {
+	if len(merges) == 0 {
+		return ""
+	}
+	parts := make([]string, len(merges))
+	for i, m := range merges {
+		parts[i] = m.sentence()
+	}
+	return "Accepting one application in several clusters had made a copy of it per cluster: " + strings.Join(parts, "; ") + "."
+}
+
+func (r Report) observedNote() string {
 	var parts []string
 	total := 0
 	for _, k := range sortedKeys(r.Stripped) {
@@ -114,7 +139,7 @@ func plural(word string, n int) string {
 	switch word {
 	case "service":
 		return "services"
-	case "cluster", "node", "namespace", "record", "override":
+	case "cluster", "node", "namespace", "record", "override", "assignment":
 		return word + "s"
 	}
 	return word
@@ -288,6 +313,9 @@ func Declare(data []byte) ([]byte, Report, error) {
 		doc["auditLog"] = mustJSON(kept)
 	}
 
+	// Copies of one application, accepted once per cluster before discovery asked once per name, become one.
+	rep.Merged, _ = repairApplications(doc, refs)
+
 	doc["refs"] = mustJSON(refs)
 	doc["schemaVersion"] = mustJSON(CurrentVersion)
 	if len(rep.Stripped) == 0 {
@@ -415,29 +443,16 @@ type ApplicationDoc struct {
 // Applications is the one definition of which applications exist and which services are in each; the live FUSION
 // groups and the graph are both made from it. An application is a record of the document that has not been deleted
 // (deletedAt). A service is in it when a person put it there, in one of two places depending on how the service got
-// into the document (a discovered one only ever has a ref, because Declare strips the record down to it; a manual
-// one carries applicationId inline), or when it was left to its own labels: hints says, by service id, which
-// application a discovered service's labels suggest, and that counts once the application exists and as long as a
-// person has not put the service anywhere. A deleted service record is no member. Order is deterministic (by id,
-// and each ServiceIDs sorted) so two calls on unchanged input agree.
+// into the document (a discovered one only ever has a ref, because Declare strips the record down to it - the
+// assignment is the ref's applicationId, or an overridden applicationId, which is where the page keeps one a person
+// chose for a discovered service; a manual one carries applicationId inline), or when it was left to its own labels:
+// hints says, by service id, which application a discovered service's labels suggest, and that counts once the
+// application exists and as long as a person has not put the service anywhere. An application also answers to its
+// aliases (the ids of copies merged into it, or the id discovery gives its name when it was accepted under another),
+// so an assignment or a hint naming one of those is a member of it. A deleted service record is no member. Order is
+// deterministic (by id, and each ServiceIDs sorted) so two calls on unchanged input agree.
 func Applications(d Declared, hints map[string]string) []ApplicationDoc {
-	alive := func(r map[string]any) bool { _, gone := r["deletedAt"]; return !gone }
-	members := map[string][]string{}
-	chosen := map[string]bool{} // services a person put in an application, which their labels do not override
-	for id, ref := range d.Refs {
-		if ref.Kind == "service" && ref.ApplicationID != "" {
-			members[ref.ApplicationID] = append(members[ref.ApplicationID], id)
-			chosen[id] = true
-		}
-	}
-	for _, r := range d.Records["service"] {
-		appID, _ := r["applicationId"].(string)
-		id, _ := r["id"].(string)
-		if appID != "" && id != "" && alive(r) {
-			members[appID] = append(members[appID], id)
-			chosen[id] = true
-		}
-	}
+	alive := func(r map[string]any) bool { v, gone := r["deletedAt"]; return !gone || v == nil || v == "" }
 	var out []ApplicationDoc
 	live := map[string]bool{}
 	for _, r := range d.Records["application"] {
@@ -450,8 +465,55 @@ func Applications(d Declared, hints map[string]string) []ApplicationDoc {
 			out = append(out, ApplicationDoc{ID: id, Name: name, Description: desc, Origin: origin, Confidence: conf})
 		}
 	}
+	// An id that is not an application of its own but an alias of one resolves to it. The first application (by id)
+	// that claims an alias has it, so the answer does not depend on the order of the document.
+	alias := map[string]string{}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	byID := map[string]map[string]any{}
+	for _, r := range d.Records["application"] {
+		if id, _ := r["id"].(string); live[id] {
+			byID[id] = r
+		}
+	}
+	for _, a := range out {
+		list, _ := byID[a.ID]["aliases"].([]any)
+		for _, v := range list {
+			if s, _ := v.(string); s != "" && !live[s] && alias[s] == "" {
+				alias[s] = a.ID
+			}
+		}
+	}
+	resolve := func(id string) string {
+		if to, ok := alias[id]; ok {
+			return to
+		}
+		return id
+	}
+	members := map[string][]string{}
+	chosen := map[string]bool{} // services a person put in an application, which their labels do not override
+	for id, ref := range d.Refs {
+		if ref.Kind != "service" {
+			continue
+		}
+		app := ref.ApplicationID
+		if v, ok := ref.Overrides["applicationId"].(string); ok && v != "" {
+			app = v // what a person chose on top of what was recorded wins, as it does on the page
+		}
+		if app != "" {
+			members[resolve(app)] = append(members[resolve(app)], id)
+			chosen[id] = true
+		}
+	}
+	for _, r := range d.Records["service"] {
+		appID, _ := r["applicationId"].(string)
+		id, _ := r["id"].(string)
+		if appID != "" && id != "" && alive(r) {
+			members[resolve(appID)] = append(members[resolve(appID)], id)
+			chosen[id] = true
+		}
+	}
 	for svc, app := range hints {
-		if live[app] && !chosen[svc] {
+		if app = resolve(app); live[app] && !chosen[svc] {
 			members[app] = append(members[app], svc)
 		}
 	}
@@ -460,6 +522,5 @@ func Applications(d Declared, hints map[string]string) []ApplicationDoc {
 		sort.Strings(ids)
 		out[i].ServiceIDs = slices.Compact(ids)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
