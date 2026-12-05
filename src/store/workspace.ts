@@ -273,6 +273,12 @@ export const useWorkspace = create<Workspace>((set, get) => {
           if (get().status === 'dirty') {
             pending.set(meta.rev)
             schedule()
+          } else if (meta.note) {
+            // The server stored the document changed (it merged copies of one application, or left out observed
+            // data an older page still held): show what it stored, not what was sent, and say what it changed.
+            // Best-effort: the save itself succeeded, and the next poll reads the stored document anyway.
+            await get().useTheirs().catch(() => undefined)
+            if (myEpoch === epoch) set({ note: meta.note })
           }
         } catch (e) {
           if (myEpoch !== epoch) return

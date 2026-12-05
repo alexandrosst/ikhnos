@@ -94,3 +94,30 @@ describe('useWorkspace cross-session races', () => {
     expect(useWorkspace.getState().conflict).toBeUndefined()
   })
 })
+
+describe('a save the server stored changed', () => {
+  test('is read back, so the page shows what was stored (copies of an application merged), with the note that says so', async () => {
+    const twoShops = { schemaVersion: 4, clusters: [], nodes: [], services: [], dependencies: [], applications: [{ id: 'app-1', orgId: 'o', source: 'discovered', name: 'shop', description: '', origin: 'namespace', confidence: 'low' }, { id: 'app-2', orgId: 'o', source: 'discovered', name: 'shop', description: '', origin: 'namespace', confidence: 'low' }] }
+    apiMock.workspace.mockResolvedValueOnce({ rev: 1, data: { schemaVersion: 4, clusters: [], nodes: [], services: [], dependencies: [] }, updatedBy: 'alice', updatedAt: 't1' })
+    await useWorkspace.getState().start(connA, true)
+    // This browser still holds the two copies an older version made (here: put in by hand).
+    useRawTopology.setState({ applications: twoShops.applications as never })
+    const note = 'Accepting one application in several clusters had made a copy of it per cluster: the 2 applications named “shop” are now one (app-1).'
+    apiMock.saveWorkspace.mockResolvedValueOnce({ rev: 2, updatedBy: 'alice', updatedAt: 't2', note })
+    apiMock.workspace.mockResolvedValueOnce({ rev: 2, data: { ...twoShops, applications: [{ ...twoShops.applications[0], aliases: ['app-2'] }] }, updatedBy: 'alice', updatedAt: 't2' })
+    await useWorkspace.getState().saveNow()
+    expect(apiMock.workspace).toHaveBeenCalledTimes(2)
+    expect(useRawTopology.getState().applications.map((a) => [a.id, a.aliases])).toEqual([['app-1', ['app-2']]])
+    expect(useWorkspace.getState()).toMatchObject({ rev: 2, status: 'saved', note })
+  })
+
+  test('a save stored as sent is not read back', async () => {
+    apiMock.workspace.mockResolvedValueOnce({ rev: 1, data: { schemaVersion: 4, clusters: [], nodes: [], services: [], dependencies: [] }, updatedBy: 'alice', updatedAt: 't1' })
+    await useWorkspace.getState().start(connA, true)
+    useRawTopology.setState({ sites: [{ id: 's-a', orgId: 'org-a', name: 'A', kind: 'edge-site', lat: 0, lng: 0, country: 'GR' }] as never })
+    apiMock.saveWorkspace.mockResolvedValueOnce({ rev: 2, updatedBy: 'alice', updatedAt: 't2' })
+    await useWorkspace.getState().saveNow()
+    expect(apiMock.workspace).toHaveBeenCalledTimes(1)
+    expect(useWorkspace.getState()).toMatchObject({ rev: 2, status: 'saved', note: undefined })
+  })
+})

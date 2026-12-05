@@ -1,3 +1,4 @@
+import { applicationIndex } from './suggestions'
 import type { DeclaredRef, Model } from './types'
 
 /**
@@ -47,11 +48,16 @@ type Rec = {
 /** Is this a record an agent produced (as opposed to one a person typed)? */
 export const isDiscovered = (r: { source?: string }) => r.source === 'discovered'
 
-/** The ref a discovered record leaves behind: only what a person said about it. */
-export function refOf(kind: RefKind, r: Rec): DeclaredRef | undefined {
+/**
+ * The ref a discovered record leaves behind: only what a person said about it. `appIndex` (see applicationIndex)
+ * says which application each id answers to, so a service that joined an application through one of its aliases
+ * is known to have been put there by its labels too.
+ */
+export function refOf(kind: RefKind, r: Rec, appIndex?: Map<string, string>): DeclaredRef | undefined {
   const ref: DeclaredRef = { kind }
   // An application the service's own label suggests (applicationHint) is derived, not something a person chose.
-  if (r.applicationId && r.applicationId !== r.applicationHint) ref.applicationId = r.applicationId
+  const derived = r.applicationHint ? (appIndex?.get(r.applicationHint) ?? r.applicationHint) : undefined
+  if (r.applicationId && r.applicationId !== r.applicationHint && r.applicationId !== derived) ref.applicationId = r.applicationId
   if (kind === 'cluster' && r.siteId) ref.siteId = r.siteId
   if (r.overrides && Object.keys(r.overrides).length > 0) {
     ref.overrides = r.overrides
@@ -68,6 +74,7 @@ export function toDeclared(m: Model): { model: Model; report: DeclareReport } {
   const report: DeclareReport = { stripped: {}, refs: 0, dropped: {} }
   const refs: Record<string, DeclaredRef> = { ...m.refs }
   const lists: Partial<Record<(typeof KINDS)[number]['key'], unknown[]>> = {}
+  const appIndex = applicationIndex(m.applications)
   for (const { key, kind } of KINDS) {
     const kept: unknown[] = []
     for (const r of m[key] as unknown as Rec[]) {
@@ -76,7 +83,7 @@ export function toDeclared(m: Model): { model: Model; report: DeclareReport } {
         continue
       }
       report.stripped[kind] = (report.stripped[kind] ?? 0) + 1
-      const ref = refOf(kind, r)
+      const ref = refOf(kind, r, appIndex)
       if (ref && r.id) refs[r.id] = ref
     }
     lists[key] = kept

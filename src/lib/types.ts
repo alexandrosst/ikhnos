@@ -186,6 +186,12 @@ export interface Application extends Provenance {
   /** How the grouping was decided (explicit, argo, helm, part-of, namespace…). */
   origin: string
   confidence: Confidence
+  /**
+   * Other ids this application answers to: the id discovery gives its name when it was accepted into an application
+   * that already had that name under another id (one made by hand, say), and the ids of copies merged into it. A
+   * service whose labels name one of them belongs here, the same as one naming the application's own id.
+   */
+  aliases?: string[]
 }
 
 export type ExternalKind = W.ExternalKind
@@ -1412,6 +1418,17 @@ export interface GroupingAlternative {
   signal: string
 }
 
+/** The part of an application-grouping suggestion found in one cluster (Go: model.AppPlace). */
+export interface AppPlace {
+  clusterId: string
+  /** The cluster's name. */
+  cluster: string
+  namespaces: string[]
+  serviceIds: string[]
+  /** The label (or namespace) that named the application in this cluster. */
+  signal: string
+}
+
 /** What approving a suggestion does. Suggestions without one are informational. */
 export type SuggestionAction =
   | { type: 'add-device'; device: Device }
@@ -1420,7 +1437,8 @@ export type SuggestionAction =
   /** Create the site (or keep it, if a person already made it) and put the cluster there. */
   | { type: 'place-cluster'; clusterId: string; site: Site }
   | { type: 'set-service-application'; serviceIds: string[]; applicationId: string }
-  | { type: 'create-application'; application: Application; serviceIds: string[]; alternatives?: GroupingAlternative[] }
+  /** One per application name for the whole organisation: `where` says, cluster by cluster, which services and namespaces it proposes. */
+  | { type: 'create-application'; application: Application; serviceIds: string[]; alternatives?: GroupingAlternative[]; where?: AppPlace[] }
   /** Unmanaged infrastructure the traffic hints at: opens the Connect wizard. */
   | { type: 'connect-cluster'; addresses: string[] }
 

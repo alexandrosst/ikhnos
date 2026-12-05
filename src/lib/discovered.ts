@@ -1,5 +1,7 @@
 import { ipScope } from './present'
 import { applyRef } from './declared'
+import { effective } from './effective'
+import { appNameKey, applicationIndex, targetApplication } from './suggestions'
 import type { AccessTier, Agent, AgentLink, AgentScope, AuditEvent, ClusterLink, ClusterPairConnectivity, ConsistencyStatus, DeclaredRef, DiscoveryAgent, ObserverStatus, Path, Cluster, Dependency, ExternalEndpoint, GeoHint, GeoUnlocatableReason, MachineNode, Model, Namespace, Overlay, OverlayPeer, Service, Suggestion, Tombstone } from './types'
 
 /** What the ikhnos server returns from GET /api/v1/state. */
@@ -196,11 +198,13 @@ export function mergeDiscovered(m: Model, doc: ServerState): Partial<Model> {
   const clusters = mergeList(m.clusters, t.clusters, synced, now, (c) => (exit.has(c.id) ? { ...c, egressIp: exit.get(c.id) } : c), ref('cluster'))
   const nodes = mergeList(m.nodes, t.nodes, synced, now, undefined, ref('node'))
   const namespaces = mergeList(m.namespaces, t.namespaces, synced, now, undefined, ref('namespace'))
-  const appIds = new Set(m.applications.filter((a) => !a.deletedAt).map((a) => a.id))
-  const services = mergeList(m.services, t.services, synced, now, (s) =>
-    !s.applicationId && s.applicationHint && appIds.has(s.applicationHint) ? { ...s, applicationId: s.applicationHint } : s,
-    ref('service'),
-  )
+  // A service its labels put in an application that exists joins it - the application of that id, or the one that
+  // took the id as an alias (accepted into an application of the same name that had another id).
+  const appIndex = applicationIndex(m.applications)
+  const services = mergeList(m.services, t.services, synced, now, (s) => {
+    const to = !s.applicationId && s.applicationHint ? appIndex.get(s.applicationHint) : undefined
+    return to ? { ...s, applicationId: to } : s
+  }, ref('service'))
 
   // Agents: server-known ones are replaced by id; local (sample) agents stay. An agent whose reported
   // fields haven't moved keeps its old object identity, and the whole list keeps its old identity when
@@ -251,11 +255,20 @@ export function mergeDiscovered(m: Model, doc: ServerState): Partial<Model> {
   // Suggestions: new ones arrive open; a decision a person made is never reopened; derived
   // grouping suggestions that discovery no longer makes disappear.
   const inc = new Map(t.suggestions.map((s) => [s.id, s]))
+  // A grouping is not worth asking about when every service it proposes is already shown in the application it
+  // would go into (by id, alias or name, as accepting would choose: targetApplication), or a person already
+  // decided about that service in a grouping of the same name - accepted or dismissed, in this suggestion or in
+  // one of those discovery made per cluster before it asked once per application.
+  const byId = new Map(services.map((x) => [x.id, x]))
+  const decidedFor = (key: string) =>
+    new Set(m.suggestions.flatMap((s) => (s.status !== 'open' && s.apply?.type === 'create-application' && appNameKey(s.apply.application.name) === key ? s.apply.serviceIds : [])))
   const nothingToDo = (s: Suggestion) => {
     const a = s.apply
     if (a?.type !== 'create-application') return false
-    const byId = new Map(services.map((x) => [x.id, x]))
-    return appIds.has(a.application.id) && a.serviceIds.every((id) => !byId.has(id) || byId.get(id)!.applicationId === a.application.id)
+    const target = targetApplication(m.applications, a.application)
+    const decided = decidedFor(appNameKey(a.application.name))
+    if (!target && decided.size === 0) return false
+    return a.serviceIds.every((id) => !byId.has(id) || decided.has(id) || (!!target && effective(byId.get(id)!).applicationId === target.id))
   }
   const nextSuggestions: Suggestion[] = []
   for (const s of m.suggestions) {

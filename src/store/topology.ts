@@ -7,7 +7,7 @@ import { atSnapshot, historicAgents, type HistoricAgent, type SnapshotTopology }
 import { refuseEdit, useHistoryView, viewingThePast } from './history'
 import { useObserved } from './observed'
 import { seedTopology } from '@/lib/seed'
-import { applySuggestion } from '@/lib/suggestions'
+import { applySuggestion, targetApplication } from '@/lib/suggestions'
 import type { ClusterLink, ClusterPairConnectivity, DiscoveryAgent } from '@/lib/types'
 import {
   DEFAULT_ORG,
@@ -304,7 +304,10 @@ export const useRawTopology = create<RawState>()(
             // It gets its own id rather than the server's stable hash: a person picking an alternative
             // here is overriding discovery's own answer, not confirming it, so there is nothing to keep
             // in step with what a future resync would compute for that name.
-            const app: Application = { ...sug.apply.application, id: uid('app'), name: alt.name, origin: alt.origin, confidence: alt.confidence }
+            // An application already called by that name is the one the services go into (see targetApplication):
+            // picking the same alternative in two places must not make the application twice.
+            const existing = targetApplication(s.applications, { id: '', name: alt.name })
+            const app: Application = { ...sug.apply.application, id: existing?.id ?? uid('app'), name: alt.name, origin: alt.origin, confidence: alt.confidence }
             const reworked: Suggestion = {
               ...sug,
               title: sug.title.replace(/“[^”]*”$/, `“${alt.name}”`),
