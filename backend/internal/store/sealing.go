@@ -109,6 +109,12 @@ func (s *SQLite) resealTOTP(ctx context.Context) error {
 			changes = append(changes, change{id, next})
 		}
 	}
+	// A read that stopped half way (an I/O error, an interrupt) ends the loop like the last row does: without this check the
+	// secrets read so far would be resealed and committed as if they were all of them.
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
 	if err := rows.Close(); err != nil {
 		return err
 	}
@@ -143,6 +149,11 @@ func (s *SQLite) DiscardSealedTOTP(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		ids, names = append(ids, id), append(names, name)
+	}
+	// As in resealTOTP: a read that stopped half way must not be taken for the whole list of users to turn the factor off for.
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

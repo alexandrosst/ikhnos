@@ -343,3 +343,44 @@ func TestTheMarkToScrubStaysUntilTheFileHasBeenRewritten(t *testing.T) {
 		t.Fatal("the secret is still readable in the files")
 	}
 }
+
+// breakUsersReadAfterFirst replaces the users table, for the reads of resealTOTP and DiscardSealedTOTP, by a view whose rows fail
+// to compute once past the user named first (json() of malformed text is an error SQLite raises while stepping to that row, the
+// way an I/O error would). Updates through the view are accepted and dropped, so a reseal that ignored the failure would commit and succeed.
+func breakUsersReadAfterFirst(t *testing.T, st *SQLite, first string) {
+	t.Helper()
+	for _, q := range []string{
+		`ALTER TABLE users RENAME TO users_real`,
+		`CREATE VIEW users AS SELECT id, username, totp_enabled_at, totp_recovery,
+			CASE WHEN username > '` + first + `' THEN json('{broken') ELSE totp_secret END AS totp_secret FROM users_real`,
+		`CREATE TRIGGER users_update INSTEAD OF UPDATE ON users BEGIN SELECT 1; END`,
+		// An index in username order lets DiscardSealedTOTP's ORDER BY username stream the rows instead of sorting them all
+		// first, so its first row is read before the failing one is computed.
+		`CREATE INDEX users_real_username ON users_real(username)`,
+	} {
+		if _, err := st.db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+// A read of the users that fails half way is an error, not the end of the list: resealing or discarding only the users read so
+// far, and committing that, would leave the rest as they were without anyone knowing.
+func TestAReadOfTheUsersThatFailsHalfWayIsNotTakenForTheWholeList(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	st, _ := OpenSQLite(filepath.Join(dir, "acc.db"))
+	st.UseSealer(ctx, sealerOf(t, sealKeyA))
+	mustUser(t, st, "u1", "quinn", testNow)
+	mustUser(t, st, "u2", "rae", testNow)
+	at := testNow
+	st.SetTOTP(ctx, "u1", secretA, &at, []string{"h1"})
+	st.SetTOTP(ctx, "u2", secretA, &at, []string{"h1"})
+	breakUsersReadAfterFirst(t, st, "quinn")
+	if err := st.resealTOTP(ctx); err == nil {
+		t.Error("resealTOTP succeeded although the read of the users failed half way")
+	}
+	if names, err := st.DiscardSealedTOTP(ctx); err == nil {
+		t.Errorf("DiscardSealedTOTP succeeded with %v although the read of the users failed half way", names)
+	}
+}
