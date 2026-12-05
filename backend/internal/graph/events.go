@@ -11,6 +11,23 @@ import (
 
 // AddEvents stores change events for one tenant and returns them with their ids.
 func (d *DB) AddEvents(ctx context.Context, org string, evs []store.Event) error {
+	return d.addEvents(ctx, org, evs, `CREATE (e:Event {org:$org, id: base + row.i, at: datetime(row.at), kind: row.kind, targetKind: row.targetKind, targetId: row.targetId, name: row.name,
+  clusterId: row.clusterId, clusterName: row.clusterName, detail: row.detail, cause: row.cause, severity: row.severity})`)
+}
+
+// AddBufferedEvents moves events the inner store kept aside while the graph was away (their ID is the buffer's own row id) into
+// the graph, and can be repeated: each is merged on its buffer id and time, so a move whose removal from the buffer failed (a
+// shutdown, a busy database) does not put a second copy in the graph when it runs again. The time is part of the key so that a
+// control database replaced by a new one, whose ids start again from 1, cannot have a new event taken for an old one.
+func (d *DB) AddBufferedEvents(ctx context.Context, org string, evs []store.Event) error {
+	return d.addEvents(ctx, org, evs, `MERGE (e:Event {org:$org, bufferId: row.bid, at: datetime(row.at)})
+ON CREATE SET e.id = base + row.i, e.kind = row.kind, e.targetKind = row.targetKind, e.targetId = row.targetId, e.name = row.name,
+  e.clusterId = row.clusterId, e.clusterName = row.clusterName, e.detail = row.detail, e.cause = row.cause, e.severity = row.severity`)
+}
+
+// addEvents writes evs with write, the Cypher that makes one Event of a row: ids are drawn from the tenant's event counter in
+// the order of the events' times.
+func (d *DB) addEvents(ctx context.Context, org string, evs []store.Event, write string) error {
 	if len(evs) == 0 {
 		return nil
 	}
@@ -18,7 +35,7 @@ func (d *DB) AddEvents(ctx context.Context, org string, evs []store.Event) error
 	rows := make([]map[string]any, len(evs))
 	for i, e := range evs {
 		rows[i] = map[string]any{
-			"i": i + 1, "at": ts(e.At), "kind": e.Kind, "targetKind": e.TargetKind, "targetId": e.TargetID, "name": e.Name,
+			"i": i + 1, "bid": e.ID, "at": ts(e.At), "kind": e.Kind, "targetKind": e.TargetKind, "targetId": e.TargetID, "name": e.Name,
 			"clusterId": e.ClusterID, "clusterName": e.ClusterName, "detail": e.Detail, "cause": e.Cause, "severity": e.Severity,
 		}
 	}
@@ -28,9 +45,7 @@ func (d *DB) AddEvents(ctx context.Context, org string, evs []store.Event) error
 		sc.S(`MERGE (c:Counter {org:$org, name:'event'}) SET c.n = coalesce(c.n, 0) + $k
 WITH c.n - $k AS base
 UNWIND $rows AS row
-CREATE (e:Event {org:$org, id: base + row.i, at: datetime(row.at), kind: row.kind, targetKind: row.targetKind, targetId: row.targetId, name: row.name,
-  clusterId: row.clusterId, clusterName: row.clusterName, detail: row.detail, cause: row.cause, severity: row.severity})`,
-			map[string]any{"k": len(rows), "rows": rows}))
+`+write, map[string]any{"k": len(rows), "rows": rows}))
 	return err
 }
 

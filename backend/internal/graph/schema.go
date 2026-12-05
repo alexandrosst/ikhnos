@@ -70,6 +70,8 @@ var ddl = []string{
 	`CREATE INDEX version_open IF NOT EXISTS FOR (v:Version) ON (v.org, v.open)`,
 	`CREATE INDEX event_at IF NOT EXISTS FOR (e:Event) ON (e.org, e.at)`,
 	`CREATE INDEX event_target IF NOT EXISTS FOR (e:Event) ON (e.org, e.targetId)`,
+	// What AddBufferedEvents merges on, so that moving a buffer is not a scan of every event per row.
+	`CREATE INDEX event_buffer IF NOT EXISTS FOR (e:Event) ON (e.org, e.bufferId)`,
 	`CREATE INDEX audit_at IF NOT EXISTS FOR (a:Audit) ON (a.org, a.at)`,
 	`CREATE INDEX audit_target IF NOT EXISTS FOR (a:Audit) ON (a.org, a.targetId)`,
 	`CREATE INDEX audit_action IF NOT EXISTS FOR (a:Audit) ON (a.org, a.action)`,

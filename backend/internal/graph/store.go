@@ -447,15 +447,28 @@ func (s *Store) drainEvents(ctx context.Context, org string) {
 		for i, e := range evs {
 			ids[i] = e.ID
 		}
-		if err := s.DB.AddEvents(ctx, org, evs); err != nil {
+		if err := s.DB.AddBufferedEvents(ctx, org, evs); err != nil {
 			unlock()
 			s.Log.Warn("graph: moving buffered events failed, will retry", "org", org, "err", err)
 			return
 		}
-		_ = s.Store.DeleteEvents(ctx, org, ids)
+		// The events are in the graph now. Their removal from the buffer does not follow ctx: a drain is often what runs on
+		// shutdown, and a cancelled removal would leave them to be moved again.
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainDeleteTimeout)
+		err = s.Store.DeleteEvents(dctx, org, ids)
+		cancel()
 		unlock()
+		if err != nil {
+			// Stop here rather than list the same events again on the next pass. The next drain moves them again, and
+			// AddBufferedEvents merges them on their buffer id, so the graph still holds each once.
+			s.Log.Warn("graph: buffered events were moved but not removed from the buffer, will retry", "org", org, "err", err)
+			return
+		}
 	}
 }
+
+// drainDeleteTimeout bounds the removal of moved events from the buffer once it no longer follows the caller's context.
+const drainDeleteTimeout = 10 * time.Second
 
 func (s *Store) projectAudit(ctx context.Context) {
 	if !s.auditInit {

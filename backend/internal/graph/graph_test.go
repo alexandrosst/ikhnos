@@ -2353,3 +2353,27 @@ func TestEnsureGivesTheCurrentServicesTheirKey(t *testing.T) {
 		t.Errorf("recording an unchanged landscape after the migration wrote %d versions", after.Versions-before.Versions)
 	}
 }
+
+// Moving the same buffered events twice (their removal from the buffer failed after the first move) leaves one copy of each, while
+// events that are not from the buffer, even at the same time, are each kept.
+func TestMovingBufferedEventsTwiceKeepsOneCopy(t *testing.T) {
+	db, org := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	buffered := []store.Event{
+		{ID: 7, At: t0, Kind: "a", TargetID: "t1", Name: "e7"},
+		{ID: 8, At: t0.Add(time.Minute), Kind: "a", TargetID: "t2", Name: "e8"},
+	}
+	for i := 0; i < 2; i++ {
+		if err := db.AddBufferedEvents(ctx, org, append([]store.Event(nil), buffered...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.AddEvents(ctx, org, []store.Event{{At: t0, Kind: "a", Name: "live-1"}, {At: t0, Kind: "a", Name: "live-2"}}); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := db.Events(ctx, org, store.EventQuery{})
+	if len(all) != 4 {
+		t.Fatalf("events: %v", names(all))
+	}
+}
