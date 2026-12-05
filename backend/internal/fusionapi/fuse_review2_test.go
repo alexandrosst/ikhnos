@@ -294,3 +294,42 @@ func TestATraceMayBeLargerThanOtherAnswers(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// When a trace has more lines than max_logs, the newest are kept (a failing request writes what went wrong near its end), and
+// they are given in time order; truncated says there were more.
+func TestTheTracesNewestLinesAreKept(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tempoTrace()) }
+	f.loki = func(w http.ResponseWriter, r *http.Request) {
+		// A Loki that honours the direction and the limit.
+		var times []int
+		for i := 0; i < 5; i++ {
+			times = append(times, i)
+		}
+		if formOf(r).Get("direction") == "backward" {
+			slices.Reverse(times)
+		}
+		limit, _ := strconv.Atoi(formOf(r).Get("limit"))
+		times = times[:min(limit, len(times))]
+		var entries [][]any
+		for _, i := range times {
+			entries = append(entries, []any{map[string]string{"service_name": "cart", "k8s_namespace_name": "shop"},
+				[]any{strconv.FormatInt(at(i).UnixNano(), 10), "line " + strconv.Itoa(i), map[string]any{"structuredMetadata": map[string]string{
+					"trace_id": traceHex, "span_id": "00f067aa0ba902b7"}}}})
+		}
+		writeJSON(w, lokiResult(entries...))
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Logs: true, MaxLogs: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, sp := range got.Spans {
+		for _, l := range sp.Logs {
+			lines = append(lines, l.Line)
+		}
+	}
+	if !slices.Equal(lines, []string{"line 2", "line 3", "line 4"}) || got.Logs.Total != 3 || !got.Logs.Truncated {
+		t.Fatalf("lines %v, total %d, truncated %v", lines, got.Logs.Total, got.Logs.Truncated)
+	}
+}

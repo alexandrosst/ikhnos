@@ -197,9 +197,9 @@
     "truncated": {"type": "boolean", "description": "The trace was larger than this API returns."}}},
   "FusedTrace": {"allOf": [{"$ref": "#/components/schemas/Trace"}, {"type": "object", "properties": {
     "logs": {"type": "object", "description": "What became of the trace-linked log lines. The lines of a span are on the span.", "properties": {
-      "total": {"type": "integer"}, "matched": {"type": "integer", "description": "Lines attached to a span."},
+      "total": {"type": "integer", "description": "Lines returned: at most max_logs. When the trace has more (truncated), these are its newest lines, in time order."}, "matched": {"type": "integer", "description": "Lines attached to a span."},
       "unmatched": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "Lines that carry the trace id but no span id, or the id of a span the trace does not have."},
-      "truncated": {"type": "boolean"}, "onFilteredSpans": {"type": "integer", "description": "Lines on spans a span_* filter left out (included in total and matched)."}}},
+      "truncated": {"type": "boolean", "description": "The trace has more lines than max_logs; the oldest were left out."}, "onFilteredSpans": {"type": "integer", "description": "Lines on spans a span_* filter left out (included in total and matched)."}}},
     "systemLogs": {"type": "object", "description": "Fused with system_logs.", "properties": {
       "namespaces": {"type": "array", "items": {"type": "string"}}, "nodes": {"type": "array", "items": {"type": "string"}},
       "entries": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}}, "truncated": {"type": "boolean"}}},

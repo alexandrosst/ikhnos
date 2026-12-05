@@ -67,12 +67,16 @@ func (r *fuseRun) traceLogs() {
 			r.warn(SignalLogs, err)
 			return
 		}
-		lines, truncated, err := r.c.Logs(r.ctx, r.s, LogFilter{TraceID: r.f.TraceID, Services: r.logServices, Severity: r.opts.LogSeverity, Contains: r.opts.LogContains}, r.window, r.opts.MaxLogs)
+		// Newest first: when the trace has more lines than max_logs, those cut are the oldest, not the ones near its end, where a
+		// failing request usually writes what went wrong. They are put back in time order for the answer.
+		lines, truncated, err := r.c.Logs(r.ctx, r.s, LogFilter{TraceID: r.f.TraceID, Services: r.logServices, Severity: r.opts.LogSeverity,
+			Contains: r.opts.LogContains, Backward: true}, r.window, r.opts.MaxLogs)
 		release()
 		if err != nil {
 			r.warn(SignalLogs, err)
 			return
 		}
+		reverseLogs(lines)
 		if narrowed {
 			// The read named the services; a line is kept only if it is from one of the application's resources' own places (a
 			// service of the same name in another namespace or cluster, on the same trace, is not part of what was asked for).

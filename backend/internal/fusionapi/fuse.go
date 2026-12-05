@@ -45,11 +45,13 @@ func callerGone(ctx context.Context) error {
 // FusedLogs says what became of the trace's log lines. The lines whose span is in the trace sit on that span; these
 // are the rest.
 type FusedLogs struct {
+	// Total is the number of lines returned: at most max_logs, the newest of the trace's lines when it has more (Truncated).
 	Total   int `json:"total"`
 	Matched int `json:"matched"` // lines attached to a span
 	// Unmatched carries a trace id but no span id, or the id of a span this read does not have.
 	Unmatched []LogEntry `json:"unmatched,omitempty"`
-	Truncated bool       `json:"truncated,omitempty"`
+	// Truncated says the trace has more lines than were returned; the oldest are the ones left out.
+	Truncated bool `json:"truncated,omitempty"`
 	// OnFilteredSpans counts lines that sit on spans span_* filters left out of the answer (they are in Total and Matched).
 	OnFilteredSpans int `json:"onFilteredSpans,omitempty"`
 }
