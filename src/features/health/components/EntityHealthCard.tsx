@@ -1,4 +1,4 @@
-import { ArrowDownUp, Cable, Cpu, Database, GitBranch, MemoryStick, Recycle, Server, Users, Waves, Zap, type LucideIcon } from 'lucide-react'
+import { ArrowDownUp, Cable, Cpu, Database, GitBranch, MemoryStick, Recycle, Server, Users, Waves, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Card, ICON_SM, InfoTip, Pill, PulseDot, SectionLabel } from '@/components/ui/primitives'
 import { ageOf } from '@/lib/history'
@@ -108,26 +108,23 @@ function UnavailableMetricTile({ label, icon: Icon, reason, badge }: { label: st
 
 const pct1 = (v: number) => `${v.toFixed(1)}%`
 const pct2 = (v: number) => `${v.toFixed(2)}%`
-const watts = (v: number) => `${v.toFixed(1)} W`
 const msPerSec = (v: number) => `${v.toFixed(1)} ms/s`
 
 /**
  * One entity's (the server itself, or one connected agent/cluster) self-telemetry: a header naming it and
  * saying whether it's currently live, then a grid of per-metric tiles - memory, goroutines and CPU for
- * every entity, plus bandwidth share and host watts for an agent whenever that cluster has actually
- * reported one (see UnavailableMetricTile above for when it hasn't). The server entity never gets those
- * last two tiles at all, not even an "unavailable" one - they describe a *cluster's* network/power
- * footprint and a bare server process has no cluster of its own to report one for, so showing a
- * permanently-impossible tile for it would be noise dressed up as a hardware limitation (admin_telemetry.go
- * never sets either field for a "server" entity, by design). The server entity gets four tiles of its own
- * instead - connected agents, flow-ingest rate, model-cache hit rate and GC pause time - each describing
- * the server process itself rather than a cluster, so there is nothing for an agent entity to show here.
+ * every entity, plus bandwidth share for an agent whenever that cluster has actually reported it (see
+ * UnavailableMetricTile above for when it hasn't). The server entity never gets that tile at all, not
+ * even an "unavailable" one - it describes a *cluster's* network footprint and a bare server process has
+ * no cluster of its own to report one for, so showing a permanently-impossible tile for it would be noise
+ * (admin_telemetry.go never sets the field for a "server" entity, by design). The server entity gets
+ * four tiles of its own instead - connected agents, flow-ingest rate, model-cache hit rate and GC pause
+ * time - each describing the server process itself rather than a cluster, so there is nothing for an
+ * agent entity to show here.
  */
 export default function EntityHealthCard({ entity }: { entity: SelfTelemetryEntity }) {
   const flowInterval = latestDefined(entity, 'flowIntervalSeconds')
-  const probeInterval = latestDefined(entity, 'probeIntervalSeconds')
   const hasBandwidth = fieldEverReported(entity, 'bandwidthSharePct')
-  const hasWatts = fieldEverReported(entity, 'watts')
   const Icon = entity.kind === 'server' ? Server : Cable
 
   return (
@@ -220,32 +217,7 @@ export default function EntityHealthCard({ entity }: { entity: SelfTelemetryEnti
             help="Milliseconds the Go garbage collector spent in a stop-the-world pause, per second of wall-clock time, since the previous sample."
           />
         )}
-
-        {entity.kind === 'agent' &&
-          (hasWatts ? (
-            <MetricTile
-              label="Host watts"
-              icon={Zap}
-              points={toPoints(entity, 'watts')}
-              valueFormat={watts}
-              help="This cluster's total host power draw, summed across every node that exposes an Intel RAPL reading - a live snapshot attached to every sample, not its own separately-measured history."
-              badge={probeInterval !== undefined && <Pill title="How often this cluster's node probes report, which is what drives this number">Node probe every {probeInterval}s</Pill>}
-            />
-          ) : (
-            <UnavailableMetricTile
-              label="Host watts"
-              icon={Zap}
-              reason="Not available on this hardware - none of this cluster's nodes expose an Intel RAPL power reading."
-              badge={probeInterval !== undefined && <Pill title="How often this cluster's node probes report">Node probe every {probeInterval}s</Pill>}
-            />
-          ))}
       </div>
-
-      {entity.kind === 'agent' && hasWatts && (
-        <p className="mt-3 text-xs text-nb-600">
-          That figure is this cluster&apos;s whole host power draw, not ikhnos&apos;s own slice of it - estimating ikhnos&apos;s own share is still on the roadmap.
-        </p>
-      )}
     </section>
   )
 }

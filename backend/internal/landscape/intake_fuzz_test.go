@@ -17,7 +17,7 @@ import (
 
 func syncSeeds() []*ikhnosv1.Sync {
 	node := func(key string, pod *int32, cpu *float64) *ikhnosv1.NodeFacts {
-		return &ikhnosv1.NodeFacts{Key: key, Name: key, PodCount: pod, Probe: &ikhnosv1.HostProbe{CpuPressurePct: cpu, HostWatts: f64(-3)}}
+		return &ikhnosv1.NodeFacts{Key: key, Name: key, PodCount: pod, Probe: &ikhnosv1.HostProbe{CpuPressurePct: cpu}}
 	}
 	return []*ikhnosv1.Sync{
 		{Seq: 1, Full: true, Cluster: &ikhnosv1.ClusterFacts{Uid: "c1", PendingPodCount: i32(-1)},
@@ -62,9 +62,6 @@ func FuzzSyncIntake(f *testing.F) {
 					if v != nil && (*v != *v || *v < 0 || *v > 100) {
 						t.Fatalf("a %s pressure of %v survived", name, *v)
 					}
-				}
-				if p.HostWatts != nil && (*p.HostWatts != *p.HostWatts || *p.HostWatts < 0) {
-					t.Fatalf("host watts of %v survived", *p.HostWatts)
 				}
 			}
 		}

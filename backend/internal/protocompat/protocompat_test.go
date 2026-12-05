@@ -79,7 +79,7 @@ func TestTheAgentProtocolOnlyAddsToTheBaseline(t *testing.T) {
 		return
 	}
 	if br := Breaks(readBaseline(t), cur); len(br) > 0 {
-		t.Fatalf("a peer built from the baseline cannot read this schema:\n  %s\nAdd instead of changing (a new field number, a new message); to retire a field, keep its number in `reserved`. If the break is meant, bump the protocol version, move both sides together, and regenerate the baseline with %s=1 go test ./internal/protocompat -update",
+		t.Fatalf("a peer built from the baseline cannot read this schema:\n  %s\nAdd instead of changing (a new field number, a new message); to retire a field, keep its number and its name in `reserved`. If the break is meant, bump the protocol version, move both sides together, and regenerate the baseline with %s=1 go test ./internal/protocompat -update",
 			strings.Join(br, "\n  "), acceptBreak)
 	}
 }
@@ -147,6 +147,29 @@ func TestComparerLetsAdditionsThrough(t *testing.T) {
 	after.EnumType = []*descriptorpb.EnumDescriptorProto{{Name: ptr("E"), Value: []*descriptorpb.EnumValueDescriptorProto{{Name: ptr("E_NONE"), Number: ptr(int32(0))}}}}
 	if br := Breaks(before, after); len(br) != 0 {
 		t.Fatalf("an addition was called a break: %v", br)
+	}
+}
+
+// A field taken out with its number and its name in `reserved` is retired, not broken; with only one of the two kept it is still a removal.
+func TestComparerLetsARetiredFieldThrough(t *testing.T) {
+	before := file(msg("A", field("x", 1, tString), field("y", 2, tInt64)))
+	retire := func(number bool, name bool) *descriptorpb.FileDescriptorProto {
+		m := msg("A", field("x", 1, tString))
+		if number {
+			m.ReservedRange = []*descriptorpb.DescriptorProto_ReservedRange{{Start: ptr(int32(2)), End: ptr(int32(3))}}
+		}
+		if name {
+			m.ReservedName = []string{"y"}
+		}
+		return file(m)
+	}
+	if br := Breaks(before, retire(true, true)); len(br) != 0 {
+		t.Fatalf("a field retired with its number and name reserved was called a break: %v", br)
+	}
+	for _, c := range [][2]bool{{true, false}, {false, true}, {false, false}} {
+		if br := Breaks(before, retire(c[0], c[1])); len(br) != 1 || !strings.Contains(br[0], "field 2 (y) was removed") {
+			t.Errorf("number reserved %v, name reserved %v: breaks %v, want the removal named", c[0], c[1], br)
+		}
 	}
 }
 

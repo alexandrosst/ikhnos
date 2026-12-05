@@ -3,7 +3,9 @@
 // The agent and the server are released apart, so a server speaks to agents built from older schemas and an agent to servers built from
 // newer ones. Protobuf makes adding safe (an unknown field is skipped, a missing one is its zero value); it does not make a removal, a
 // renumbering or a change of type safe, and nothing in a compiler notices one. Breaks compares two descriptors and names each change that
-// an old peer would misread. What it lets through is only what the wire format allows: a new message, field, enum value, service or method.
+// an old peer would misread. What it lets through is only what the wire format allows: a new message, field, enum value, service or method,
+// and a field retired with both its number and its name kept in `reserved` (an old peer that still sends it is read as if it had not, in
+// binary and in JSON, and nothing new can take its place).
 package protocompat
 
 import (
@@ -64,7 +66,9 @@ func compareMessage(name string, before, after *descriptorpb.DescriptorProto, ad
 		b := bf[n]
 		a, ok := af[n]
 		if !ok {
-			add("%s: field %d (%s) was removed", name, n, b.GetName())
+			if !retired(after, n, b.GetName()) {
+				add("%s: field %d (%s) was removed", name, n, b.GetName())
+			}
 			continue
 		}
 		where := fmt.Sprintf("%s: field %d (%s)", name, n, b.GetName())
@@ -126,6 +130,23 @@ func compareMessage(name string, before, after *descriptorpb.DescriptorProto, ad
 			add("%s: oneof %s was removed", name, o)
 		}
 	}
+}
+
+// retired is whether a message keeps a field's number and its name in `reserved`: the field was taken out on purpose, and neither can be
+// used again for something else.
+func retired(m *descriptorpb.DescriptorProto, number int, fieldName string) bool {
+	numberKept := false
+	for _, r := range m.GetReservedRange() {
+		if int32(number) >= r.GetStart() && int32(number) < r.GetEnd() {
+			numberKept = true
+		}
+	}
+	for _, r := range m.GetReservedName() {
+		if r == fieldName {
+			return numberKept
+		}
+	}
+	return false
 }
 
 func compareEnum(name string, before, after *descriptorpb.EnumDescriptorProto, add func(string, ...any)) {

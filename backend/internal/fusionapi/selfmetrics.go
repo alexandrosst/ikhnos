@@ -18,7 +18,7 @@ import (
 //
 // A dashboard puts a cluster's name on the second by joining ikhnos_cluster_info (whose label is "cluster") on the id.
 //
-// A figure that does not exist is not written (a CPU rate needs two samples, the power of a cluster needs a node with RAPL,
+// A figure that does not exist is not written (a CPU rate needs two samples, a bandwidth share needs observed throughput,
 // the cache hit rate needs a lookup in the interval), so a panel reads "no data" and never a zero that was not measured.
 // The units are in the names, not in the OTLP unit field, so that Prometheus' name translation adds nothing to them.
 
@@ -39,12 +39,11 @@ const (
 	AgentSelfGoroutines    = "ikhnos_agent_self_goroutines"
 	AgentSelfCPUPercent    = "ikhnos_agent_self_cpu_percent"
 	AgentSelfBandwidth     = "ikhnos_agent_self_bandwidth_share_percent"
-	AgentSelfWatts         = "ikhnos_agent_self_watts"
 	AgentSelfFlowInterval  = "ikhnos_agent_self_flow_interval_seconds"
 	AgentSelfProbeInterval = "ikhnos_agent_self_probe_interval_seconds"
 )
 
-// maxSelfClusters bounds the agents one push carries: seven series each, so at most 7,000 and the server's seven.
+// maxSelfClusters bounds the agents one push carries: six series each, so at most 6,000 and the server's seven.
 const maxSelfClusters = 1000
 
 // SelfSample is the newest self-telemetry of one process. A pointer is nil when the figure does not exist for it (see above);
@@ -61,7 +60,6 @@ type SelfSample struct {
 	GCPauseMsPerSec       *float64
 	// Agent only.
 	BandwidthSharePercent *float64
-	Watts                 *float64
 	FlowIntervalSeconds   uint32
 	ProbeIntervalSeconds  uint32
 }
@@ -135,7 +133,6 @@ func (s SelfSample) agentPoints() []selfPoint {
 		{AgentSelfGoroutines, "Goroutines of the ikhnos agent of a cluster.", f64(float64(s.Goroutines))},
 		{AgentSelfCPUPercent, "CPU the ikhnos agent of a cluster used since the previous sample, in percent of one CPU.", s.CPUPercent},
 		{AgentSelfBandwidth, "Share of the cluster's observed network throughput that is the agent's own traffic to the server, in percent.", s.BandwidthSharePercent},
-		{AgentSelfWatts, "Power draw of the nodes of a cluster that report it (RAPL), summed.", s.Watts},
 		{AgentSelfFlowInterval, "Seconds between the flow reports of the agent of a cluster.", nonZero(s.FlowIntervalSeconds)},
 		{AgentSelfProbeInterval, "Seconds between the probe rounds of the agent of a cluster.", nonZero(s.ProbeIntervalSeconds)},
 	}

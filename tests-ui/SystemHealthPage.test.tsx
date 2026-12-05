@@ -29,8 +29,8 @@ const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toI
  *  before React has actually committed the state update it caused. */
 const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
-/** Everything present: the common shape once a cluster's hardware/flow collector actually supports
- *  bandwidth share and host watts. */
+/** Everything present: the common shape once a cluster's flow collector actually reports the throughput
+ *  bandwidth share is a share of. */
 const fullAgent: SelfTelemetryEntity = {
   id: 'agent-1',
   kind: 'agent',
@@ -43,7 +43,6 @@ const fullAgent: SelfTelemetryEntity = {
       goroutines: 42,
       cpuPct: 4.2,
       bandwidthSharePct: 1.75,
-      watts: 38.4,
       flowIntervalSeconds: 30,
       probeIntervalSeconds: 180,
     },
@@ -68,8 +67,8 @@ const serverEntity: SelfTelemetryEntity = {
   ],
 }
 
-/** The common real-hardware case: no RAPL, no flow collector having reported yet, but the agent is
- *  otherwise perfectly healthy and still reports its own configured intervals. */
+/** The common case before a flow collector has reported: the agent is otherwise perfectly healthy and
+ *  still reports its own configured intervals. */
 const bareAgent: SelfTelemetryEntity = {
   id: 'agent-2',
   kind: 'agent',
@@ -97,18 +96,15 @@ describe('SystemHealthPage - full data', () => {
     // Both entities' last sample is recent, so both read as live.
     expect(screen.getAllByText('Live')).toHaveLength(2)
 
-    // The agent's bandwidth/watts tiles render as real charts, not "unavailable" placeholders.
+    // The agent's bandwidth tile renders as a real chart, not an "unavailable" placeholder.
     expect(screen.queryByText(/not available/i)).toBeNull()
     expect(screen.getByText('Bandwidth share')).toBeInTheDocument()
-    expect(screen.getByText('Host watts')).toBeInTheDocument()
-    // The flow/probe interval badges show up as read-only context next to those charts.
+    // The flow interval badge shows up as read-only context next to that chart.
     expect(screen.getByText('Flow report every 30s')).toBeInTheDocument()
-    expect(screen.getByText('Node probe every 180s')).toBeInTheDocument()
 
-    // The server entity never gets bandwidth/watts tiles at all - it has no cluster of its own.
+    // The server entity never gets a bandwidth tile at all - it has no cluster of its own.
     const serverCard = screen.getByText('ikhnos server').closest('section') as HTMLElement
     expect(within(serverCard).queryByText('Bandwidth share')).toBeNull()
-    expect(within(serverCard).queryByText('Host watts')).toBeNull()
 
     // The server entity gets its own four tiles instead, describing the process itself.
     expect(within(serverCard).getByText('Connected agents')).toBeInTheDocument()
@@ -132,13 +128,11 @@ describe('SystemHealthPage - full data', () => {
     // Still named and charted: memory/goroutines/CPU all work fine on "bare" hardware too.
     expect(screen.getByText('RSS memory')).toBeInTheDocument()
 
-    // Bandwidth/watts are honestly absent, each with its own specific, calm explanation.
+    // Bandwidth share is honestly absent, with its own specific, calm explanation.
     expect(screen.getByText(/no flow collector has reported network throughput/i)).toBeInTheDocument()
-    expect(screen.getByText(/none of this cluster's nodes expose an intel rapl/i)).toBeInTheDocument()
-    // The config context (interval badges) is still shown even though the reading itself is absent -
+    // The config context (interval badge) is still shown even though the reading itself is absent -
     // it's honest "this is how often it WOULD update" context, not a claim that it has one.
     expect(screen.getByText('Flow report every 60s')).toBeInTheDocument()
-    expect(screen.getByText('Node probe every 300s')).toBeInTheDocument()
   })
 
   test('an entity with no sample recently shows Stale rather than Live', async () => {

@@ -19,13 +19,6 @@ export interface SelfTelemetrySample {
   /** Agent entities only. Omitted when the cluster's own observed throughput is zero/unknown, or there
    *  is no previous sample yet to derive a rate from. */
   bandwidthSharePct?: number
-  /** Agent entities only. Omitted when no node in the cluster exposes Intel RAPL - the common case on
-   *  most real hardware. */
-  watts?: number
-  /** Always omitted in this pass of the backend (ikhnos's own estimated share of watts is deferred -
-   *  see admin_telemetry.go's own "Deferred" paragraph). Kept in the type so a client written against it
-   *  today needs no change once a later backend pass fills it in. */
-  ikhnosWattsEstimate?: number
   /** Agent entities only. */
   flowIntervalSeconds?: number
   /** Agent entities only. */
@@ -60,8 +53,6 @@ export interface SelfTelemetryEntity {
 export type OptionalSampleKey =
   | 'cpuPct'
   | 'bandwidthSharePct'
-  | 'watts'
-  | 'ikhnosWattsEstimate'
   | 'connectedAgents'
   | 'flowIngestBytesPerSec'
   | 'modelCacheHitPct'
@@ -90,8 +81,8 @@ export function freshnessOf(entity: SelfTelemetryEntity, now = Date.now()): Fres
 }
 
 /** Whether this entity has EVER reported a given optional field, across its whole kept history - not
- *  just the latest sample. False here means "not available for this entity" (e.g. no RAPL on any node in
- *  this cluster), which is a different, calmer message than "no reading yet" would be. */
+ *  just the latest sample. False here means "not available for this entity" (e.g. no flow collector has
+ *  reported this cluster's throughput), which is a different, calmer message than "no reading yet" would be. */
 export function fieldEverReported(entity: SelfTelemetryEntity, key: OptionalSampleKey): boolean {
   return entity.samples.some((s) => s[key] !== undefined)
 }
@@ -125,8 +116,8 @@ export function toPoints(entity: SelfTelemetryEntity, key: keyof SelfTelemetrySa
  * returns evenly spaced tick values at that step - see dataviz's marks-and-anatomy.md: "Y-axis ticks:
  * round to clean numbers (0 / 1,000 / 2,000)". `tickCount` is a target, not a guarantee - a tight or
  * degenerate range still comes back with at least two sensible ticks. Never returns a negative minimum
- * for a series whose real data never goes negative (every metric on this page: bytes, counts, percentages,
- * watts), so a flat-zero series gets a [0, step] axis instead of a confusing negative tick.
+ * for a series whose real data never goes negative (every metric on this page: bytes, counts, percentages),
+ * so a flat-zero series gets a [0, step] axis instead of a confusing negative tick.
  */
 export function niceDomain(rawMin: number, rawMax: number, tickCount = 4): { min: number; max: number; ticks: number[] } {
   if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) return { min: 0, max: 1, ticks: [0, 1] }

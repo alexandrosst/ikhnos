@@ -45,7 +45,7 @@ import (
 // re-derived or re-validated here, the same "the chart's rendered config IS the effective config" stance
 // TelemetrySignals already takes (telemetry is declarative-only; there is no runtime drift to chase).
 // TracesSamplingPercentage/EnergySource/AcceleratorsSource are pointers because each is only meaningful
-// when its own signal is enabled - the same optional-field treatment host_watts/oom_kill_count already use
+// when its own signal is enabled - the same optional-field treatment oom_kill_count already uses
 // in the probe package, for the same reason (nil, not a fabricated zero value, when there is nothing to
 // report).
 type TelemetryConfig struct {

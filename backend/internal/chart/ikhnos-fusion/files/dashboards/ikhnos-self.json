@@ -581,7 +581,7 @@
       "gridPos": {
         "x": 0,
         "y": 6,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -648,9 +648,9 @@
         "uid": "fusion-metrics"
       },
       "gridPos": {
-        "x": 4,
+        "x": 5,
         "y": 6,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -763,9 +763,9 @@
         "uid": "fusion-metrics"
       },
       "gridPos": {
-        "x": 8,
+        "x": 10,
         "y": 6,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -825,9 +825,9 @@
         "uid": "fusion-metrics"
       },
       "gridPos": {
-        "x": 12,
+        "x": 15,
         "y": 6,
-        "w": 4,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -889,7 +889,7 @@
         "uid": "fusion-metrics"
       },
       "gridPos": {
-        "x": 16,
+        "x": 20,
         "y": 6,
         "w": 4,
         "h": 4
@@ -943,62 +943,6 @@
         "textMode": "value"
       },
       "description": "The largest share of a cluster's observed network throughput that is its agent's own traffic to the server. Absent while no flow collector reports the cluster's throughput."
-    },
-    {
-      "id": 14,
-      "type": "stat",
-      "title": "Power seen by agents",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "fusion-metrics"
-      },
-      "gridPos": {
-        "x": 20,
-        "y": 6,
-        "w": 4,
-        "h": 4
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(ikhnos_agent_self_watts{ikhnos_cluster_id=~\"$cluster\"})",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "fusion-metrics"
-          },
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "noValue": "no RAPL",
-          "unit": "watt",
-          "decimals": 0,
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value"
-      },
-      "description": "Power draw of the nodes that report it (RAPL), summed over the chosen clusters. Most nodes do not report it, and then there is no data rather than zero."
     },
     {
       "id": 15,
@@ -1061,17 +1005,6 @@
         },
         {
           "refId": "E",
-          "expr": "max by (ikhnos_cluster_id) (ikhnos_agent_self_watts{ikhnos_cluster_id=~\"$cluster\"})",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "fusion-metrics"
-          },
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "F",
           "expr": "max by (ikhnos_cluster_id) (ikhnos_agent_self_flow_interval_seconds{ikhnos_cluster_id=~\"$cluster\"})",
           "datasource": {
             "type": "prometheus",
@@ -1082,7 +1015,7 @@
           "format": "table"
         },
         {
-          "refId": "G",
+          "refId": "F",
           "expr": "max by (ikhnos_cluster_id) (ikhnos_agent_self_probe_interval_seconds{ikhnos_cluster_id=~\"$cluster\"})",
           "datasource": {
             "type": "prometheus",
@@ -1240,22 +1173,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Power"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "watt"
-              },
-              {
-                "id": "decimals",
-                "value": 0
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "Flow every"
             },
             "properties": [
@@ -1320,9 +1237,8 @@
               "Value #B": "CPU",
               "Value #C": "Goroutines",
               "Value #D": "Share of traffic",
-              "Value #E": "Power",
-              "Value #F": "Flow every",
-              "Value #G": "Probe every",
+              "Value #E": "Flow every",
+              "Value #F": "Probe every",
               "cluster_name": "Cluster"
             },
             "indexByName": {
@@ -1332,13 +1248,12 @@
               "Value #C": 3,
               "Value #D": 4,
               "Value #E": 5,
-              "Value #F": 6,
-              "Value #G": 7
+              "Value #F": 6
             }
           }
         }
       ],
-      "description": "Every connected cluster's agent, by cluster name: what it costs the cluster (memory, CPU, goroutines), how much of the cluster's traffic it is, the power the cluster's nodes report, and how often it sends flows and runs probes. The newest figure of each; the graphs below show how it moved."
+      "description": "Every connected cluster's agent, by cluster name: what it costs the cluster (memory, CPU, goroutines), how much of the cluster's traffic it is, and how often it sends flows and runs probes. The newest figure of each; the graphs below show how it moved."
     },
     {
       "id": 16,
@@ -2036,67 +1951,6 @@
       "description": "The share of a cluster's observed network throughput that is its agent's own traffic to the server. It is a share of the whole (the agent's bytes are among the ones counted), not an addition to it. A cluster with no flow collector has no figure."
     },
     {
-      "id": 29,
-      "type": "timeseries",
-      "title": "Power seen in each cluster",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "fusion-metrics"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 67,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "(max by (ikhnos_cluster_id) (ikhnos_agent_self_watts{ikhnos_cluster_id=~\"$cluster\"})) * on (ikhnos_cluster_id) group_left (cluster_name) label_replace(topk by (cluster) (1, ikhnos_cluster_info), \"ikhnos_cluster_id\", \"$1\", \"cluster\", \"(.+)\") or ignoring (cluster_name) label_replace((max by (ikhnos_cluster_id) (ikhnos_agent_self_watts{ikhnos_cluster_id=~\"$cluster\"})), \"cluster_name\", \"$1\", \"ikhnos_cluster_id\", \"(.+)\")",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "fusion-metrics"
-          },
-          "legendFormat": "{{cluster_name}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "none"
-            }
-          },
-          "unit": "watt",
-          "min": 0,
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ],
-          "sortBy": "Last *",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "description": "Power draw of the nodes of each cluster that report it (RAPL), summed. Clusters whose nodes do not report it have no line."
-    },
-    {
       "id": 30,
       "type": "timeseries",
       "title": "Reporting cadence",
@@ -2105,9 +1959,9 @@
         "uid": "fusion-metrics"
       },
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 67,
-        "w": 12,
+        "w": 24,
         "h": 8
       },
       "targets": [

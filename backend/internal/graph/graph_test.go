@@ -518,7 +518,7 @@ func volatileLandscape(bump float64) model.Topology {
 	n := int32(3 + bump)
 	e.Nodes[0].PodCount = &n
 	e.Nodes[0].Requested = &model.Resources{}
-	e.Nodes[0].CPUPressurePct, e.Nodes[0].MemoryPressurePct, e.Nodes[0].IOPressurePct, e.Nodes[0].HostWatts = f(1), f(2), f(3), f(4)
+	e.Nodes[0].CPUPressurePct, e.Nodes[0].MemoryPressurePct, e.Nodes[0].IOPressurePct = f(1), f(2), f(3)
 	om := uint64(7 + bump)
 	e.Nodes[0].OomKillCount = &om
 	e.Nodes[0].LinkSaturation = []model.LinkSaturation{{Iface: "eth0", ThroughputBps: uint64(100 + bump)}}

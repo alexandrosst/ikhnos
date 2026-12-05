@@ -867,20 +867,8 @@ func boundPct(p *float64) (out *float64, dropped bool) {
 	return p, false
 }
 
-// boundNonNeg is boundPct's twin for a field with a floor but no ceiling of its own (a power reading,
-// in watts): a real measurement is never negative, but nothing here second-guesses how large.
-func boundNonNeg(p *float64) (out *float64, dropped bool) {
-	if p == nil {
-		return nil, false
-	}
-	if v := *p; v != v || v < 0 {
-		return nil, true
-	}
-	return p, false
-}
-
-// boundCount is boundNonNeg's int32 twin, for a pointer count field (PodCount, PendingPodCount): a
-// count of pods can never be negative.
+// boundCount is boundPct's int32 counterpart for a pointer count field with a floor but no ceiling of its
+// own (PodCount, PendingPodCount): a count of pods can never be negative.
 func boundCount(p *int32) (out *int32, dropped bool) {
 	if p == nil || *p >= 0 {
 		return p, false
@@ -919,10 +907,6 @@ func boundSyncFacts(s *ikhnosv1.Sync) int {
 		}
 		if v, dropped := boundPct(p.IoPressurePct); dropped {
 			p.IoPressurePct = v
-			n++
-		}
-		if v, dropped := boundNonNeg(p.HostWatts); dropped {
-			p.HostWatts = v
 			n++
 		}
 	}

@@ -117,11 +117,9 @@ func TestTheSelfSeriesAreWrittenFromTheHubWhileFusionRuns(t *testing.T) {
 			t.Errorf("%q is not in what was pushed (%d series)", want, n)
 		}
 	}
-	// This cluster has no RAPL and the bandwidth share has no throughput to be a share of; the server's first sample has no rates yet.
-	for _, not := range []string{fusionapi.AgentSelfWatts, fusionapi.AgentSelfBandwidth} {
-		if bytes.Contains(body, []byte(not)) {
-			t.Errorf("%q was written though it was not measured", not)
-		}
+	// The bandwidth share has no throughput to be a share of; the server's first sample has no rates yet.
+	if bytes.Contains(body, []byte(fusionapi.AgentSelfBandwidth)) {
+		t.Errorf("%q was written though it was not measured", fusionapi.AgentSelfBandwidth)
 	}
 	if n, err := (*Admin)(nil).PushSelfMetrics(context.Background()); n != 0 || err != nil {
 		t.Fatal("no admin, no series")

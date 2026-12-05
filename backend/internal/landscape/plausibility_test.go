@@ -45,35 +45,6 @@ func TestBoundPctKeepsPlausibleAndNullsImpossible(t *testing.T) {
 	}
 }
 
-// TestBoundNonNegKeepsPlausibleAndNullsNegative covers boundNonNeg's own contract: a power reading has
-// a floor (never negative) but no ceiling of its own, unlike a percentage.
-func TestBoundNonNegKeepsPlausibleAndNullsNegative(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		in      *float64
-		dropped bool
-	}{
-		{"nil stays nil", nil, false},
-		{"zero watts", f64(0), false},
-		{"an ordinary reading", f64(12.3), false},
-		{"negative", f64(-0.1), true},
-		{"NaN", f64(math.NaN()), true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, dropped := boundNonNeg(tc.in)
-			if dropped != tc.dropped {
-				t.Fatalf("dropped = %v, want %v", dropped, tc.dropped)
-			}
-			if dropped && got != nil {
-				t.Fatalf("a dropped value must come back nil, got %v", *got)
-			}
-			if !dropped && tc.in != nil && (got == nil || *got != *tc.in) {
-				t.Fatalf("a plausible value must pass through unchanged, got %v", got)
-			}
-		})
-	}
-}
-
 // TestBoundCountKeepsPlausibleAndNullsNegative covers boundCount's own contract: a pod count can be
 // zero (a real, common reading) but never negative.
 func TestBoundCountKeepsPlausibleAndNullsNegative(t *testing.T) {
@@ -111,10 +82,9 @@ func TestBoundSyncFactsOmitsOnlyTheImplausibleFieldAcrossARecord(t *testing.T) {
 			{
 				Key: "n1", Name: "n1", PodCount: i32(-1), // implausible
 				Probe: &ikhnosv1.HostProbe{
-					CpuPressurePct:    f64(150),   // implausible: over 100
-					MemoryPressurePct: f64(37.5),  // plausible: just inside the range
-					IoPressurePct:     f64(-0.5),  // implausible: negative
-					HostWatts:         f64(-12.0), // implausible: negative
+					CpuPressurePct:    f64(150),  // implausible: over 100
+					MemoryPressurePct: f64(37.5), // plausible: just inside the range
+					IoPressurePct:     f64(-0.5), // implausible: negative
 				},
 			},
 			{
@@ -123,8 +93,8 @@ func TestBoundSyncFactsOmitsOnlyTheImplausibleFieldAcrossARecord(t *testing.T) {
 			},
 		},
 	}
-	if n := boundSyncFacts(s); n != 5 {
-		t.Fatalf("dropped %d fields, want 5", n)
+	if n := boundSyncFacts(s); n != 4 {
+		t.Fatalf("dropped %d fields, want 4", n)
 	}
 	if s.Cluster.PendingPodCount != nil {
 		t.Errorf("cluster pending pod count = %v, want nil", s.Cluster.PendingPodCount)
@@ -144,9 +114,6 @@ func TestBoundSyncFactsOmitsOnlyTheImplausibleFieldAcrossARecord(t *testing.T) {
 	}
 	if n1.Probe.IoPressurePct != nil {
 		t.Errorf("node 1 io pressure = %v, want nil", n1.Probe.IoPressurePct)
-	}
-	if n1.Probe.HostWatts != nil {
-		t.Errorf("node 1 host watts = %v, want nil", n1.Probe.HostWatts)
 	}
 	n2 := s.Nodes[1]
 	if n2.PodCount == nil || *n2.PodCount != 3 {

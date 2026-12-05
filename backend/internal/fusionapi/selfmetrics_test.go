@@ -86,17 +86,17 @@ func TestTheServersOwnFiguresAreOneSeriesEachWithNoLabels(t *testing.T) {
 
 func TestAnAgentsFiguresCarryTheClusterIdAndOnlyWhatWasMeasured(t *testing.T) {
 	m := SelfMetrics{Clusters: []ClusterSelf{
-		{Cluster: "cl-a", SelfSample: SelfSample{RSSBytes: 100 << 20, Goroutines: 40, FlowIntervalSeconds: 30, ProbeIntervalSeconds: 180}}, // first sample: no CPU rate; no RAPL
-		{Cluster: "cl-b", SelfSample: SelfSample{RSSBytes: 90 << 20, Goroutines: 38, CPUPercent: f64(0), BandwidthSharePercent: f64(0.8), Watts: f64(55)}},
+		{Cluster: "cl-a", SelfSample: SelfSample{RSSBytes: 100 << 20, Goroutines: 40, FlowIntervalSeconds: 30, ProbeIntervalSeconds: 180}}, // first sample: no CPU rate, no bandwidth share
+		{Cluster: "cl-b", SelfSample: SelfSample{RSSBytes: 90 << 20, Goroutines: 38, CPUPercent: f64(0), BandwidthSharePercent: f64(0.8)}},
 	}}
 	body, n := EncodeSelfMetrics(m, time.Now())
 	got := decodeSelf(t, body)
-	if n != 9 { // cl-a: rss, goroutines, flow, probe; cl-b: rss, goroutines, cpu, bandwidth, watts
-		t.Fatalf("%d series, want 9", n)
+	if n != 8 { // cl-a: rss, goroutines, flow, probe; cl-b: rss, goroutines, cpu, bandwidth
+		t.Fatalf("%d series, want 8", n)
 	}
 	for name, clusters := range map[string][]string{
 		AgentSelfRSSBytes: {"cl-a", "cl-b"}, AgentSelfGoroutines: {"cl-a", "cl-b"},
-		AgentSelfCPUPercent: {"cl-b"}, AgentSelfBandwidth: {"cl-b"}, AgentSelfWatts: {"cl-b"},
+		AgentSelfCPUPercent: {"cl-b"}, AgentSelfBandwidth: {"cl-b"},
 		AgentSelfFlowInterval: {"cl-a"}, AgentSelfProbeInterval: {"cl-a"},
 	} {
 		var have []string
@@ -124,7 +124,7 @@ func TestAnAgentsFiguresCarryTheClusterIdAndOnlyWhatWasMeasured(t *testing.T) {
 }
 
 func TestAFigureThatIsNotANumberIsNotWritten(t *testing.T) {
-	s := SelfSample{RSSBytes: 1, CPUPercent: f64(math.NaN()), Watts: f64(math.Inf(1))}
+	s := SelfSample{RSSBytes: 1, CPUPercent: f64(math.NaN()), FlowIngestBytesPerSec: f64(math.Inf(1))}
 	_, n := EncodeSelfMetrics(SelfMetrics{Server: &s}, time.Now())
 	if n != 2 { // rss and goroutines
 		t.Fatalf("%d series", n)
@@ -150,14 +150,14 @@ func TestTheSeriesOfClustersAreSortedOnceEachAndBounded(t *testing.T) {
 	var many []ClusterSelf
 	for i := 0; i < maxSelfClusters+50; i++ {
 		many = append(many, ClusterSelf{Cluster: fmt.Sprintf("cl-%05d", i), SelfSample: SelfSample{RSSBytes: 1, Goroutines: 1, CPUPercent: f64(1), BandwidthSharePercent: f64(1),
-			Watts: f64(1), FlowIntervalSeconds: 1, ProbeIntervalSeconds: 1}})
+			FlowIntervalSeconds: 1, ProbeIntervalSeconds: 1}})
 	}
 	capped := SelfMetricsOf(SelfMetrics{Server: fullServer(), Clusters: many})
 	if len(capped.Clusters) != maxSelfClusters || capped.Clusters[maxSelfClusters-1].Cluster != fmt.Sprintf("cl-%05d", maxSelfClusters-1) {
 		t.Fatalf("%d clusters", len(capped.Clusters))
 	}
-	if _, n := EncodeSelfMetrics(capped, time.Now()); n != 7+7*maxSelfClusters {
-		t.Fatalf("%d series, want the bound %d", n, 7+7*maxSelfClusters)
+	if _, n := EncodeSelfMetrics(capped, time.Now()); n != 7+6*maxSelfClusters {
+		t.Fatalf("%d series, want the bound %d", n, 7+6*maxSelfClusters)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestPushSelfMetricsSendsOnlyWhenThereIsAFigure(t *testing.T) {
 // applications' metrics.
 func TestTheSelfSeriesAreSystemMetrics(t *testing.T) {
 	for _, n := range []string{SelfRSSBytes, SelfGoroutines, SelfCPUPercent, SelfConnectedAgents, SelfFlowIngestBps, SelfModelCacheHit, SelfGCPauseMs,
-		AgentSelfRSSBytes, AgentSelfGoroutines, AgentSelfCPUPercent, AgentSelfBandwidth, AgentSelfWatts, AgentSelfFlowInterval, AgentSelfProbeInterval} {
+		AgentSelfRSSBytes, AgentSelfGoroutines, AgentSelfCPUPercent, AgentSelfBandwidth, AgentSelfFlowInterval, AgentSelfProbeInterval} {
 		if MetricCategory(n) != CategorySystem {
 			t.Errorf("%s is %s", n, MetricCategory(n))
 		}

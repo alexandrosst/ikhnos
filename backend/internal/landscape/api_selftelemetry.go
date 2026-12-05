@@ -19,15 +19,10 @@ type SelfTelemetrySample struct {
 	// CPUPct is this process's own average CPU percent since the previous sample - omitted on an
 	// entity's very first sample, since there is nothing yet to derive a rate from (see rateBetween).
 	CPUPct *float64 `json:"cpuPct,omitempty"`
-	// BandwidthSharePct/Watts are agent entities only (always omitted for the "server" entity, which has
-	// no cluster of its own) - see (*API).selfTelemetry's own doc comment for exactly what each is,
-	// including why both are cluster-wide figures rather than one specific node's own reading.
+	// BandwidthSharePct is agent entities only (always omitted for the "server" entity, which has no
+	// cluster of its own) - see (*API).selfTelemetry's own doc comment for exactly what it is, including
+	// why it is a cluster-wide figure rather than one specific node's own reading.
 	BandwidthSharePct *float64 `json:"bandwidthSharePct,omitempty"`
-	Watts             *float64 `json:"watts,omitempty"`
-	// IkhnosWattsEstimate is always omitted in this pass - see (*API).selfTelemetry's own "Deferred"
-	// paragraph for why. Kept in the shape now so a client written against it today needs no change
-	// once a later pass fills it in.
-	IkhnosWattsEstimate *float64 `json:"ikhnosWattsEstimate,omitempty"`
 	// FlowIntervalSeconds/ProbeIntervalSeconds are agent entities only, straight from that sample's own
 	// SelfStats - 0 (and so omitted) for the "server" entity, which has no such intervals of its own.
 	FlowIntervalSeconds  uint32 `json:"flowIntervalSeconds,omitempty"`
@@ -90,7 +85,7 @@ func rateBetween(prevCumulative, curCumulative float64, elapsed time.Duration) (
 // bandwidthSharePct is "ikhnos's share of observed throughput" for one agent's cluster - bytesPerSec
 // (this agent's own AgentMessage traffic, derived from consecutive SelfStatsSample.LinkBytesCumulative
 // readings via rateBetween) divided by clusterThroughputBps (that cluster's total observed throughput,
-// every node's own LinkSaturation entries summed - see clusterTotals' own doc comment for why this sums
+// every node's own LinkSaturation entries summed - see clusterThroughput's own doc comment for why this sums
 // across the cluster rather than matching one specific node). Always labeled a *share of* observed
 // throughput, never "overhead on top of" it: LinkSaturation already counts every byte on the wire,
 // ikhnos's own included (see model.Node.LinkSaturation's own doc comment), so this never double-
@@ -104,20 +99,14 @@ func bandwidthSharePct(bytesPerSec float64, clusterThroughputBps uint64) *float6
 	return &pct
 }
 
-// clusterTotals sums, across every node model.Topology reports for one cluster, that cluster's total
-// observed network throughput (every node's own LinkSaturation entries' ThroughputBps) and total host-
-// wide power (every node's own HostWatts, when RAPL exposes one) - see bandwidthSharePct/
-// SelfTelemetrySample.Watts' own doc comments for what these are used for. Both are cluster-wide sums
-// rather than one specific node's own reading because nothing in this product's facts says which node a
-// cluster's own ikhnos agent pod happens to be scheduled on (no NODE_NAME-equivalent fact is reported
-// anywhere for the agent itself, unlike the node probe's own --node flag) - the cluster-wide total is
-// the honest, defensible figure, rather than an unsupported single-node guess. wattsKnown is false only
-// when not one node in the cluster has ever reported host_watts (RAPL absent everywhere in it, the
-// overwhelmingly common case) - distinguishing that from "every node's watts happened to sum to zero",
-// which cannot actually happen (sanitizeWatts in the probe package already rejects a reading of exactly
-// the implausible range, but a genuine positive reading can round-trip as a very small, never literal
-// zero, figure - the distinction still matters for "no RAPL at all" vs "RAPL everywhere, oddly idle").
-func clusterTotals(nodes []model.Node, clusterID string) (throughputBps uint64, watts float64, wattsKnown bool) {
+// clusterThroughput sums, across every node model.Topology reports for one cluster, that cluster's total
+// observed network throughput (every node's own LinkSaturation entries' ThroughputBps) - see
+// bandwidthSharePct's own doc comment for what it is used for. It is a cluster-wide sum rather than one
+// specific node's own reading because nothing in this product's facts says which node a cluster's own
+// ikhnos agent pod happens to be scheduled on (no NODE_NAME-equivalent fact is reported anywhere for the
+// agent itself, unlike the node probe's own --node flag) - the cluster-wide total is the honest,
+// defensible figure, rather than an unsupported single-node guess.
+func clusterThroughput(nodes []model.Node, clusterID string) (throughputBps uint64) {
 	for _, n := range nodes {
 		if n.ClusterID != clusterID {
 			continue
@@ -125,25 +114,18 @@ func clusterTotals(nodes []model.Node, clusterID string) (throughputBps uint64, 
 		for _, ls := range n.LinkSaturation {
 			throughputBps += ls.ThroughputBps
 		}
-		if n.HostWatts != nil {
-			watts += *n.HostWatts
-			wattsKnown = true
-		}
 	}
 	return
 }
 
 // agentTelemetrySamples turns one agent's raw self-stats ring into the API's own sample shape,
-// deriving cpuPct/bandwidthSharePct from consecutive readings (rateBetween) and attaching the cluster's
-// current watts total, if any, as a live snapshot on every sample - not a historical reading of its own,
-// since this pass keeps no separate power time series (see (*API).selfTelemetry's own doc comment).
-func agentTelemetrySamples(history []agents.SelfStatsSample, clusterThroughputBps uint64, watts *float64) []SelfTelemetrySample {
+// deriving cpuPct/bandwidthSharePct from consecutive readings (rateBetween).
+func agentTelemetrySamples(history []agents.SelfStatsSample, clusterThroughputBps uint64) []SelfTelemetrySample {
 	out := make([]SelfTelemetrySample, 0, len(history))
 	for i, s := range history {
 		d := SelfTelemetrySample{
 			T: s.At.UTC().Format(time.RFC3339), RSSBytes: s.RSSBytes, Goroutines: s.Goroutines,
 			FlowIntervalSeconds: s.FlowIntervalSeconds, ProbeIntervalSeconds: s.ProbeIntervalSeconds,
-			Watts: watts,
 		}
 		if i > 0 {
 			prev := history[i-1]
@@ -162,7 +144,7 @@ func agentTelemetrySamples(history []agents.SelfStatsSample, clusterThroughputBp
 }
 
 // serverTelemetrySamples is agentTelemetrySamples' counterpart for the "server" entity: the server has
-// no cluster, so bandwidthSharePct/watts/the two interval fields never apply and are left unset. It does
+// no cluster, so bandwidthSharePct/the two interval fields never apply and are left unset. It does
 // carry four fields of its own that have no agent-entity counterpart - connectedAgents (a plain
 // snapshot, always present), flowIngestBytesPerSec (already a rate when sampled, also always present),
 // and modelCacheHitPct/gcPauseMsPerSec (both derived here from consecutive cumulative readings via
@@ -220,11 +202,6 @@ func serverTelemetrySamples(history []agents.ServerSelfStatsSample) []SelfTeleme
 //	       throughput is zero/unknown or there is no previous sample yet - "ikhnos's share of
 //	       observed throughput", never "overhead on top of" it: LinkSaturation already counts every
 //	       byte on the wire, ikhnos's own included, so this is a share of the whole, not an addition>,
-//	    "watts": <float64, agent entities only, omitted when no node in the cluster exposes RAPL (the
-//	       common case on this product's actual target hardware) - that cluster's current total host-
-//	       wide power draw, summed across every node that does; a live snapshot attached to every
-//	       sample, not a historical reading of its own>,
-//	    "ikhnosWattsEstimate": always omitted in this pass - see "Deferred" below,
 //	    "flowIntervalSeconds": <uint32, agent entities only>,
 //	    "probeIntervalSeconds": <uint32, agent entities only>,
 //	    "connectedAgents": <int, server entity only, always present - len(sessions) at sample time>,
@@ -241,18 +218,11 @@ func serverTelemetrySamples(history []agents.ServerSelfStatsSample) []SelfTeleme
 // agent build, or one that has not connected since this server started) is left out entirely, rather
 // than included with an empty list.
 //
-// Deferred, both left out of this pass on purpose:
-//   - ikhnosWattsEstimate (ikhnos's own estimated share of watts: hostWatts times ikhnos's own
-//     cgroup CPU share of the node) needs ikhnos's own cgroup CPU time summed across the agent, flow-
-//     observer and node-probe's own pods - today only the agent's own process CPU time
-//     (SelfStats.cpu_seconds) is reported anywhere; the other two have no self-telemetry channel in this
-//     pass. Adding one for each, correctly, is a separate piece of work, not a small addition here -
-//     left out as a clearly-labeled gap rather than forced as a fragile guess from incomplete data.
-//   - Regional-operator self-telemetry: a regional operator deliberately does not dial this server (an
-//     explicit trust-model invariant - see the ikhnos-regional-operator chart's own comments). Its only
-//     opt-in exception is the content-free heartbeat (operator_heartbeat.go), which reports liveness and
-//     nothing else, so there is still no channel for one to report resource usage back over, and this pass
-//     does not build one.
+// Deferred, left out of this pass on purpose: regional-operator self-telemetry. A regional operator
+// deliberately does not dial this server (an explicit trust-model invariant - see the
+// ikhnos-regional-operator chart's own comments). Its only opt-in exception is the content-free heartbeat
+// (operator_heartbeat.go), which reports liveness and nothing else, so there is still no channel for one
+// to report resource usage back over, and this pass does not build one.
 func (h *API) selfTelemetry(w http.ResponseWriter, r *http.Request) {
 	hub := h.For(r)
 	doc, err := hub.StateFor(r.Context(), false)
@@ -283,13 +253,9 @@ func selfTelemetryEntities(hub *Hub, doc StateDoc) []selfEntity {
 		if len(history) == 0 {
 			continue
 		}
-		throughputBps, wattsSum, wattsKnown := clusterTotals(doc.Topology.Nodes, ag.ClusterID)
-		var watts *float64
-		if wattsKnown {
-			watts = &wattsSum
-		}
+		throughputBps := clusterThroughput(doc.Topology.Nodes, ag.ClusterID)
 		out = append(out, selfEntity{ClusterID: ag.ClusterID, SelfTelemetryEntity: SelfTelemetryEntity{ID: ag.ID, Kind: "agent", ClusterName: ag.Name,
-			Samples: agentTelemetrySamples(history, throughputBps, watts)}})
+			Samples: agentTelemetrySamples(history, throughputBps)}})
 	}
 	if serverHistory := hub.ServerSelfStats(); len(serverHistory) > 0 {
 		out = append(out, selfEntity{SelfTelemetryEntity: SelfTelemetryEntity{ID: "server", Kind: "server", Samples: serverTelemetrySamples(serverHistory)}})

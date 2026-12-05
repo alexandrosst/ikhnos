@@ -529,10 +529,6 @@ export interface MachineNode extends Provenance {
    *  0. Worth reading alongside this node's own pods' flow data for the same window: a kill landing
    *  there is a real, node-side explanation a flow row's retransmit growth alone could never provide. */
   oomKillCount?: number
-  /** This node's host-wide power draw in watts, from the node probe's RAPL reading. Undefined on the hardware that has no
-   *  such counter (most of it), never a fabricated 0. It is the whole host's, not this product's share of it. No screen
-   *  shows it yet; it is here because the server sends it. */
-  hostWatts?: number
   /** This node's current per-interface network throughput and, where the interface's own rated speed
    *  could be read, what share of it is in use right now - computed by the flow collector from this
    *  window's real flow byte counters (see the backend's ikhnosv1.LinkSaturation proto doc), not by

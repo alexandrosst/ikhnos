@@ -41,58 +41,40 @@ func TestBandwidthSharePctOmitsOnZeroOrUnavailableDenominator(t *testing.T) {
 	}
 }
 
-// TestClusterTotalsSumsOnlyNodesInTheGivenCluster covers clusterTotals' own filtering (another
-// cluster's nodes must never leak into this one's totals) and its wattsKnown distinction: false when
-// not one node in the cluster has ever reported host_watts (RAPL absent everywhere in it), true as soon
-// as even one has, with the sum covering only the ones that did.
-func TestClusterTotalsSumsOnlyNodesInTheGivenCluster(t *testing.T) {
-	w1, w2 := 100.0, 50.0
+// TestClusterThroughputSumsOnlyNodesInTheGivenCluster covers clusterThroughput's own filtering: another
+// cluster's nodes must never leak into this one's total.
+func TestClusterThroughputSumsOnlyNodesInTheGivenCluster(t *testing.T) {
 	nodes := []model.Node{
-		{ClusterID: "a", LinkSaturation: []model.LinkSaturation{{Iface: "eth0", ThroughputBps: 1000}}, HostWatts: &w1},
-		{ClusterID: "a", LinkSaturation: []model.LinkSaturation{{Iface: "eth0", ThroughputBps: 500}}}, // no RAPL on this node
-		{ClusterID: "b", LinkSaturation: []model.LinkSaturation{{Iface: "eth0", ThroughputBps: 9999}}, HostWatts: &w2},
+		{ClusterID: "a", LinkSaturation: []model.LinkSaturation{{Iface: "eth0", ThroughputBps: 1000}}},
+		{ClusterID: "a", LinkSaturation: []model.LinkSaturation{{Iface: "eth0", ThroughputBps: 500}}},
+		{ClusterID: "b", LinkSaturation: []model.LinkSaturation{{Iface: "eth0", ThroughputBps: 9999}}},
 	}
-	bps, watts, known := clusterTotals(nodes, "a")
-	if bps != 1500 {
+	if bps := clusterThroughput(nodes, "a"); bps != 1500 {
 		t.Fatalf("throughputBps = %d, want 1500 (only cluster a's nodes)", bps)
-	}
-	if !known || watts != 100 {
-		t.Fatalf("watts = %v, known=%v, want 100, true (only the one node in cluster a that reported it)", watts, known)
-	}
-
-	// A cluster where not one node has ever reported host_watts: known must be false, not a fabricated 0.
-	_, watts, known = clusterTotals(nodes[1:2], "a")
-	if known || watts != 0 {
-		t.Fatalf("no node in this cluster reported watts: watts=%v known=%v, want 0, false", watts, known)
 	}
 
 	// An unknown cluster id matches nothing.
-	bps, _, known = clusterTotals(nodes, "no-such-cluster")
-	if bps != 0 || known {
-		t.Fatalf("unknown cluster: bps=%d known=%v, want 0, false", bps, known)
+	if bps := clusterThroughput(nodes, "no-such-cluster"); bps != 0 {
+		t.Fatalf("unknown cluster: bps=%d, want 0", bps)
 	}
 }
 
 // TestAgentTelemetrySamplesOmitsRatesOnTheFirstSampleAndDerivesThemOnLater covers the shape
 // agentTelemetrySamples builds: no cpuPct/bandwidthSharePct on the very first sample (nothing to diff
-// yet), real ones derived from consecutive readings afterwards, and watts/the interval fields carried
-// straight through on every sample.
+// yet), real ones derived from consecutive readings afterwards, and the interval fields carried straight
+// through on every sample.
 func TestAgentTelemetrySamplesOmitsRatesOnTheFirstSampleAndDerivesThemOnLater(t *testing.T) {
 	base := time.Unix(1000, 0)
 	history := []agents.SelfStatsSample{
 		{At: base, RSSBytes: 111, Goroutines: 10, CPUSeconds: 1, FlowIntervalSeconds: 30, ProbeIntervalSeconds: 180, LinkBytesCumulative: 1000},
 		{At: base.Add(10 * time.Second), RSSBytes: 222, Goroutines: 12, CPUSeconds: 3, FlowIntervalSeconds: 30, ProbeIntervalSeconds: 180, LinkBytesCumulative: 6000},
 	}
-	watts := 42.0
-	out := agentTelemetrySamples(history, 10000, &watts)
+	out := agentTelemetrySamples(history, 10000)
 	if len(out) != 2 {
 		t.Fatalf("%d samples, want 2", len(out))
 	}
 	if out[0].CPUPct != nil || out[0].BandwidthSharePct != nil {
 		t.Fatalf("first sample must have no rate yet: %+v", out[0])
-	}
-	if out[0].Watts == nil || *out[0].Watts != 42 {
-		t.Fatalf("watts must be carried through even on the first sample: %+v", out[0].Watts)
 	}
 	if out[0].FlowIntervalSeconds != 30 || out[0].ProbeIntervalSeconds != 180 {
 		t.Fatalf("interval fields must be copied straight through: %+v", out[0])
@@ -109,26 +91,17 @@ func TestAgentTelemetrySamplesOmitsRatesOnTheFirstSampleAndDerivesThemOnLater(t 
 	if out[1].BandwidthSharePct == nil || *out[1].BandwidthSharePct != 5 {
 		t.Fatalf("bandwidthSharePct = %v, want 5", out[1].BandwidthSharePct)
 	}
-	if out[1].Watts == nil || *out[1].Watts != 42 {
-		t.Fatalf("watts must still be carried through on a later sample: %+v", out[1].Watts)
-	}
-
-	// A nil watts (no RAPL anywhere in the cluster) must stay nil, never a fabricated reading.
-	out = agentTelemetrySamples(history, 10000, nil)
-	if out[0].Watts != nil || out[1].Watts != nil {
-		t.Fatalf("nil watts in must mean nil watts out: %+v / %+v", out[0].Watts, out[1].Watts)
-	}
 
 	// A zero cluster throughput (no flow collector has ever reported LinkSaturation) must omit the share,
 	// never divide by zero.
-	out = agentTelemetrySamples(history, 0, &watts)
+	out = agentTelemetrySamples(history, 0)
 	if out[1].BandwidthSharePct != nil {
 		t.Fatalf("zero cluster throughput must omit bandwidthSharePct, got %v", *out[1].BandwidthSharePct)
 	}
 }
 
 // TestServerTelemetrySamplesNeverSetsAgentOnlyFields covers serverTelemetrySamples' own documented
-// contract: bandwidthSharePct/watts/the interval fields never apply to the "server" entity and must stay
+// contract: bandwidthSharePct/the interval fields never apply to the "server" entity and must stay
 // unset (omitted), while cpuPct is still derived the same way agentTelemetrySamples derives its own.
 func TestServerTelemetrySamplesNeverSetsAgentOnlyFields(t *testing.T) {
 	base := time.Unix(2000, 0)
@@ -147,7 +120,7 @@ func TestServerTelemetrySamplesNeverSetsAgentOnlyFields(t *testing.T) {
 		t.Fatalf("cpuPct = %v, want 20 (1 CPU-second over 5s)", out[1].CPUPct)
 	}
 	for i, s := range out {
-		if s.BandwidthSharePct != nil || s.Watts != nil || s.FlowIntervalSeconds != 0 || s.ProbeIntervalSeconds != 0 {
+		if s.BandwidthSharePct != nil || s.FlowIntervalSeconds != 0 || s.ProbeIntervalSeconds != 0 {
 			t.Fatalf("sample %d: agent-only fields must stay unset for the server entity: %+v", i, s)
 		}
 	}

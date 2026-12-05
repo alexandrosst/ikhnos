@@ -140,7 +140,7 @@ func extract(t model.Topology) (vs map[string]ver, es map[string]edge, tr map[st
 		n.ClearObservation()
 		// Live readings, not facts about the node: each would make every recording a new version.
 		n.PodCount, n.Requested = nil, nil
-		n.CPUPressurePct, n.MemoryPressurePct, n.IOPressurePct, n.HostWatts = nil, nil, nil, nil
+		n.CPUPressurePct, n.MemoryPressurePct, n.IOPressurePct = nil, nil, nil
 		n.OomKillCount, n.LinkSaturation = nil, nil
 		n.SnatExhaustion, n.CpuFreqChangeCount, n.ThermalTripCount = 0, 0, 0
 		put("node", n.ID, n.Name, string(n.Status), n.ClusterID, n)

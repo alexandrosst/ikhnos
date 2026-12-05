@@ -123,7 +123,7 @@ func TestFusionIkhnosSelfDashboardShowsEverythingTheServerWrites(t *testing.T) {
 	exported := map[string]bool{}
 	for _, n := range []string{fusionapi.SelfRSSBytes, fusionapi.SelfGoroutines, fusionapi.SelfCPUPercent, fusionapi.SelfConnectedAgents, fusionapi.SelfFlowIngestBps,
 		fusionapi.SelfModelCacheHit, fusionapi.SelfGCPauseMs, fusionapi.AgentSelfRSSBytes, fusionapi.AgentSelfGoroutines, fusionapi.AgentSelfCPUPercent,
-		fusionapi.AgentSelfBandwidth, fusionapi.AgentSelfWatts, fusionapi.AgentSelfFlowInterval, fusionapi.AgentSelfProbeInterval} {
+		fusionapi.AgentSelfBandwidth, fusionapi.AgentSelfFlowInterval, fusionapi.AgentSelfProbeInterval} {
 		exported[n] = true
 	}
 	provisioned := map[string]bool{}

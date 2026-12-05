@@ -83,14 +83,8 @@ func TestSelfTelemetryEndpointShapeAndRBAC(t *testing.T) {
 	if _, has := first["cpuPct"]; has {
 		t.Fatalf("the first sample must omit cpuPct, got %v", first)
 	}
-	if _, has := first["watts"]; has {
-		t.Fatalf("no node in this cluster ever reported host_watts: watts must be omitted, got %v", first)
-	}
 	if _, has := first["bandwidthSharePct"]; has {
 		t.Fatalf("no flow collector has reported LinkSaturation for this cluster: bandwidthSharePct must be omitted, got %v", first)
-	}
-	if _, has := first["ikhnosWattsEstimate"]; has {
-		t.Fatalf("ikhnosWattsEstimate is deferred in this pass and must always be omitted, got %v", first)
 	}
 	second := samples[1].(map[string]any)
 	if pct, ok := second["cpuPct"].(float64); !ok || pct != 10 {

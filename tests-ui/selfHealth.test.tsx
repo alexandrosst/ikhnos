@@ -51,19 +51,19 @@ describe('fieldEverReported / latestDefined', () => {
   const e = agent({
     samples: [
       { t: '2026-01-01T00:00:00Z', rssBytes: 1, goroutines: 1 },
-      { t: '2026-01-01T00:00:30Z', rssBytes: 2, goroutines: 2, watts: 12.5 },
+      { t: '2026-01-01T00:00:30Z', rssBytes: 2, goroutines: 2, cpuPct: 12.5 },
       { t: '2026-01-01T00:01:00Z', rssBytes: 3, goroutines: 3 },
     ],
   })
   test('fieldEverReported is true as soon as ANY sample carried it, not just the latest one', () => {
-    expect(fieldEverReported(e, 'watts')).toBe(true)
+    expect(fieldEverReported(e, 'cpuPct')).toBe(true)
   })
   test('fieldEverReported is false when no sample ever carried it', () => {
     expect(fieldEverReported(e, 'bandwidthSharePct')).toBe(false)
-    expect(fieldEverReported(e, 'ikhnosWattsEstimate')).toBe(false)
+    expect(fieldEverReported(e, 'connectedAgents')).toBe(false)
   })
   test('latestDefined skips back past a trailing sample where the field is momentarily missing', () => {
-    expect(latestDefined(e, 'watts')).toBe(12.5)
+    expect(latestDefined(e, 'cpuPct')).toBe(12.5)
   })
   test('latestDefined is undefined when no sample ever carried the field', () => {
     expect(latestDefined(e, 'bandwidthSharePct')).toBeUndefined()

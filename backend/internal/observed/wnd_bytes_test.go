@@ -84,7 +84,7 @@ func TestDependencyStatsIncludeRcvWndBytes(t *testing.T) {
 // TestDependencyStatsOmitRcvWndBytesWhenNeverSampled guards the other side of the same fix: a dependency
 // that has never carried a single real window sample (conntrack-only, or no eBPF snapshot has run yet)
 // must report nil, never a fabricated 0 - the same "absence must never read as a measured zero" rule this
-// codebase already applies to RAPL energy/OOM-kill count/loss percent.
+// codebase already applies to OOM-kill count/loss percent.
 func TestDependencyStatsOmitRcvWndBytesWhenNeverSampled(t *testing.T) {
 	now := time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
 	x, y := "a/Deployment/x", "a/Deployment/y"

@@ -61,8 +61,7 @@ func selfMetricsOf(srv *landscape.SelfReading, agents []landscape.SelfReading, n
 	for id, a := range newest {
 		out.Clusters = append(out.Clusters, fusionapi.ClusterSelf{Cluster: id, SelfSample: fusionapi.SelfSample{
 			RSSBytes: a.Sample.RSSBytes, Goroutines: a.Sample.Goroutines, CPUPercent: a.Sample.CPUPct,
-			BandwidthSharePercent: a.Sample.BandwidthSharePct, Watts: a.Sample.Watts,
-			FlowIntervalSeconds: a.Sample.FlowIntervalSeconds, ProbeIntervalSeconds: a.Sample.ProbeIntervalSeconds}})
+			BandwidthSharePercent: a.Sample.BandwidthSharePct, FlowIntervalSeconds: a.Sample.FlowIntervalSeconds, ProbeIntervalSeconds: a.Sample.ProbeIntervalSeconds}})
 	}
 	return out
 }

@@ -1927,7 +1927,6 @@ export interface Node {
   memoryPressurePct?: number
   ioPressurePct?: number
   oomKillCount?: number
-  hostWatts?: number
   linkSaturation?: LinkSaturation[]
   snatExhaustion?: number
   cpuFreqChangeCount?: number
@@ -2572,8 +2571,6 @@ export interface SelfTelemetrySample {
   goroutines: number
   cpuPct?: number
   bandwidthSharePct?: number
-  watts?: number
-  ikhnosWattsEstimate?: number
   flowIntervalSeconds?: number
   probeIntervalSeconds?: number
   connectedAgents?: number
