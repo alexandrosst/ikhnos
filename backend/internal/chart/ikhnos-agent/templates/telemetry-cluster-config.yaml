@@ -122,14 +122,17 @@
      and decides what stays at all (Kepler's node-identity transform for metrics/infra only; the scope filter -
      shared or per-kind), so that everything after it only ever works on data that is kept (replaying 60k records
      of which 98% are out of scope took 2.7 s of CPU with redaction ahead of the filter, 0.9 s with the filter first)
-     and so that no redaction pattern can ever change the namespace the scope reads; then the shared
-     resourcedetection/redaction pair (if
-     enabled), then sampling (traces only), then the extraProcessorNames escape hatch (every pipeline), then -
+     and so that no redaction pattern can ever change the namespace the scope reads; then resourcedetection (infrastructure
+     pipelines only) and redaction (if enabled), then sampling (traces only), then the extraProcessorNames escape hatch (every pipeline), then -
      traces only - extraTracesProcessorNames as well (tail_sampling and anything else that isn't a valid
      metrics/logs processor, see the values.yaml comment on it), then batch always last. */}}
+{{- /* $commonMid is what every pipeline runs there (redaction); $infraMid adds resourcedetection, which describes this
+       collector's own environment and so belongs only on what the collector itself observes, never on what an application
+       pushes or exposes (see agent.telemetryResourceDetectionYAML). */ -}}
 {{- $commonMid := list }}
-{{- if .Values.telemetry.processors.resourceDetection.enabled }}{{ $commonMid = append $commonMid "resourcedetection" }}{{ end }}
 {{- if .Values.telemetry.processors.redaction.enabled }}{{ $commonMid = append $commonMid "redaction" }}{{ end }}
+{{- $infraMid := $commonMid }}
+{{- if .Values.telemetry.processors.resourceDetection.enabled }}{{ $infraMid = prepend $commonMid "resourcedetection" }}{{ end }}
 {{- $extraNames := .Values.telemetry.processors.extraProcessorNames }}
 {{- $tail := include "agent.telemetryTailProcessors" . | fromJsonArray }}
 
@@ -146,7 +149,7 @@
 {{- $nodeJobs := list }}
 {{- if .Values.telemetry.energy.metrics.enabled }}{{ $nodeJobs = append $nodeJobs (ternary "kepler" "energy-existing" (eq .Values.telemetry.energy.metrics.source "bundle-kepler")) }}{{ end }}
 {{- if $acc.enabled }}{{ $nodeJobs = append $nodeJobs $accJob }}{{ end }}
-{{- $procInfra = concat $procInfra $afterK8s $commonMid $extraNames (ternary (list "transform/node_series") (list) (not (empty $nodeJobs))) (list "transform/ikhnos_source_infra") $tail }}
+{{- $procInfra = concat $procInfra $afterK8s $infraMid $extraNames (ternary (list "transform/node_series") (list) (not (empty $nodeJobs))) (list "transform/ikhnos_source_infra") $tail }}
 
 {{- /* transform/otlp_identity: first in every pipeline fed by the OTLP receiver, ahead of k8sattributes - see its definition. */ -}}
 {{- $procScrape := list "memory_limiter" "k8sattributes" }}
@@ -165,7 +168,7 @@
 {{- if $infraEventConditions }}{{ $procLogsInfra = append $procLogsInfra "filter/scope_infra_events" }}{{ end }}
 {{- $procLogsInfra = append $procLogsInfra "transform/k8s_events" }}
 {{- if include "agent.telemetryShareWatches" . }}{{ $procLogsInfra = append $procLogsInfra "k8sattributes" }}{{ end }}
-{{- $procLogsInfra = concat $procLogsInfra $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_logs_infra") $tail }}
+{{- $procLogsInfra = concat $procLogsInfra $afterK8s $infraMid $extraNames (list "transform/ikhnos_source_logs_infra") $tail }}
 
 {{- $procLogsApp := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
 {{- if $alConditions }}{{ $procLogsApp = append $procLogsApp $alProcessor }}{{ end }}

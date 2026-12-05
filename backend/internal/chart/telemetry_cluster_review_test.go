@@ -312,8 +312,8 @@ func TestScopeFilterRunsBeforeRedactionInEveryAppPipeline(t *testing.T) {
 		if f != idx["k8sattributes"]+1 {
 			t.Errorf("%s: the scope filter must directly follow k8sattributes, got %v", name, procs)
 		}
-		if f > idx["redaction"] || f > idx["resourcedetection"] {
-			t.Errorf("%s: scope filter runs after redaction/resourcedetection: %v", name, procs)
+		if f > idx["redaction"] {
+			t.Errorf("%s: scope filter runs after redaction: %v", name, procs)
 		}
 	}
 }

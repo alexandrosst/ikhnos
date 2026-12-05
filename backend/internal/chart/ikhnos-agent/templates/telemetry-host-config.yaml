@@ -213,6 +213,12 @@ data:
       resource/node:
         attributes:
           - {key: k8s.node.name, value: "${env:NODE_NAME}", action: upsert}
+          {{- if .Values.telemetry.processors.resourceDetection.enabled }}
+          # The host this collector observes is the node: what resource detection's system detector cannot say, since
+          # this pod is not on the host network and its hostname is the pod's own (agent.telemetryResourceDetectionYAML
+          # turns that off). Inserted, so a record that names its host keeps it.
+          - {key: host.name, value: "${env:NODE_NAME}", action: insert}
+          {{- end }}
       {{- include "agent.telemetryResourceDetectionYAML" . | nindent 6 }}
       {{- include "agent.telemetryRedactionYAML" . | nindent 6 }}
       {{- with .Values.telemetry.processors.extraProcessors }}

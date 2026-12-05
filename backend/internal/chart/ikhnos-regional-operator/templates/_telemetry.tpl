@@ -12,15 +12,6 @@ memory_limiter:
   spike_limit_percentage: {{ .Values.processors.memoryLimiter.spikeLimitPercentage }}
 {{- end -}}
 
-{{- define "operator.resourceDetectionYAML" -}}
-{{- if .Values.processors.resourceDetection.enabled }}
-resourcedetection:
-  detectors: {{ .Values.processors.resourceDetection.detectors | toJson }}
-  timeout: {{ .Values.processors.resourceDetection.timeout | quote }}
-  override: true
-{{- end }}
-{{- end -}}
-
 {{- define "operator.redactionYAML" -}}
 {{- if .Values.processors.redaction.enabled }}
 redaction:

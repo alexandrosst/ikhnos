@@ -334,8 +334,9 @@ func TestTelemetryProcessorOrderMatchesSpec(t *testing.T) {
 	// The scope filter right after k8sattributes: redaction and detection then only ever work on what is kept, and no
 	// redaction pattern can alter the namespace the scope reads.
 	// transform/service_name after the filter, for the same reason, and before anything a person adds. transform/otlp_identity
-	// ahead of k8sattributes, which would otherwise keep the identity a sender wrote.
-	want := []any{"memory_limiter", "transform/otlp_identity", "k8sattributes", "filter/scope", "transform/service_name", "resourcedetection", "redaction", "probabilistic_sampler", "transform/ikhnos_source_traces", "resource/ikhnos", "batch"}
+	// ahead of k8sattributes, which would otherwise keep the identity a sender wrote. No resourcedetection, though it is on:
+	// it describes the collector's environment, not an application's.
+	want := []any{"memory_limiter", "transform/otlp_identity", "k8sattributes", "filter/scope", "transform/service_name", "redaction", "probabilistic_sampler", "transform/ikhnos_source_traces", "resource/ikhnos", "batch"}
 	if len(got) != len(want) {
 		t.Fatalf("traces processors = %v, want %v", got, want)
 	}

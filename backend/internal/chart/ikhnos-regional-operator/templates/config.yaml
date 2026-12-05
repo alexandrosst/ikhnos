@@ -1,11 +1,12 @@
 {{- include "operator.validate" . -}}
-{{/* Processor chains per pipeline: memory_limiter always first, then resourcedetection/redaction (if
-     enabled), then - traces only - sampling, then the extraProcessorNames escape hatch (every pipeline),
-     then - traces only - extraTracesProcessorNames as well, then batch always last. Same ordering
-     discipline as ikhnos-agent's telemetry-cluster-config.yaml, minus k8sattributes and any scope
-     filter - this chart has neither, see values.yaml's own comment on why. */}}
+{{/* Processor chains per pipeline: memory_limiter always first, then redaction (if enabled), then - traces
+     only - sampling, then the extraProcessorNames escape hatch (every pipeline), then - traces only -
+     extraTracesProcessorNames as well, then batch always last. Same ordering discipline as ikhnos-agent's
+     telemetry-cluster-config.yaml, minus k8sattributes and any scope filter - this chart has neither, see
+     values.yaml's own comment on why - and minus resourcedetection: what it detects is this operator's own
+     environment, which describes nothing of what the operator relays from other clusters
+     (processors.resourceDetection is accepted and ignored). */}}
 {{- $commonMid := list }}
-{{- if .Values.processors.resourceDetection.enabled }}{{ $commonMid = append $commonMid "resourcedetection" }}{{ end }}
 {{- if .Values.processors.redaction.enabled }}{{ $commonMid = append $commonMid "redaction" }}{{ end }}
 {{- $extraNames := .Values.processors.extraProcessorNames }}
 
@@ -97,7 +98,6 @@ data:
 
     processors:
       {{- include "operator.memoryLimiterYAML" . | nindent 6 }}
-      {{- include "operator.resourceDetectionYAML" . | nindent 6 }}
       {{- include "operator.redactionYAML" . | nindent 6 }}
       {{- include "operator.probabilisticSamplerYAML" . | nindent 6 }}
       {{- with .Values.processors.extraProcessors }}

@@ -189,14 +189,14 @@ func TestRegionalOperatorProcessorOrderMatchesSpec(t *testing.T) {
 
 	metrics, _ := pipelines["metrics"].(map[string]any)
 	gotMetrics := toStrings(metrics["processors"])
-	wantMetrics := []string{"memory_limiter", "resourcedetection", "redaction", "filter/drop_debug", "resource/operator", "batch"}
+	wantMetrics := []string{"memory_limiter", "redaction", "filter/drop_debug", "resource/operator", "batch"}
 	if strings.Join(gotMetrics, ",") != strings.Join(wantMetrics, ",") {
 		t.Fatalf("metrics processors = %v, want %v", gotMetrics, wantMetrics)
 	}
 
 	traces, _ := pipelines["traces"].(map[string]any)
 	gotTraces := toStrings(traces["processors"])
-	wantTraces := []string{"memory_limiter", "resourcedetection", "redaction", "probabilistic_sampler", "filter/drop_debug", "tail_sampling", "resource/operator", "batch"}
+	wantTraces := []string{"memory_limiter", "redaction", "probabilistic_sampler", "filter/drop_debug", "tail_sampling", "resource/operator", "batch"}
 	if strings.Join(gotTraces, ",") != strings.Join(wantTraces, ",") {
 		t.Fatalf("traces processors = %v, want %v", gotTraces, wantTraces)
 	}

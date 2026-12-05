@@ -312,6 +312,9 @@ processors:
     checkInterval: 1s
     limitPercentage: 80
     spikeLimitPercentage: 20
+  # Accepted and ignored. Resource detection describes the environment of the collector that runs it: here the operator's
+  # own pod, which none of the data it relays from other clusters comes from. With it, every record arriving from an agent
+  # took the operator pod's host.name and os.* (override) or gained them (without), naming a machine it never ran on.
   resourceDetection:
     enabled: false
     detectors: [env, system]

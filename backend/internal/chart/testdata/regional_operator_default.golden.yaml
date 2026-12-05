@@ -52,7 +52,6 @@ data:
         limit_percentage: 80
         spike_limit_percentage: 20
       
-      
       redaction:
         allow_all_keys: true
         blocked_key_patterns: [".*token.*",".*password.*",".*secret.*",".*api[_-]?key.*",".*authorization.*",".*cookie.*"]
@@ -168,7 +167,7 @@ spec:
         
       annotations:
         linkerd.io/inject: disabled
-        checksum/config: 59a664073a9c2a0731f7be030ef4bae564e53ee10319197bf144acf4a1780581
+        checksum/config: f0dfd6cedbaa167d555c1a7437cc29a4a8d71f4d479a917933c59fe6864a5589
     spec:
       serviceAccountName: op-regional-operator
       automountServiceAccountToken: false

@@ -73,7 +73,7 @@ Recording an address does not change a source cluster that is already configured
 
 ## What's rendered
 
-The `ikhnos-regional-operator` chart's processor pipeline follows the exact ordering discipline `ikhnos-agent`'s telemetry collectors already use — `memory_limiter` always first, `resourcedetection`/`redaction` next if enabled, signal-specific processors (`probabilistic_sampler` for traces below 100%), the `extraProcessorNames` escape hatch, `batch` always last — so the same processor-editing UI the agent's telemetry panel already has works for this chart completely unmodified. The one deliberate omission is `k8sattributes` and any namespace scope filter: a regional operator never watches a Kubernetes object graph of its own, so there is nothing for either of those to attach identity from.
+The `ikhnos-regional-operator` chart's processor pipeline follows the exact ordering discipline `ikhnos-agent`'s telemetry collectors already use — `memory_limiter` always first, `redaction` next if enabled, signal-specific processors (`probabilistic_sampler` for traces below 100%), the `extraProcessorNames` escape hatch, `resource/operator`, `batch` always last — so the same processor-editing UI the agent's telemetry panel already has works for this chart completely unmodified. The deliberate omissions are `k8sattributes` and any namespace scope filter, since a regional operator never watches a Kubernetes object graph of its own, so there is nothing for either of those to attach identity from; and `resourcedetection` (`processors.resourceDetection` is accepted and ignored), since it would stamp the operator pod's own host and environment on data that comes from other clusters.
 
 ## Identity and labels on what it forwards
 

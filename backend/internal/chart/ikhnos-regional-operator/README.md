@@ -229,9 +229,11 @@ policy**: the egress policy always lets DNS through to kube-dns/CoreDNS and Node
 - **`export.queue`** — retry window, queue size, the largest request (`maxRequestBytes`) and the opt-in persistent queue, described above.
 - **`selfMetrics`** — the collector's own metrics, on by default, described above.
 - **`podDisruptionBudget`** — with more than one replica, a budget of `maxUnavailable` (1), and upgrades replace one pod at a time.
-- **`processors`** — `memory_limiter`, `batch` sizes, `resourceDetection`, `redaction`, trace sampling and the
+- **`processors`** — `memory_limiter`, `batch` sizes, `redaction`, trace sampling and the
   `extraProcessors`/`extraProcessorNames` escape hatch, deliberately the same shape as
   `ikhnos-agent`'s `telemetry.processors` so the same processor-editing UI drives both charts unmodified.
+  `resourceDetection` is accepted and ignored: it would describe the operator's own pod, which none of the data it
+  relays comes from.
 
 ## Removing it
 

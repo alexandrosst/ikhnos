@@ -507,13 +507,22 @@ memory_limiter:
      pipeline processor lists in telemetry-host-config.yaml/telemetry-cluster-config.yaml only reference
      this by name when it's actually enabled, so a disabled call site never needs to guard this itself.
      timeout guards against an unreachable cloud metadata endpoint blocking the pipeline indefinitely - see
-     the detectors list in values.yaml for why cloud detectors aren't in the default set. */}}
+     the detectors list in values.yaml for why cloud detectors aren't in the default set.
+     What it detects is the environment of the COLLECTOR, so it only ever adds what a record lacks (override: false):
+     with override the collector's own host.name and os.* replaced whatever a record said about itself. The system
+     detector's host.name is turned off: neither collector runs on the host network, so it would be the collector POD's
+     name, which names nothing any record is about. The host collector puts the node's name there instead (resource/node,
+     from NODE_NAME), and the cluster collector runs this only in its infrastructure pipelines, never on what applications
+     push or expose, whose environment is their own. */}}
 {{- define "agent.telemetryResourceDetectionYAML" -}}
 {{- if .Values.telemetry.processors.resourceDetection.enabled }}
 resourcedetection:
   detectors: {{ .Values.telemetry.processors.resourceDetection.detectors | toJson }}
   timeout: {{ .Values.telemetry.processors.resourceDetection.timeout | quote }}
-  override: true
+  override: false
+  system:
+    resource_attributes:
+      host.name: {enabled: false}
 {{- end }}
 {{- end -}}
 

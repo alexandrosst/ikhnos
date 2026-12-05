@@ -659,7 +659,10 @@ telemetry:
     # itself runs in. Cloud-provider detectors (ec2/gcp/azure, ...) are NOT in the default list below -
     # they make real network calls to cloud metadata endpoints, which a locked-down
     # networkPolicy.telemetryEgress below would need to separately allow. Add them yourself if you need
-    # them.
+    # them. It describes the collector's environment, so it only adds what a record lacks, never replaces what a record
+    # says about itself; it runs on what the collectors observe themselves (the host collector's pipelines, the cluster
+    # collector's cluster-state, event and exporter scrapes), not on what applications push or expose. The system
+    # detector's host.name is off (it would be the collector pod's name); the host collector sets host.name to the node.
     resourceDetection:
       enabled: false
       detectors: [env, system]
