@@ -267,7 +267,9 @@ export default function AgentsPage() {
                 <h2 className="text-sm font-medium text-nb-300">{openAgent.name}</h2>
                 <LinkButton tone="quiet" className="text-xs" onClick={() => setOpen(null)}>Close</LinkButton>
               </div>
-              <AgentDetail agent={openAgent} extras={extrasOf(rawAgents, openAgent.id)} canConsent={canConsent} onRevoke={canAdminister && connected && openAgent.status === 'approved' ? () => setRevoking(openAgent) : undefined} />
+              {/* Keyed by the agent: the panels inside keep what is being edited (a level, a timeline) in their own state, and without a key a click
+                  on another agent in the map would hand that state to it, so Save would write one agent's draft to the other. */}
+              <AgentDetail key={openAgent.id} agent={openAgent} extras={extrasOf(rawAgents, openAgent.id)} canConsent={canConsent} onRevoke={canAdminister && connected && openAgent.status === 'approved' ? () => setRevoking(openAgent) : undefined} />
             </Card>
           )}
         </>

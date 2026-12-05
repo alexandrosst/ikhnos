@@ -1,5 +1,5 @@
 import { History, UserRound } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ICON_SM, LinkButton, SectionLabel, SkeletonLines } from '@/components/ui/primitives'
 import { api, type Timeline } from '@/lib/api'
 import { kindLabel } from '@/lib/history'
@@ -25,6 +25,23 @@ export default function EntityHistory({ kind, id }: { kind: string; id: string }
   const status = useServer((s) => s.status)
   const [tl, setTl] = useState<Timeline | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'none' | 'error'>('idle')
+  // Each read takes a number and only the newest may write its answer, so a slow read about one record (or one organisation) that comes back
+  // after the panel moved on cannot put that record's timeline under the one now shown.
+  const newest = useRef(0)
+  const org = useServer((s) => s.orgId)
+  const subject = `${org ?? ''}|${kind}|${id}`
+  const [shown, setShown] = useState(subject)
+  if (shown !== subject) {
+    // Adjusting state while rendering, the documented way to follow a prop: a timeline belongs to the record it was read for, so another
+    // record starts again from the button instead of showing the last one's history under its name.
+    setShown(subject)
+    setTl(null)
+    setState('idle')
+  }
+  // A read still out for the record left behind is no longer the newest, so it is dropped when it comes back.
+  useEffect(() => {
+    newest.current++
+  }, [subject])
 
   // Offered only when the server keeps a graph (and it is ready); a failed read means not offered.
   const storage = useLoad((c) => api.storage(c), { enabled: status === 'connected', failure: 'Could not read where history is kept.' }).data
@@ -32,11 +49,15 @@ export default function EntityHistory({ kind, id }: { kind: string; id: string }
   if (!enabled || !HISTORY_KINDS.has(kind)) return null
 
   const load = async () => {
+    const mine = ++newest.current
     setState('loading')
     try {
-      setTl(await api.timeline(conn, kind, id))
+      const next = await api.timeline(conn, kind, id)
+      if (mine !== newest.current) return
+      setTl(next)
       setState('idle')
     } catch (e) {
+      if (mine !== newest.current) return
       setState((e as { status?: number }).status === 404 ? 'none' : 'error')
     }
   }
