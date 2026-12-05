@@ -2383,6 +2383,7 @@ export interface Resource {
   queries?: QueryResult[]
   topology?: ResourceTopology
   applications?: AppRef[]
+  errors?: Record<string, string>
 }
 
 export interface ResourceTopology {

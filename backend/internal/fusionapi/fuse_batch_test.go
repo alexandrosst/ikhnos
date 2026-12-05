@@ -865,10 +865,11 @@ func TestTheMetricViewsOfAllTheResourcesAreOneRead(t *testing.T) {
 			t.Fatalf("%s: %d reads: %v", tc.name, len(asked), asked)
 		}
 		if tc.fail == http.StatusInternalServerError {
-			// Each resource reports the failure, as when its own reads failed so (the answer says it once); none carries a
-			// series.
+			// Each resource reports the failure, as when its own reads failed so (the answer says it once, naming them); none
+			// carries a series.
 			if got.Sources[SignalMetrics] != SourceError || len(got.Warnings) != 1 ||
-				got.Warnings[0] != "metrics: Prometheus had a problem answering (status 500)" || len(got.Resources[0].Metrics) != 0 {
+				got.Warnings[0] != "metrics: Prometheus had a problem answering (status 500) (resources r1, r2)" || len(got.Resources[0].Metrics) != 0 ||
+				got.Resources[1].Errors[SignalMetrics] != "Prometheus had a problem answering (status 500)" {
 				t.Fatalf("%s: %v %v", tc.name, got.Sources, got.Warnings)
 			}
 			continue

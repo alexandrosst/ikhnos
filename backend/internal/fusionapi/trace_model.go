@@ -65,6 +65,9 @@ type Resource struct {
 	Topology *ResourceTopology `json:"topology,omitempty"`
 	// Applications are the ikhnos applications the resource is part of (fused reads; see focus.go).
 	Applications []AppRef `json:"applications,omitempty"`
+	// Errors says, by part (metrics, contextLogs), why this resource's own read of it failed, so that a resource whose read
+	// failed is not taken for one that had nothing to read (a fused read; the warnings name the resources too).
+	Errors map[string]string `json:"errors,omitempty"`
 }
 
 // Trace is one trace as Tempo has it: its spans in start order, and the resources behind them.

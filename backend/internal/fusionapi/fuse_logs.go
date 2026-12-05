@@ -246,8 +246,8 @@ func (r *fuseRun) contextLogsAtOnce() (rest []*Resource) {
 	lines, err := r.c.lokiRaw(r.ctx, r.s, q, true, r.window, limit)
 	release()
 	if err != nil && !batchRefused(err) {
-		for range batch {
-			r.warn(SourceContextLogs, err)
+		for _, res := range batch {
+			r.resourceFailed(SourceContextLogs, res, err)
 		}
 		return rest
 	}

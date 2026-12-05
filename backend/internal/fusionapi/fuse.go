@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -182,6 +183,7 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 	if err := callerGone(ctx); err != nil {
 		return nil, err
 	}
+	run.failureWarnings()
 	f := run.f
 	cuts := spanCuts{metrics: opts.Metrics, queries: len(opts.PromQL) > 0 && opts.PromQLSpans, metricsPad: opts.SpanPad, queriesPad: opts.SpanPad}
 	if f.SpanMetricsOmitted = attachToSpans(f, opts, cuts); f.SpanMetricsOmitted > 0 {
@@ -214,6 +216,10 @@ type fuseRun struct {
 	// are the caller's queries' (promql_pad, promql_step), the same unless asked otherwise.
 	window, qwin TimeRange
 	step, qstep  time.Duration
+
+	// failed is, per part and per error, the keys of the resources whose own read of that part failed so (resourceFailed); the
+	// warnings name them once the joins are done (failureWarnings).
+	failed map[string]map[string][]string
 
 	sem chan struct{} // bounds the store reads of all the joins together (fuseConcurrency)
 	wg  sync.WaitGroup
@@ -364,6 +370,49 @@ func (r *fuseRun) warn(signal string, err error) {
 	r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("%s: %v", signal, err))
 }
 
+// resourceFailed records that a part of one resource failed: the part's source as warn does, the error on the resource itself
+// (Resource.Errors), so that a resource whose read failed does not look like one that had nothing, and its key for the warning.
+func (r *fuseRun) resourceFailed(signal string, res *Resource, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.f.Sources[signal] = sourceState(err)
+	if res.Errors == nil {
+		res.Errors = map[string]string{}
+	}
+	msg := err.Error()
+	res.Errors[signal] = msg
+	if r.failed == nil {
+		r.failed = map[string]map[string][]string{}
+	}
+	if r.failed[signal] == nil {
+		r.failed[signal] = map[string][]string{}
+	}
+	r.failed[signal][msg] = append(r.failed[signal][msg], res.Key)
+}
+
+// failureWarnings adds one warning per part and error that resources failed with, naming the resources.
+func (r *fuseRun) failureWarnings() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, signal := range slices.Sorted(maps.Keys(r.failed)) {
+		for _, msg := range slices.Sorted(maps.Keys(r.failed[signal])) {
+			keys := uniqueInOrder(r.failed[signal][msg])
+			sortResourceKeys(keys)
+			r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("%s: %s (resources %s)", signal, msg, strings.Join(keys, ", ")))
+		}
+	}
+}
+
+// sortResourceKeys sorts resource keys (r1, r2 ... r10) by their number, as the resources are listed.
+func sortResourceKeys(keys []string) {
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) < len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+}
+
 // note adds a warning.
 func (r *fuseRun) note(format string, a ...any) {
 	r.mu.Lock()
@@ -401,12 +450,12 @@ func (r *fuseRun) forEach(resources []*Resource, signal string, fn func(*Resourc
 		r.start(func() {
 			release, err := acquire(r.ctx, r.sem)
 			if err != nil {
-				r.warn(signal, err)
+				r.resourceFailed(signal, res, err)
 				return
 			}
 			defer release()
 			if err := fn(res); err != nil {
-				r.warn(signal, err)
+				r.resourceFailed(signal, res, err)
 			}
 		})
 	}

@@ -180,7 +180,8 @@
     "logs": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "Fused with context_logs: lines this resource wrote around the trace that carry no trace id, oldest first."}, "logsTruncated": {"type": "boolean"},
     "queries": {"type": "array", "items": {"$ref": "#/components/schemas/QueryResult"}, "description": "Fused with promql: your queries that name ${service} and the like, evaluated for this resource over the trace's window."},
     "topology": {"$ref": "#/components/schemas/ResourceTopology"},
-    "applications": {"type": "array", "description": "Fused: the ikhnos applications this resource is part of.", "items": {"$ref": "#/components/schemas/AppRef"}}}},
+    "applications": {"type": "array", "description": "Fused: the ikhnos applications this resource is part of.", "items": {"$ref": "#/components/schemas/AppRef"}},
+    "errors": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Fused: why this resource's own read of a part failed, by part (`metrics`, `contextLogs`), so that it is not taken for a resource with nothing to read. Absent when every read of it went through."}}},
   "AppRef": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}},
   "ClusterName": {"type": "object", "description": "A cluster by its id, which the telemetry carries, and the name it was given in ikhnos (absent when ikhnos knows none).", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}},
   "FusedContext": {"type": "object", "description": "What the trace is part of, by id and name, where ikhnos knows them; only what you may see.", "properties": {

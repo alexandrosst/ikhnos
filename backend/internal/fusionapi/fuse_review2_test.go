@@ -163,3 +163,46 @@ func TestPastThePointBudgetTheLaterSpansCarryNoSeries(t *testing.T) {
 		t.Fatalf("the budget is said %d times: %v", said, got.Warnings)
 	}
 }
+
+// A resource whose own read failed carries why, by part, so that it is not taken for one with nothing to read; the warning
+// names the resources that failed, and a resource that was read is left without errors.
+func TestAResourceWhoseReadFailedSaysSo(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tempoTrace()) }
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		// (The read of every view at once is refused for what it is, so that each view is read on its own.)
+		switch q := formOf(r).Get("query"); {
+		case strings.Contains(q, " or "):
+			http.Error(w, `{"error":"too long"}`, http.StatusBadRequest)
+			return
+		case strings.Contains(q, "billing"):
+			http.Error(w, `{"error":"boom"}`, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{}}})
+	}
+	f.loki = func(w http.ResponseWriter, r *http.Request) { http.Error(w, "down", http.StatusInternalServerError) }
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Metrics: true, ContextLogs: true, MetricViews: MetricViews{App: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cart, billing *Resource
+	for _, res := range got.Resources {
+		switch res.Service {
+		case "cart":
+			cart = res
+		case "billing":
+			billing = res
+		}
+	}
+	if billing.Errors[SignalMetrics] == "" || billing.Errors[SourceContextLogs] == "" {
+		t.Fatalf("billing's failures are not on it: %v", billing.Errors)
+	}
+	if _, failed := cart.Errors[SignalMetrics]; failed || cart.Errors[SourceContextLogs] == "" {
+		t.Fatalf("cart: %v", cart.Errors)
+	}
+	all := strings.Join(got.Warnings, "\n")
+	if !strings.Contains(all, "metrics: ") || !strings.Contains(all, "(resources "+billing.Key+")") {
+		t.Fatalf("the warnings do not name the resource: %v", got.Warnings)
+	}
+}
