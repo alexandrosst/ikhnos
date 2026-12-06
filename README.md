@@ -48,13 +48,30 @@
   <sub>A sample landscape shown in ikhnos. The clusters and locations are made up.</sub>
 </p>
 
-ikhnos is a research project for seeing Kubernetes systems spread across cloud regions and edge sites. It brings cluster observations into one place, so you can explore services, machines, sites, and the links between them. Optional telemetry adds metrics, logs, and traces.
+ikhnos (ἴχνος, Greek for "trace" or "footprint") is a research project for seeing Kubernetes systems spread across cloud regions and edge sites. It brings cluster observations into one place, so you can explore services, machines, sites, and the links between them. Optional telemetry adds metrics, logs, and traces.
+
+## Design principles
+
+- **Read-only by default.** The agent reads the Kubernetes API and writes only its own identity, certificates and status. ikhnos does not deploy or move your workloads; an optional in-cluster controller that manages ikhnos's own agent is off until you turn it on.
+- **Outbound only.** The agent opens every connection to the server, over mutual TLS. The server needs no route into a cluster and never holds a kubeconfig.
+- **Narrow, never widen.** The observability intent sets what each part may observe, per cluster and per signal. Each layer can narrow it; widening it needs a person's approval.
+- **Scoped reads.** The FUSION API is read-only, and a token can be limited to signals, namespaces, clusters or applications.
+- **Honest data.** What was seen is shown as seen, what was declared as declared, and a guess as a guess. Missing data is named, not filled in.
 
 ## How it works
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs-site/static/img/readme/observability-intent-dark.svg">
+    <img alt="The ikhnos server holds the observability intent and keeps the topology and its history. Discovery agents in cloud, edge and far-edge clusters report the topology. Local operators send telemetry, directly or through regional operators, to FUSION, which keeps metrics, logs and traces behind one API" src="docs-site/static/img/readme/observability-intent-light.svg" width="900">
+  </picture>
+</p>
+
+ikhnos has two planes. The **control plane** is the server: it holds the observability intent and keeps the topology and its history. The **data plane** carries telemetry only: a local operator in each cluster collects the signals you chose and sends them to FUSION, directly or through a regional operator that gathers several clusters.
+
 You run an ikhnos server and install a small **agent** in each cluster you want to observe. The agent starts the connection to the server; the server does not connect into your cluster or receive a kubeconfig. You approve each new agent before it joins.
 
-The default setup is for observing clusters, not changing application workloads. The agent reads the Kubernetes information allowed by its installed access tier and updates its own identity Secret. Optional telemetry collectors and the controller need additional permissions; the controller is off unless you configure it. See the [permissions reference](docs-site/docs/architecture/permissions-reference.md) for details.
+The agent reads the Kubernetes information allowed by its installed access tier and updates its own identity Secret. Optional telemetry collectors and the controller need additional permissions. See the [permissions reference](docs-site/docs/architecture/permissions-reference.md) for details.
 
 **Observability intent** is the set of choices that says what each part may observe. It covers discovery and optional telemetry collection. You can start with discovery alone; metrics, logs, and traces stay off until enabled. [Read the plain-language explanation](https://alexandrosst.github.io/ikhnos/docs/learn/observability-intent).
 
@@ -66,13 +83,34 @@ The default setup is for observing clusters, not changing application workloads.
 - **Telemetry (optional):** metrics, logs, and traces collected through local or regional operators and stored by FUSION, the optional bundled Prometheus, Loki and Tempo. Grafana and a token-protected API provide ways to read the data.
 - **Team access:** accounts, roles, approval steps, and an audit trail.
 
-These features are still being developed. The project is pre-1.0; see [what has been tested, what has not, and what is not built](https://alexandrosst.github.io/ikhnos/docs/project/status-and-limits) before relying on it.
+## Status
+
+ikhnos is **pre-1.0**. It has been tested end to end on k3s, with real eBPF programs against real loopback traffic, and its FUSION stores run together in an end-to-end test. It has **not** been run on a production cluster or against a running service mesh; EKS, GKE and AKS are expected to work but are untested. Read [what has been tested, what has not, and what is not built](https://alexandrosst.github.io/ikhnos/docs/project/status-and-limits) before relying on it.
 
 ## Try it
 
-For a first run, follow [Your first hour](https://alexandrosst.github.io/ikhnos/docs/journey/). It covers the requirements, starting the server, connecting a cluster, and exploring the result.
+You need a Kubernetes cluster (1.25 or newer; k3s, kind and minikube are fine for a trial), `kubectl`, and Helm 3.8 or newer. The server chart is published to GitHub Container Registry, so there is nothing to build.
 
-If you already use Kubernetes and Helm, the [Quickstart](https://alexandrosst.github.io/ikhnos/docs/getting-started/quickstart) is the shorter route. It needs a Kubernetes cluster (1.25 or newer), `kubectl`, and Helm 3.8 or newer. The server chart is published to GitHub Container Registry, so you do not need to build it.
+```bash
+# 1. An address your agents can reach (a node's INTERNAL-IP is fine for a trial)
+kubectl get nodes -o wide
+
+# 2. Install the server (replace NODE_IP)
+helm install ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
+  --namespace ikhnos --create-namespace \
+  --set agent.service.type=NodePort \
+  --set agent.service.externalTrafficPolicy=Cluster \
+  --set agent.publicAddress=NODE_IP:30443
+
+# 3. Wait for the pod to be 1/1 Running (Ctrl+C), then read the first admin password
+kubectl -n ikhnos get pods -w
+kubectl -n ikhnos logs deployment/ikhnos-server | grep -A2 'First start'
+
+# 4. Open the UI at https://localhost:8080
+kubectl -n ikhnos port-forward service/ikhnos-server 8080:8080
+```
+
+Sign in as `admin`, choose a new password, then use **Connect a cluster**. The [Quickstart](https://alexandrosst.github.io/ikhnos/docs/getting-started/quickstart) explains each step, including the sealing key to keep, and [Your first hour](https://alexandrosst.github.io/ikhnos/docs/journey/) is a gentler walk-through.
 
 To look at the interface without installing a server, run its sample mode:
 
@@ -100,7 +138,7 @@ Open the address printed by Vite (usually `http://localhost:5173`). This mode us
 
 ikhnos is developed at the [NETMODE lab, NTUA](https://www.netmode.ntua.gr/). The code is early and the documentation will change as the project develops. Questions, issues, and contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The project is licensed under the [Apache License 2.0](LICENSE). See the [security policy](SECURITY.md) for vulnerability reports.
+The project is licensed under the [Apache License 2.0](LICENSE). Releases are signed with cosign. See the [security policy](SECURITY.md) for vulnerability reports.
 
 For development commands and the repository map, see the [developer guide](https://alexandrosst.github.io/ikhnos/docs/contributing/developer-guide). FUSION API examples are in [`examples/fusion`](examples/fusion); the [API reference](https://alexandrosst.github.io/ikhnos/docs/architecture/fusion-api) describes the available requests.
 
