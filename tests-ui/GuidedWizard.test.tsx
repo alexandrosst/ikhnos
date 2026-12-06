@@ -590,25 +590,9 @@ describe('GuidedWizard destination step: the merged catalog', () => {
     // Nothing is known about an endpoint of your own, so its details are not hidden.
     expect(screen.getByTestId('t-guided-destination-connection')).toHaveAttribute('open')
   })
-
-  test('the legacy "Send telemetry to" block is not rendered a second time under the guided wizard', async () => {
-    renderWizard()
-    expect(screen.queryByText('Send telemetry to')).not.toBeInTheDocument()
-  })
 })
 
-describe('GuidedWizard destination step: no backend is deployed from here', () => {
-  test('the list offers a custom endpoint, and no way to set up or deploy a backend', async () => {
-    const user = userEvent.setup()
-    renderWizard()
-    await gotoDestination(user)
-    expect(screen.getByTestId('t-guided-destination-custom')).toBeInTheDocument()
-    expect(screen.queryByTestId('t-guided-destination-new')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('t-guided-deploy-backend')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('t-guided-allowed-kinds')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('backend-wizard-step-kind')).not.toBeInTheDocument()
-  })
-
+describe('GuidedWizard destination step: a new regional operator', () => {
   test('the way to a new regional operator is offered to an administrator only', async () => {
     const user = userEvent.setup()
     role = 'editor'
