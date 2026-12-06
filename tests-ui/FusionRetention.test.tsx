@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { FusionRetentionCard, useFusionRetention } from '@/features/fusion/components/FusionRetention'
 import type { FusionRetention, FusionRetentionStore } from '@/lib/api'
-import { daysThatFit, formatBytes, formChanges, fullness, formError, GIB, initialForm, neededGiB, restartedBy, retentionVerdict, shortened, diskBar, fillsInDays, keptBar } from '@/features/fusion/lib/fusionRetention'
+import { daysThatFit, formatBytes, formChanges, fullness, fullnessAdvice, formError, GIB, initialForm, neededGiB, restartedBy, retentionVerdict, shortened, diskBar, fillsInDays, keptBar } from '@/features/fusion/lib/fusionRetention'
 
 /** The card as the Settings tab uses it: the hook reads, the card shows. */
 function Card({ state }: { state: string }) {
@@ -129,6 +129,17 @@ describe('a volume that is nearly full or cannot grow', () => {
     // Prometheus' own figure is its data, and it trims itself at its size limit: not a reason to warn
     expect(fullness({ ...base, usedSource: 'database', usedBytes: 9.8 * GIB })).toBeNull()
     expect(fullness({ ...base, usedBytes: undefined })).toBeNull()
+  })
+
+  test('on storage that is a directory on the node, the count is the node disk\'s, and is a share of that disk, not of the size asked for', () => {
+    // 51.7 GiB used of a 200 GiB node disk, by everything on it: over five times the 10 GiB asked for, and nowhere near full.
+    const local = store({ usedSource: 'node', usedBytes: 51.7 * GIB, diskBytes: 200 * GIB, sizeNotEnforced: true })
+    expect(fullness(local)).toBeNull()
+    expect(diskBar(local)).toEqual({ pct: (51.7 / 200) * 100, tone: 'ok', text: '51.7 GiB of 200 GiB' })
+    expect(fullness({ ...local, usedBytes: 192 * GIB })).toEqual({ level: 'critical', pct: 96 })
+    expect(fullnessAdvice({ ...local, usedBytes: 192 * GIB })).toMatch(/^The node disk Loki writes to is 96% full and it may stop accepting data\. Free space on that node/)
+    // A volume's own filesystem is a little smaller than what was asked for; the kubelet's size of it is what the use is a share of.
+    expect(fullness(store({ usedSource: 'volume', usedBytes: 9 * GIB, diskBytes: 9.4 * GIB }))).toEqual({ level: 'critical', pct: 96 })
   })
 
   test('the most days that fit a fixed volume', () => {

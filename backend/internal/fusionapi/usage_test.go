@@ -31,12 +31,19 @@ prometheus_tsdb_something_else 99
 }
 
 func TestVolumeUsageReadsTheKubeletsNumbersByClaim(t *testing.T) {
-	var asked string
+	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked = formOf(r).Get("query")
-		w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[
+		q := formOf(r).Get("query")
+		asked = append(asked, q)
+		if strings.Contains(q, "available") { // what is used
+			w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[
 		 {"metric":{"k8s_persistentvolumeclaim_name":"data-fusion-loki-0","k8s_namespace_name":"obs"},"value":[1,"5000"]},
 		 {"metric":{"k8s_persistentvolumeclaim_name":"data-fusion-loki-0","k8s_namespace_name":"obs"},"value":[1,"7000"]}]}}`))
+			return
+		}
+		// the size of what was counted: for a directory on the node, the node's disk, far more than the claim asked for
+		w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[
+		 {"metric":{"k8s_persistentvolumeclaim_name":"data-fusion-loki-0","k8s_namespace_name":"obs"},"value":[1,"100000"]}]}}`))
 	}))
 	defer srv.Close()
 	c := &Client{Prometheus: srv.URL}
@@ -44,11 +51,11 @@ func TestVolumeUsageReadsTheKubeletsNumbersByClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u := got["data-fusion-loki-0"]; u.Used != 7000 || u.Namespace != "obs" {
+	if u := got["data-fusion-loki-0"]; u.Used != 7000 || u.Capacity != 100000 || u.Namespace != "obs" {
 		t.Fatalf("got %+v", got)
 	}
-	if asked == "" || strings.Contains(asked, "bad name") {
-		t.Fatalf("a name that is not a claim name must not reach the query: %q", asked)
+	if len(asked) != 2 || strings.Contains(strings.Join(asked, " "), "bad name") {
+		t.Fatalf("a name that is not a claim name must not reach the queries: %q", asked)
 	}
 	// a restricted scope may not run it
 	if _, err := c.VolumeUsage(context.Background(), Scope{Signals: Signals, Namespaces: []string{"a"}}, []string{"x"}); err == nil {

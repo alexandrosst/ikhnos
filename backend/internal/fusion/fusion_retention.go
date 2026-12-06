@@ -66,10 +66,16 @@ type UsedSource string
 const (
 	UsedVolume   UsedSource = "volume"   // the kubelet's own count for the whole volume
 	UsedDatabase UsedSource = "database" // Prometheus' account of its data
+	// UsedNode is the kubelet's count for a volume that is a plain directory on the node (SizeNotEnforced): it is the node
+	// disk the directory is on, with everything else on that disk, not the store's data. Measured against the disk's own
+	// size it says how close the real limit is; against the size asked for it means nothing.
+	UsedNode UsedSource = "node"
 )
 
 // WireWords is the list of UsedSource's words, as the generated types give it.
-func (UsedSource) WireWords() []string { return []string{string(UsedVolume), string(UsedDatabase)} }
+func (UsedSource) WireWords() []string {
+	return []string{string(UsedVolume), string(UsedDatabase), string(UsedNode)}
+}
 
 // RetentionReason is why the retention cannot be read or set from here.
 type RetentionReason string
@@ -121,10 +127,13 @@ type RetentionStore struct {
 	Resizing        bool   `json:"resizing,omitempty"`
 	ResizeNote      string `json:"resizeNote,omitempty"`
 
-	// Use. UsedSource says where UsedBytes came from: "volume" (the kubelet's own count for the whole volume) or "database"
-	// (Prometheus' account of its data). Absent when it was not measured.
+	// Use. UsedSource says where UsedBytes came from: "volume" (the kubelet's own count for the whole volume), "node" (the
+	// kubelet's count for the node disk a host-directory volume is on) or "database" (Prometheus' account of its data).
+	// Absent when it was not measured. DiskBytes is the size of what the kubelet counted (the volume's filesystem, or the
+	// node's disk), the figure a "volume" or "node" use is a share of; absent with no kubelet count.
 	UsedBytes  *int64     `json:"usedBytes,omitempty"`
 	UsedSource UsedSource `json:"usedSource,omitempty"`
+	DiskBytes  int64      `json:"diskBytes,omitempty"`
 	// BytesPerDay is the growth to plan on and DataDays how many days of data that is based on; absent while there is too
 	// little data to tell.
 	BytesPerDay *int64   `json:"bytesPerDay,omitempty"`
@@ -426,7 +435,11 @@ func (f *FusionControl) fillUse(rs *RetentionStore, sp retentionSpec, claim kern
 	s, _ := f.storeOf(sp.component)
 	if v, ok := m.vols[storeClaim(s)]; ok && (v.Namespace == "" || v.Namespace == f.Namespace) {
 		used := v.Used
-		rs.UsedBytes, rs.UsedSource = &used, UsedVolume
+		rs.UsedBytes, rs.UsedSource, rs.DiskBytes = &used, UsedVolume, v.Capacity
+		if rs.SizeNotEnforced {
+			// A directory on the node: the kubelet counts the node's whole disk, which can be many times the size asked for.
+			rs.UsedSource = UsedNode
+		}
 	}
 	day := 24 * time.Hour
 	var span time.Duration // how long the data on disk has been accumulating
@@ -440,7 +453,7 @@ func (f *FusionControl) fillUse(rs *RetentionStore, sp retentionSpec, claim kern
 		if !m.prom.Oldest.IsZero() {
 			span = f.Clock().Sub(m.prom.Oldest)
 		}
-	} else if rs.UsedBytes != nil && !claim.Created.IsZero() {
+	} else if rs.UsedSource == UsedVolume && !claim.Created.IsZero() { // (a node's disk holds more than this store's data)
 		data, span = *rs.UsedBytes, f.Clock().Sub(claim.Created)
 		// Once the store has run longer than it keeps data, what is on disk is a full retention's worth.
 		if rs.Days > 0 && span > time.Duration(rs.Days)*day {

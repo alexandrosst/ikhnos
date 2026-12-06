@@ -1,5 +1,5 @@
 import type { FusionComponent, FusionRetention, FusionStatus } from '@/lib/api'
-import { fullness, neededBytes, retentionVerdict, volumeGiB } from '@/features/fusion/lib/fusionRetention'
+import { fullness, fullWhat, neededBytes, onNodeDisk, retentionVerdict, volumeGiB } from '@/features/fusion/lib/fusionRetention'
 import { ago } from '@/lib/observed'
 import { HEALTH_WORD, type Health } from '@/lib/status'
 
@@ -120,8 +120,8 @@ export function fusionProblems(s: FusionStatus | null, retention: FusionRetentio
     const need = neededBytes(st, st.days)
     if (f) {
       out.push({
-        id: `disk-${st.component}`, part: st.component, health: 'attention', title: `${st.label}'s volume is ${f.pct}% full`,
-        detail: `${f.level === 'critical' ? 'It may stop accepting data. ' : ''}${st.canGrow === false ? 'This volume cannot be grown, so keep fewer days.' : 'Keep fewer days, or grow the volume.'}`, action: change,
+        id: `disk-${st.component}`, part: st.component, health: 'attention', title: `${fullWhat(st)} is ${f.pct}% full`,
+        detail: `${f.level === 'critical' ? 'It may stop accepting data. ' : ''}${onNodeDisk(st) ? 'Free space on that node, or keep fewer days.' : st.canGrow === false ? 'This volume cannot be grown, so keep fewer days.' : 'Keep fewer days, or grow the volume.'}`, action: change,
       })
     } else if (st.volumeKnown && need !== null && need > st.volumeBytes) {
       out.push({ id: `fit-${st.component}`, part: st.component, health: 'attention', title: `${st.label} keeps more than its volume will hold`, detail: retentionVerdict(st, st.days, volumeGiB(st)).text, action: change })

@@ -452,6 +452,36 @@ func TestFusionRetentionOverHTTP(t *testing.T) {
 	}
 }
 
+// On storage that makes a plain directory on the node (local-path), the kubelet's numbers are the node's whole disk: many
+// times the size asked for, and not the store's data. They are told apart, measured against the disk, and not taken as growth.
+func TestOnLocalPathTheKubeletsNumbersAreTheNodesDisk(t *testing.T) {
+	f, k, a := retentionRig(t)
+	c := k.rclaims["data-ikhnos-fusion-loki-0"]
+	c.Provisioner = "rancher.io/local-path"
+	k.rclaims["data-ikhnos-fusion-loki-0"] = c
+	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/query" {
+			return
+		}
+		v := "200000000000" // the node's disk
+		if strings.Contains(r.FormValue("query"), "available") {
+			v = "55500000000" // used of it, by everything on the node: over five times the 10 GiB asked for
+		}
+		w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[` +
+			`{"metric":{"k8s_persistentvolumeclaim_name":"data-ikhnos-fusion-loki-0","k8s_namespace_name":"ikhnos"},"value":[1,"` + v + `"]}]}}`))
+	}))
+	defer prom.Close()
+	f.Data = &fusionapi.Client{Prometheus: prom.URL}
+
+	l := storeOf(t, f.Retention(context.Background(), a.a.C.ForOrg("org-1").Fusion), "logs")
+	if !l.SizeNotEnforced || l.UsedSource != "node" || l.UsedBytes == nil || *l.UsedBytes != 55_500_000_000 || l.DiskBytes != 200_000_000_000 {
+		t.Fatalf("logs = %+v", l)
+	}
+	if l.BytesPerDay != nil {
+		t.Errorf("the node's disk is not Loki's growth: %d a day", *l.BytesPerDay)
+	}
+}
+
 func TestRetentionSaysBeforehandWhichVolumesCanGrow(t *testing.T) {
 	f, k, a := retentionRig(t)
 	ctx := context.Background()

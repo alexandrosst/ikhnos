@@ -72,10 +72,13 @@ func parsePromStorage(text []byte) PromStorage {
 	return out
 }
 
-// VolumeUse is how full one volume is, as the kubelet reports it.
+// VolumeUse is how full one volume is, as the kubelet reports it: what is used of the filesystem the volume is on, and
+// that filesystem's size. For a volume that is a plain directory on the node (local-path, hostPath) the filesystem is the
+// node's disk, so both are the disk's, not the volume's.
 type VolumeUse struct {
 	Namespace string // "" when the series does not say
 	Used      int64
+	Capacity  int64
 }
 
 var claimNameRe = regexp.MustCompile(`^[a-z0-9.-]+$`)
@@ -94,21 +97,32 @@ func (c *Client) VolumeUsage(ctx context.Context, s Scope, claims []string) (map
 		return nil, nil
 	}
 	sel := `{k8s_persistentvolumeclaim_name=~` + quote(regexAny(valid)) + `}`
-	q := `max by (k8s_persistentvolumeclaim_name, k8s_namespace_name) (k8s_volume_capacity_bytes` + sel + ` - k8s_volume_available_bytes` + sel + `)`
+	by := `max by (k8s_persistentvolumeclaim_name, k8s_namespace_name) `
 	// promVector leaves out NaN and the infinities (a volume whose capacity or free space is not known), which have no
 	// number of bytes: converted to one they would be whatever the platform makes of them.
-	samples, err := c.promVector(ctx, s, q)
+	used, err := c.promVector(ctx, s, by+`(k8s_volume_capacity_bytes`+sel+` - k8s_volume_available_bytes`+sel+`)`)
 	if err != nil {
 		return nil, err
 	}
+	capacity, err := c.promVector(ctx, s, by+`(k8s_volume_capacity_bytes`+sel+`)`)
+	if err != nil {
+		return nil, err
+	}
+	sizes := map[[2]string]int64{}
+	for _, r := range capacity {
+		if r.Value > 0 {
+			sizes[[2]string{r.Metric[lblVolumeClaim], r.Metric[lblNamespace]}] = int64(r.Value)
+		}
+	}
 	out := map[string]VolumeUse{}
-	for _, r := range samples {
+	for _, r := range used {
 		name, v := r.Metric[lblVolumeClaim], r.Value
 		if name == "" || v < 0 {
 			continue
 		}
 		if cur, ok := out[name]; !ok || int64(v) > cur.Used {
-			out[name] = VolumeUse{Namespace: r.Metric[lblNamespace], Used: int64(v)}
+			ns := r.Metric[lblNamespace]
+			out[name] = VolumeUse{Namespace: ns, Used: int64(v), Capacity: sizes[[2]string{name, ns}]}
 		}
 	}
 	return out, nil

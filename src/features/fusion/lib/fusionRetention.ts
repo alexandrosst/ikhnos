@@ -62,21 +62,34 @@ export function daysThatFit(s: FusionRetentionStore, gib: number): number | null
 }
 
 export type FullLevel = 'warn' | 'critical'
-/** How full the volume is once it is nearly full: 85% and 95% of what was asked for. Only the kubelet's count for the whole volume says it
- *  (Prometheus' own figure is its data, and it deletes its oldest blocks at its size limit before the volume fills). */
+
+/** What the kubelet counted is a share of: the size it reports for the filesystem (the volume's own, or for storage that is a directory on the
+ *  node, the node's disk), else the size asked for. */
+const countedOf = (s: FusionRetentionStore): number => (s.diskBytes && s.diskBytes > 0 ? s.diskBytes : s.volumeBytes)
+
+/** Whether the use is the kubelet's count for the node disk a host directory is on (local-path and the like), not for a volume. */
+export const onNodeDisk = (s: FusionRetentionStore): boolean => s.usedSource === 'node'
+
+/** How full the disk is once it is nearly full: 85% and 95%. Only the kubelet's count says it (Prometheus' own figure is its data, and it
+ *  deletes its oldest blocks at its size limit before the volume fills), measured against the size of what it counted: on storage that is a
+ *  directory on the node that is the node's disk, shared with everything else there, and the size asked for means nothing. */
 export function fullness(s: FusionRetentionStore): { level: FullLevel; pct: number } | null {
-  if (s.usedBytes === undefined || s.usedSource !== 'volume' || !s.volumeKnown || s.volumeBytes <= 0) return null
-  const pct = Math.round((s.usedBytes / s.volumeBytes) * 100)
+  if (s.usedBytes === undefined || (s.usedSource !== 'volume' && s.usedSource !== 'node') || !s.volumeKnown || countedOf(s) <= 0) return null
+  const pct = Math.round((s.usedBytes / countedOf(s)) * 100)
   if (pct >= 95) return { level: 'critical', pct }
   if (pct >= 85) return { level: 'warn', pct }
   return null
 }
 
-/** What to do about a nearly full volume, in a sentence. */
+/** What is nearly full, in a few words: "Loki's volume", or "The node disk Loki writes to". */
+export const fullWhat = (s: FusionRetentionStore): string => (onNodeDisk(s) ? `The node disk ${s.label} writes to` : `${s.label}'s volume`)
+
+/** What to do about a nearly full disk, in a sentence. */
 export function fullnessAdvice(s: FusionRetentionStore): string {
   const f = fullness(s)
   if (!f) return ''
-  const lead = `${s.label}'s volume is ${f.pct}% full${f.level === 'critical' ? ' and it may stop accepting data' : ''}.`
+  const lead = `${fullWhat(s)} is ${f.pct}% full${f.level === 'critical' ? ' and it may stop accepting data' : ''}.`
+  if (onNodeDisk(s)) return `${lead} Free space on that node, or lower the days it keeps: a bigger volume would not help, as this storage does not hold it to its size.`
   return s.canGrow === false
     ? `${lead} This volume cannot be grown, so lower the days it keeps.`
     : `${lead} Lower the days it keeps or grow the volume.`
@@ -92,11 +105,13 @@ export interface StoreBar {
 /** Prometheus' own size limit keeps fewer days than the retention asks for: it drops the oldest blocks first. */
 export const sizeCapped = (s: FusionRetentionStore): boolean => s.sizeLimitDays !== undefined && s.sizeLimitDays < s.days
 
-/** How much of the volume is used: green, amber from 85% and red from 95% (the marks `fullness` is told by). Null when use or volume is not known. */
+/** How much of the disk is used: green, amber from 85% and red from 95% (the marks `fullness` is told by). Null when use or volume is not known. */
 export function diskBar(s: FusionRetentionStore): StoreBar | null {
   if (s.usedBytes === undefined || !s.volumeKnown || s.volumeBytes <= 0) return null
   const f = fullness(s)
-  return { pct: Math.min(100, (s.usedBytes / s.volumeBytes) * 100), tone: f ? (f.level === 'critical' ? 'bad' : 'warn') : 'ok', text: `${formatBytes(s.usedBytes)} of ${formatBytes(s.volumeBytes)}` }
+  // Prometheus' own account of its data is a share of the volume asked for; the kubelet's count, of what it counted.
+  const of = s.usedSource === 'database' ? s.volumeBytes : countedOf(s)
+  return { pct: Math.min(100, (s.usedBytes / of) * 100), tone: f ? (f.level === 'critical' ? 'bad' : 'warn') : 'ok', text: `${formatBytes(s.usedBytes)} of ${formatBytes(of)}` }
 }
 
 /** How much of the retention window holds data: the days of data the store has, of the days it keeps. Amber while its size limit caps the days

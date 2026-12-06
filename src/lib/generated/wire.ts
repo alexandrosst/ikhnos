@@ -2472,6 +2472,7 @@ export interface RetentionStore {
   resizeNote?: string
   usedBytes?: number
   usedSource?: UsedSource
+  diskBytes?: number
   bytesPerDay?: number
   dataDays?: number
   share: number
@@ -3256,7 +3257,7 @@ export interface UsedByDoc {
   clusters: number
 }
 
-export type UsedSource = 'volume' | 'database'
+export type UsedSource = 'volume' | 'database' | 'node'
 
 export interface UserDoc {
   id: string
