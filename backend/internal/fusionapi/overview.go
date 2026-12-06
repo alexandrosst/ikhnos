@@ -92,10 +92,13 @@ func (c *Client) ApplicationOverview(ctx context.Context, s Scope, g *AppGroup, 
 // one list of metric names. The server charges a caller's rate limit by it.
 func OverviewReads(s Scope) int {
 	n := 0
-	for sig, reads := range map[string]int{SignalTraces: 2, SignalLogs: 2, SignalMetrics: 1} {
+	for sig, reads := range map[string]int{SignalLogs: 2, SignalMetrics: 1} {
 		if s.Allows(sig) {
 			n += reads
 		}
+	}
+	if s.Allows(SignalTraces) { // (each search may be several queries: TraceSearchReads)
+		n += TraceSearchReads(s, TraceFilter{}) + TraceSearchReads(s, TraceFilter{Status: "error"})
 	}
 	return max(n, 1)
 }

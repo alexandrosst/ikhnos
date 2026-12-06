@@ -69,11 +69,16 @@ func (g *Guard) Traces(w http.ResponseWriter, r *http.Request, c *fusionapi.Clie
 		}
 		if err == nil {
 			cats, _ := fusionapi.ParseCategories(q.Get("category")) // already checked by the route (Op.CheckQuery)
-			traces, truncated, err = c.SearchTraces(r.Context(), scope, fusionapi.TraceFilter{
+			f := fusionapi.TraceFilter{
 				Service: q.Get("service"), Namespace: q.Get("namespace"), Cluster: q.Get("cluster"), Pod: q.Get("pod"), Node: q.Get("node"),
 				Name: q.Get("name"), Status: q.Get("status"), Categories: cats,
 				MinDuration: minD, MaxDuration: maxD,
-			}, tr, limit)
+			}
+			// A search too long for one Tempo query is several, each a read.
+			if !g.chargeReads(w, who, fusionapi.TraceSearchReads(scope, f)) {
+				return
+			}
+			traces, truncated, err = c.SearchTraces(r.Context(), scope, f, tr, limit)
 		}
 	}
 	if err != nil {

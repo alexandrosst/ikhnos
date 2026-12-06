@@ -24,20 +24,43 @@ type TraceFilter struct {
 }
 
 func (f TraceFilter) traceQL(s Scope) (string, error) {
+	base, err := f.traceConds(s)
+	if err != nil {
+		return "", err
+	}
+	c := base
+	p := s.places()
+	c = append(c, p.cutConds(traceSyntax)...)
+	if len(p.exact) > 0 { // exact: a member's name only where that member runs
+		c = append(c, "("+traceSyntax.either(p.placeConds(traceSyntax))+")")
+	}
+	return traceQuery(c), nil
+}
+
+// traceQuery is the TraceQL of conditions that must all hold.
+func traceQuery(c []string) string {
+	if len(c) == 0 {
+		return "{ true }"
+	}
+	return "{ " + strings.Join(c, " && ") + " }"
+}
+
+// traceConds are the filter's own conditions: everything in the query but the places.
+func (f TraceFilter) traceConds(s Scope) ([]string, error) {
 	c, err := eqMatchers([]eqFilter{
 		{"service", "resource." + attrService, f.Service}, {"namespace", "resource." + attrNamespace, f.Namespace},
 		{"cluster", "resource." + attrCluster, f.Cluster}, {"pod", "resource." + attrPod, f.Pod}, {"node", "resource." + attrNode, f.Node},
 		{"name", "name", f.Name},
 	}, func(l, v string) string { return l + " = " + v })
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	switch f.Status {
 	case "":
 	case "error", "ok", "unset":
 		c = append(c, "status = "+f.Status)
 	default:
-		return "", badRequest("status must be error, ok or unset")
+		return nil, badRequest("status must be error, ok or unset")
 	}
 	// The length of a whole trace covers spans a limited caller may not see, and a threshold moved up and down would measure them.
 	// A limited caller's threshold is on the spans it may see (a span at least this long), which is also all it is told the extent of.
@@ -53,20 +76,156 @@ func (f TraceFilter) traceQL(s Scope) (string, error) {
 	}
 	cat, err := traceCategoryCond("resource."+attrNamespace, f.Categories)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if cat != "" {
 		c = append(c, cat)
 	}
-	p := s.places()
-	c = append(c, p.cutConds(traceSyntax)...)
-	if len(p.exact) > 0 { // exact: a member's name only where that member runs
-		c = append(c, "("+traceSyntax.either(p.placeConds(traceSyntax))+")")
+	return c, nil
+}
+
+// maxTraceQL is the longest TraceQL query sent to Tempo, in bytes. Tempo's lexer looks ahead (is this "resource." a scope,
+// is this number a duration?) with a copy of its text/scanner, and the copy shares the reader under the scanner: a look
+// past the 1024 bytes the scanner has buffered takes the next bytes from the reader for the copy alone, and the parser
+// then meets the end of the query there ("syntax error: unexpected $end" at column 1025). A query that fits in the first
+// buffer is never read twice, so a longer one is asked as several (traceQLs).
+const maxTraceQL = 1024
+
+// maxTraceQueries bounds how many queries one search may become. An application's places are bounded (maxFocusPlaces, and
+// MaxTokenPlaces for a caller limited to applications), so this is only reached by places with very long lists of names.
+const maxTraceQueries = 24
+
+// traceQLs is the search as TraceQL Tempo can read: the one query of traceQL when it is short enough, else the same search
+// as several queries, each short enough, whose hits together are its hits. The places are written as alternatives, each
+// a place with the cut folded into it ((a in A) && (a = v || ...) is (a = v, where v is in A) || ...), and a list too long
+// for one query is halved into two alternatives; then as many alternatives go into each query as fit.
+func (f TraceFilter) traceQLs(s Scope) ([]string, error) {
+	q, err := f.traceQL(s)
+	if err != nil || len(q) <= maxTraceQL {
+		return []string{q}, err
 	}
-	if len(c) == 0 {
-		return "{ true }", nil
+	base, err := f.traceConds(s)
+	if err != nil {
+		return nil, err
 	}
-	return "{ " + strings.Join(c, " && ") + " }", nil
+	render := func(alts []traceAlt) string {
+		if len(alts) == 1 {
+			return traceQuery(append(slices.Clone(base), alts[0].conds()...))
+		}
+		cs := make([][]string, len(alts))
+		for i, a := range alts {
+			cs[i] = a.conds()
+		}
+		return traceQuery(append(slices.Clone(base), "("+traceSyntax.either(cs)+")"))
+	}
+	tooLong := badRequest("this search is too long for Tempo to read (it cannot parse a query over %d bytes): narrow it to fewer services or places", maxTraceQL)
+	var alts []traceAlt
+	var fit func(a traceAlt) error
+	fit = func(a traceAlt) error {
+		if len(render([]traceAlt{a})) <= maxTraceQL {
+			alts = append(alts, a)
+			return nil
+		}
+		x, y, ok := a.split()
+		if !ok {
+			return tooLong
+		}
+		if err := fit(x); err != nil {
+			return err
+		}
+		return fit(y)
+	}
+	for _, a := range s.places().traceAlts() {
+		if err := fit(a); err != nil {
+			return nil, err
+		}
+	}
+	var out []string
+	for i := 0; i < len(alts); {
+		n := 1
+		for i+n < len(alts) && len(render(alts[i:i+n+1])) <= maxTraceQL {
+			n++
+		}
+		out = append(out, render(alts[i:i+n]))
+		i += n
+	}
+	if len(out) > maxTraceQueries {
+		return nil, tooLong
+	}
+	return out, nil
+}
+
+// traceAlt is one alternative of where a span may be from: its namespace, cluster and name each one of the values of its
+// list, or anything when the list is empty.
+type traceAlt struct{ ns, cl, names []string }
+
+func (a traceAlt) conds() []string {
+	var c []string
+	for _, d := range []struct {
+		attr string
+		vals []string
+	}{{traceSyntax.namespace, a.ns}, {traceSyntax.cluster, a.cl}, {traceSyntax.name, a.names}} {
+		if len(d.vals) > 0 {
+			c = append(c, anyOf(d.attr, d.vals))
+		}
+	}
+	return c
+}
+
+// split is the alternative as two whose union it is, its longest list halved; ok is false when no list has two values.
+func (a traceAlt) split() (traceAlt, traceAlt, bool) {
+	longest := &a.names
+	for _, l := range []*[]string{&a.ns, &a.cl} {
+		if len(*l) > len(*longest) {
+			longest = l
+		}
+	}
+	vals := *longest
+	if len(vals) < 2 {
+		return a, a, false
+	}
+	*longest = vals[:len(vals)/2]
+	x := a
+	*longest = vals[len(vals)/2:]
+	return x, a, true
+}
+
+// traceAlts is the place set as alternatives that together match what cutConds and placeConds match together: with no exact
+// places, the cut alone; with them, each place with the cut folded into it. A place the cut leaves nothing of is dropped;
+// when that leaves none, the alternative is nowhere's, which matches nothing (never no condition, which would match all).
+func (p placeSet) traceAlts() []traceAlt {
+	if len(p.exact) == 0 {
+		if len(p.namespaces) == 0 && len(p.clusters) == 0 && len(p.names) == 0 {
+			return nil
+		}
+		return []traceAlt{{p.namespaces, p.clusters, p.names}}
+	}
+	pin := func(v string, cut []string) ([]string, bool) {
+		switch {
+		case v == "":
+			return cut, true // the place leaves it open: the cut decides
+		case len(cut) == 0 || slices.Contains(cut, v):
+			return []string{v}, true
+		}
+		return nil, false
+	}
+	var out []traceAlt
+	for _, f := range p.exact {
+		ns, ok1 := pin(f.Namespace, p.namespaces)
+		cl, ok2 := pin(f.Cluster, p.clusters)
+		names := f.Names
+		if len(p.names) > 0 {
+			names = slices.DeleteFunc(slices.Clone(f.Names), func(n string) bool { return !slices.Contains(p.names, n) })
+		}
+		if ok1 && ok2 && len(names) > 0 {
+			out = append(out, traceAlt{ns, cl, names})
+		}
+	}
+	if len(out) == 0 {
+		no := []string{noPlace}
+		return []traceAlt{{no, no, no}}
+	}
+	return out
 }
 
 // anyOf is the TraceQL condition that attr is one of vals: attr = "v" for one value, else one regular expression of the

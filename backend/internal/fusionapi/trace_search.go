@@ -22,15 +22,26 @@ type TraceSummary struct {
 }
 
 type tempoSearch struct {
-	Traces []struct {
-		TraceID    string         `json:"traceID"`
-		RootSvc    string         `json:"rootServiceName"`
-		RootName   string         `json:"rootTraceName"`
-		Start      json.Number    `json:"startTimeUnixNano"`
-		DurationMs float64        `json:"durationMs"`
-		SpanSet    *tempoSpanSet  `json:"spanSet"`
-		SpanSets   []tempoSpanSet `json:"spanSets"`
-	} `json:"traces"`
+	Traces []tempoHit `json:"traces"`
+}
+
+type tempoHit struct {
+	TraceID    string         `json:"traceID"`
+	RootSvc    string         `json:"rootServiceName"`
+	RootName   string         `json:"rootTraceName"`
+	Start      json.Number    `json:"startTimeUnixNano"`
+	DurationMs float64        `json:"durationMs"`
+	SpanSet    *tempoSpanSet  `json:"spanSet"`
+	SpanSets   []tempoSpanSet `json:"spanSets"`
+}
+
+// sets are the hit's span sets. spanSet is the older form of spanSets, which Tempo still fills with a copy of the first
+// set: it is read only when there are no sets, or every span it matched would count twice.
+func (h tempoHit) sets() []tempoSpanSet {
+	if len(h.SpanSets) == 0 && h.SpanSet != nil {
+		return []tempoSpanSet{*h.SpanSet}
+	}
+	return h.SpanSets
 }
 
 type tempoSpanSet struct {
@@ -48,11 +59,47 @@ func (c *Client) SearchTraces(ctx context.Context, s Scope, f TraceFilter, tr Ti
 	if err := s.needSignal(SignalTraces); err != nil {
 		return nil, false, err
 	}
-	q, err := f.traceQL(s)
+	qs, err := f.traceQLs(s)
 	if err != nil {
 		return nil, false, err
 	}
-	return c.tempoSearch(ctx, s, q, tr, limit)
+	if err := tr.within(storeTempo, MaxSearchWindow); err != nil {
+		return nil, false, err
+	}
+	// A search too long for one query is several (see maxTraceQL), asked one after another: each has the newest limit+1
+	// of its hits, so the newest limit+1 of all of them are among theirs. A trace two of them found is one hit, with the
+	// span sets of both.
+	var hits []tempoHit
+	at := map[string]int{}
+	for _, q := range qs {
+		got, err := c.tempoHits(ctx, q, tr, limit)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, h := range got {
+			id := normID(h.TraceID, 32)
+			if i, ok := at[id]; ok {
+				hits[i].SpanSets, hits[i].SpanSet = append(hits[i].sets(), h.sets()...), nil
+				continue
+			}
+			at[id] = len(hits)
+			hits = append(hits, h)
+		}
+	}
+	if len(qs) > 1 {
+		sort.SliceStable(hits, func(i, j int) bool { return nanos(hits[i].Start).After(nanos(hits[j].Start)) })
+	}
+	return summarize(s, hits, limit)
+}
+
+// TraceSearchReads is how many Tempo reads SearchTraces makes for a caller with Scope s and filter f: one, or the queries a
+// search too long for one becomes (traceQLs). A filter that cannot be built is refused before any read, and counts one.
+func TraceSearchReads(s Scope, f TraceFilter) int {
+	qs, err := f.traceQLs(s)
+	if err != nil {
+		return 1
+	}
+	return max(len(qs), 1)
 }
 
 // RawTraceSearch runs a TraceQL query exactly as written. Only a Scope with no namespace or cluster limit may.
@@ -63,8 +110,9 @@ func (c *Client) RawTraceSearch(ctx context.Context, s Scope, query string, tr T
 	if err := s.needUnrestricted("a TraceQL query"); err != nil {
 		return nil, false, err
 	}
-	if query == "" || len(query) > 4096 {
-		return nil, false, badRequest("q is required and at most 4096 characters")
+	// (Tempo misreads a longer one: see maxTraceQL.)
+	if query == "" || len(query) > maxTraceQL {
+		return nil, false, badRequest("q is required and at most %d bytes: Tempo cannot parse a longer TraceQL query", maxTraceQL)
 	}
 	return c.tempoSearch(ctx, s, query, tr, limit)
 }
@@ -73,25 +121,35 @@ func (c *Client) tempoSearch(ctx context.Context, s Scope, q string, tr TimeRang
 	if err := tr.within(storeTempo, MaxSearchWindow); err != nil {
 		return nil, false, err
 	}
-	var res tempoSearch
-	if err := c.get(ctx, storeTempo, c.Tempo, "/api/search", url.Values{
-		"q": {q}, "start": {unixSec(tr.From)}, "end": {unixSec(tr.To)}, "limit": {strconv.Itoa(limit + 1)}, "spss": {"20"}, // (one more: see MetricNames)
-		"most_recent": {"true"}, // else the limit takes an arbitrary part of the range, and "newest first" is only the order of what it took
-	}, nil, &res); err != nil {
+	hits, err := c.tempoHits(ctx, q, tr, limit)
+	if err != nil {
 		return nil, false, err
 	}
+	return summarize(s, hits, limit)
+}
+
+// tempoHits asks Tempo for the newest limit+1 traces the query finds in the range (one more: see MetricNames).
+func (c *Client) tempoHits(ctx context.Context, q string, tr TimeRange, limit int) ([]tempoHit, error) {
+	var res tempoSearch
+	if err := c.get(ctx, storeTempo, c.Tempo, "/api/search", url.Values{
+		"q": {q}, "start": {unixSec(tr.From)}, "end": {unixSec(tr.To)}, "limit": {strconv.Itoa(limit + 1)}, "spss": {"20"},
+		"most_recent": {"true"}, // else the limit takes an arbitrary part of the range, and "newest first" is only the order of what it took
+	}, nil, &res); err != nil {
+		return nil, err
+	}
+	return res.Traces, nil
+}
+
+// summarize is the hits as the answer says them, at most limit of them (truncated: there were more), for a caller with Scope s.
+func summarize(s Scope, hits []tempoHit, limit int) ([]TraceSummary, bool, error) {
+	res := tempoSearch{Traces: hits}
 	var truncated bool
 	res.Traces, truncated = cutAt(res.Traces, limit)
 	restricted := !s.Unrestricted()
 	out := make([]TraceSummary, 0, len(res.Traces))
 	for _, t := range res.Traces {
 		sum := TraceSummary{TraceID: normID(t.TraceID, 32), Start: nanos(t.Start), DurationMs: t.DurationMs}
-		// spanSet is the older form of spanSets, which Tempo still fills with a copy of the first set: read it only when
-		// there are no sets, or every span it matched would count twice.
-		sets := t.SpanSets
-		if len(sets) == 0 && t.SpanSet != nil {
-			sets = []tempoSpanSet{*t.SpanSet}
-		}
+		sets := t.sets()
 		var first, last time.Time
 		kept := 0
 		for _, ss := range sets {

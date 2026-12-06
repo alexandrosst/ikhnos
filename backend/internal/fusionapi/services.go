@@ -318,7 +318,8 @@ func metricServicesQuery(s Scope, tr TimeRange) (url.Values, error) {
 // ServiceListReads is how many store reads listing the services (Applications) makes for a caller with Scope s over tr,
 // of the signals it may read: Prometheus once per batch of selectors (promLabelValues: one, unless a caller limited to
 // applications has more places than one question holds), Loki once per place when an application's services are read
-// place by place (logServicesIn) and once otherwise, and Tempo once. The server charges a caller's rate limit by it.
+// place by place (logServicesIn) and once otherwise, and Tempo once, or for a search too long for one query once per query
+// (TraceSearchReads). The server charges a caller's rate limit by it.
 func ServiceListReads(s Scope, tr TimeRange) int {
 	n := 0
 	if s.Allows(SignalMetrics) {
@@ -331,7 +332,11 @@ func ServiceListReads(s Scope, tr TimeRange) int {
 		n += max(len(logServicePlaces(s)), 1)
 	}
 	if s.Allows(SignalTraces) {
-		n++
+		if !s.Unrestricted() || len(s.places().names) > 0 { // (read off a sample of the traces: see traceServices)
+			n += TraceSearchReads(s, TraceFilter{})
+		} else {
+			n++
+		}
 	}
 	return max(n, 1)
 }
