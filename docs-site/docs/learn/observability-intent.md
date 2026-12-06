@@ -1,12 +1,12 @@
 ---
 id: observability-intent
 title: Observability intent
-description: One idea that covers everything in ikhnos that watches your clusters. You decide how much each part may see, and it can only be narrowed, never widened.
+description: The settings that control what discovery agents and telemetry collectors may observe, and where telemetry goes.
 ---
 
 # Observability intent
 
-**See everything, touch nothing.** ikhnos watches your clusters, and *observability intent* is how you say how far. It is one idea, and it covers every part that looks at a cluster: the discovery agent, the local operators that collect telemetry, and the regional operators that gather it.
+**Observability intent** is the set of choices that controls what ikhnos components may observe. It covers discovery agents and telemetry collectors. It also says where collected telemetry may go.
 
 <Figure name="ObservabilityPlanes" caption="The intent goes down from the server to the agents. Telemetry goes up to FUSION." />
 
@@ -14,9 +14,9 @@ description: One idea that covers everything in ikhnos that watches your cluster
 
 ## One rule
 
-Every limit can only get narrower than what the cluster's own owner installed. Nothing in the interface can make a part see more than its install allows. Widening back up only returns to that ceiling, and it needs an administrator.
+The permissions installed in a cluster set the maximum the agent can read. The interface can narrow what it reports, but cannot grant extra Kubernetes permissions. Widening the report requires an administrator; increasing the installed permissions requires an update in the cluster.
 
-Everything is read-only. A part that watches has no way to change a cluster.
+The discovery agent and telemetry collectors do not change application workloads. An optional controller can manage ikhnos's own agent resources when you install and configure it. It is off by default. See [Access and connection notes](../architecture/trust-model.md) for a short overview.
 
 ## Who watches what
 
@@ -28,13 +28,13 @@ Everything is read-only. A part that watches has no way to change a cluster.
 
 ## The discovery agent
 
-Three narrowings stack. The tightest one wins.
+Three limits work together. The agent reports only what all three allow.
 
 **Access tier** is how much of the cluster the agent reads at all.
 
 | Tier | Name | The agent reads |
 |---|---|---|
-| 0 | Registered only | Nothing but that the cluster exists |
+| 0 | Registered only | The identifier needed to distinguish this cluster; no workloads |
 | 1 | Infrastructure | Nodes, storage classes, ingress classes |
 | 2 | Services | Namespaces and workloads, and what they depend on |
 
@@ -44,23 +44,23 @@ Tiers 3 and 4 are reserved. The ceiling is set when the agent is installed, the 
 
 **Excluded namespaces.** Namespaces the agent leaves out, on top of whatever its install already leaves out. The system namespaces can never be excluded.
 
-The agent applies all three itself. The server then checks them again before it stores anything, so an agent that ignored them would still produce only the narrower picture.
+The agent applies all three limits. The server also checks reports before storing them.
 
 ## Local operators and their signals
 
-Telemetry is a separate door, so it gets its own consent. You choose signals by name, such as Resource usage, Kubernetes events or Application logs, and each one says what it reads and what permission it needs. Nothing is on until you turn it on.
+Telemetry is separate from discovery, so it has its own settings. Choose signals such as resource usage, Kubernetes events, or application logs. Each choice explains what it reads and what permission it needs. Collection stays off until you enable it.
 
 Two things are always on: a memory limiter, and redaction. Permissions only ever add, one read-only rule per signal.
 
-Telemetry goes straight from the cluster to where you point it. The server never sees it, unless you choose FUSION, the store that runs beside the server. That is why every change is a command you run yourself.
+Telemetry goes from the cluster to the destination you choose. The server does not carry the telemetry stream. If you choose FUSION, the data is stored alongside the server and can be read through the FUSION API. Usually you apply telemetry changes by running the generated command in the cluster; the optional controller can apply some agent settings when enabled.
 
 ## Regional operators
 
-A regional operator gathers what several clusters already send and passes it on. It accepts data only from clusters you named, and only over a certificate issued for that one operator. It has no access to any Kubernetes API.
+A regional operator gathers telemetry sent by selected clusters and forwards it. It accepts data from the clusters named for it and has no access to the Kubernetes API.
 
 ## What stays true
 
-Narrowing in the interface limits what the agent reports, not what its credentials could read. Those are fixed when it is installed, at the tier the install chose. To take access away completely, lower `access.tier` with `helm upgrade`. [Trust and security](../architecture/trust-model.md) covers the gap in full.
+Narrowing in the interface limits what the agent reports, not what its Kubernetes credentials could read. Those permissions are set when it is installed. To reduce them, change `access.tier` in the agent's Helm settings and apply the update in the cluster. See the [permissions reference](../architecture/permissions-reference.md) for the exact access rules.
 
 ## Read on
 

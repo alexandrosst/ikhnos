@@ -1,67 +1,67 @@
 ---
 id: concepts
 title: Concepts in plain words
-description: Every term ikhnos uses, in a sentence or two, grouped by what it is about, with a link to where it is explained in full.
+description: Short explanations of the main terms used in ikhnos, with links to the detailed guides.
 ---
 
 # Concepts in plain words
 
-ikhnos has a small vocabulary and uses it consistently. This page is the one place to look a word up. Each entry is the short version; the last column leads to the full one.
+You do not need to learn these terms before trying ikhnos. Use this page when you meet a word you want explained.
 
 ## The parts
 
-| Term | In plain words | More |
+| Term | Meaning | More detail |
 |---|---|---|
-| **Server** | The one program that holds the model, the history, the accounts and the certificate authority. One replica, one database. | [Inside: the server](../inside/server.md) |
-| **Agent** | A small read-only pod, one per cluster. It dials out to the server and reports what it sees. | [Inside: the agent](../inside/agent.md) |
-| **Agent port** | Port 8443 on the server. Agents connect here, over mutual TLS. It can never sit behind something that ends TLS. | [Exposing the agent port](../architecture/exposure-options.md) |
-| **Admin port** | Port 8080 on the server. The web interface and the JSON API. Put TLS in front of it. | [Production cluster](../installation/production-cluster.md) |
-| **Regional operator** | An optional collector that receives the telemetry several clusters already export and sends it on as one stream. | [Regional operators](../architecture/regional-operators.md) |
-| **FUSION** | The optional bundled stack that stores telemetry (Prometheus, Loki, Tempo) and shows it (Grafana), released together with the server. | [The FUSION API](../architecture/fusion-api.md) |
+| **Server** | The program that provides the web interface and keeps the shared model, accounts, and history. | [Inside the server](../inside/server.md) |
+| **Agent** | A pod installed in a cluster. It reads permitted information and connects out to the server. | [Inside the agent](../inside/agent.md) |
+| **Agent port** | Server port `8443`. Agents connect here using mutual TLS. A network gateway must pass this connection through without ending TLS. | [Exposing the agent port](../architecture/exposure-options.md) |
+| **Admin port** | Server port `8080`. It serves the web interface and JSON API. For access from other networks, put it behind HTTPS. | [Longer-running setup](../installation/production-cluster.md) |
+| **Local operator** | The telemetry collector installed in a cluster when you choose to collect signals there. | [Telemetry internals](../architecture/telemetry-intent.md) |
+| **Regional operator** | An optional collector that gathers telemetry sent by several clusters and forwards it. | [Regional operators](../architecture/regional-operators.md) |
+| **FUSION** | An optional set of services for storing and reading metrics, logs, and traces. It includes Grafana for dashboards. | [FUSION and Grafana](../architecture/fusion-grafana.md) |
 
 ## The landscape
 
-| Term | In plain words | More |
+| Term | Meaning | More detail |
 |---|---|---|
-| **Cluster** | One Kubernetes cluster, seen through its agent. It has a tier. | [Using the UI](../user-guide/using-the-ui.md) |
-| **Tier** (cloud, edge, far edge) | A label you give a cluster for where it sits on the continuum. It groups the views and shapes the cost of a move. It changes nothing about how the agent behaves. | [System overview](../architecture/overview.md) |
-| **Site** | A physical or logical place: a region, a factory, a shop. Clusters and devices belong to sites. | [Using the UI](../user-guide/using-the-ui.md) |
-| **Device** | A thing that is not a cluster, such as a sensor, camera or controller, that services talk to. | [Using the UI](../user-guide/using-the-ui.md) |
-| **Application** | A group of services that belong together. ikhnos suggests groupings from traffic; you accept, correct or dismiss them. | [Namespaces and services](../user-guide/namespaces-and-services.md) |
-| **Suggestion** | Something ikhnos noticed and did not decide on its own, such as a likely application grouping. It waits on the Agents page. | [Using the UI](../user-guide/using-the-ui.md) |
+| **Cluster** | A Kubernetes cluster connected through an agent. | [Using the interface](../user-guide/using-the-ui.md) |
+| **Cluster tier** | A label for where a cluster sits: cloud, edge, or far edge. ikhnos can suggest a tier, and you can change it. It does not change agent permissions. | [System overview](../architecture/overview.md) |
+| **Access tier** | A limit on what the agent may report: registered only, infrastructure, or services. Higher tiers include more information. | [Observability intent](./observability-intent.md) |
+| **Site** | A place you name, such as a region, factory, or shop. Clusters and devices can be assigned to sites. | [Using the interface](../user-guide/using-the-ui.md) |
+| **Device** | A non-Kubernetes item, such as a sensor or camera, that a service may use. | [Using the interface](../user-guide/using-the-ui.md) |
+| **Application** | A group of services that belong together. ikhnos may suggest a group based on labels or traffic; a person can accept, edit, or dismiss it. | [Namespaces and services](../user-guide/namespaces-and-services.md) |
+| **Suggestion** | A possible grouping or other finding that ikhnos leaves for a person to review. | [Using the interface](../user-guide/using-the-ui.md) |
 
-## Trust
+## Trust and access
 
-| Term | In plain words | More |
+| Term | Meaning | More detail |
 |---|---|---|
-| **Enrollment token** | A one-time secret, valid an hour, in the install command. It proves you were allowed to try to connect a cluster. | [Agent trust model](../architecture/agent-trust-model.md) |
-| **Approval code** | A short code the agent prints only in its own pod log. Typing it in proves the agent that showed up is the one you meant. | [Connecting a cluster](../installation/connecting-a-cluster.md) |
-| **CA pin** | A fingerprint of the server's certificate authority, put in the install command, so the agent knows it is talking to the right server. | [Trust model](../architecture/trust-model.md) |
-| **Mutual TLS** | Both sides show a certificate. The agent's lasts 24 hours and renews itself at half-life. | [Trust model](../architecture/trust-model.md) |
-| **Ceiling, approved, effective** | What the agent's permissions allow, what an administrator agreed to receive, and what is being sent now. Each is at or below the one before. | [Observability intent](../architecture/observability-intent.md) |
-| **Access tier** | How much of a cluster an agent may report. 0 is registration only, 1 adds nodes and storage, 2 adds namespaces and workloads. 3 and 4 are reserved. | [Permissions reference](../architecture/permissions-reference.md) |
-| **Collector** | An optional part of an agent that watches one thing: the node probe, the traffic observer, path measurements. An administrator can pause one. | [Observability intent](../architecture/observability-intent.md) |
-| **Role** | What a person may do in an organisation: viewer reads, editor edits what people declare, admin manages agents and settings, owner owns the organisation. | [Approvals in depth](../user-guide/approvals-in-depth.md) |
+| **Enrollment token** | A one-use secret in the agent install command. It expires after one hour. | [Connecting a cluster](../installation/connecting-a-cluster.md) |
+| **Approval code** | A short code printed in the new agent's pod log. Entering it confirms that someone with cluster access approved this agent. | [Agent connection details](../architecture/agent-trust-model.md) |
+| **CA pin** | A fingerprint in the install command. The agent checks it to confirm it has reached the intended server. | [Agent connection details](../architecture/agent-trust-model.md) |
+| **Mutual TLS** | A connection where both the agent and server present certificates to identify themselves. | [Agent connection details](../architecture/agent-trust-model.md) |
+| **Observability intent** | The settings that say what discovery and telemetry components may observe. The settings can narrow what was allowed at installation. | [Observability intent](./observability-intent.md) |
+| **Role** | A person's permissions: viewer, editor, admin, or owner. | [Approvals in depth](../user-guide/approvals-in-depth.md) |
+| **Collector** | An optional part that gathers a particular kind of information, such as node details or traffic. | [Observability intent](./observability-intent.md) |
 
-## The model
+## Information and history
 
-| Term | In plain words | More |
+| Term | Meaning | More detail |
 |---|---|---|
-| **Fact** | A raw observation from an agent, with no interpretation. | [Inside: from facts to views](../inside/data-flow.md) |
-| **Observed** and **declared** | What an agent saw, and what a person said. Kept apart, combined only when asked. | [Inside: from facts to views](../inside/data-flow.md) |
-| **Twin** | The rule that keeps observed and declared apart and combines them. | [Inside: from facts to views](../inside/data-flow.md) |
-| **Effective model** | The combined answer: every value with where it came from, how old it is, and how sure. | [Inside: from facts to views](../inside/data-flow.md) |
-| **Version** | One period during which something looked a certain way. A change closes one version and opens the next. | [System memory](../architecture/system-memory.md) |
-| **Event** | A short record of why something changed, linked to the version it produced. | [System memory](../architecture/system-memory.md) |
-| **Config** | What the server tells an agent to do: its tier, what to pause, what to leave out. The agent only applies what narrows. | [Inside: the config channel](../inside/config-channel.md) |
-| **Condition** | A statement about an agent that is true, false or unknown, such as Connected or ConfigInForce. Unknown is an answer: it means the server cannot tell. | [Inside: the config channel](../inside/config-channel.md) |
-
+| **Observed** | Information reported by an agent. | [From facts to what you see](../inside/data-flow.md) |
+| **Declared** | Information entered or corrected by a person. It is stored separately from observations. | [From facts to what you see](../inside/data-flow.md) |
+| **Model** | The view ikhnos builds from observed and declared information. | [From facts to what you see](../inside/data-flow.md) |
+| **Version** | A saved period describing what an item looked like. A change starts a new version. | [System memory](../architecture/system-memory.md) |
+| **Event** | A record of a change and why it was made. | [System memory](../architecture/system-memory.md) |
+| **Condition** | A status such as Connected. It can be true, false, or unknown when ikhnos lacks enough information. | [Config channel](../inside/config-channel.md) |
 
 ## Telemetry
 
-| Term | In plain words | More |
+| Term | Meaning | More detail |
 |---|---|---|
-| **Observability intent** | How far each part that watches may look: the discovery agent, local operators and regional operators. It can only be narrowed. | [Observability intent](./observability-intent.md) |
-| **OTLP** | The OpenTelemetry protocol the collectors use to send metrics, logs and traces. | [Telemetry internals](../architecture/telemetry-intent.md) |
-| **Pipeline** | The path telemetry takes: agents, local operators, regional operators, the central operator, FUSION. The Pipeline page shows each hop and whether it works. | [Using the UI](../user-guide/using-the-ui.md) |
-| **Cluster link** | A measured connection between two clusters you pair: loss, delay and jitter. | [Cluster links](../architecture/cluster-links.md) |
+| **Metric** | A number measured over time, such as memory use. | [Telemetry internals](../architecture/telemetry-intent.md) |
+| **Log** | A timestamped message from a system or application. | [Telemetry and FUSION](../user-guide/telemetry-and-fusion.md) |
+| **Trace** | A record of a request as it moves through services. | [FUSION API](../architecture/fusion-api.md) |
+| **OTLP** | OpenTelemetry's protocol for sending metrics, logs, and traces. | [Telemetry internals](../architecture/telemetry-intent.md) |
+| **Pipeline** | The route telemetry takes from a cluster to its destination. The Pipeline page shows the parts and their status. | [Using the interface](../user-guide/using-the-ui.md) |
+| **Cluster link** | A connection between two selected clusters, measured for delay, loss, and jitter. | [Cluster links](../architecture/cluster-links.md) |

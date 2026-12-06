@@ -8,17 +8,15 @@ description: Read the approval code from the agent's own pod log, type it into i
 
 # Approve it
 
-The agent is running and has asked to join, but nothing it says is trusted yet. You now confirm that **this** agent is the one you meant. ikhnos does that with a code that only someone who can read the cluster can see.
+The agent is running, but it does not become trusted until you approve it. Read a code from its pod log and enter the code in the interface. Someone needs access to the cluster to read that log.
 
 <Video src="approve" label="The approval code is read from the agent's log, typed into the Agents page, and the cluster appears with its services" caption="Reading the code, approving it, and the cluster arriving in the lists and in Topology." />
 
-## Why a code, and not just the token
+## Why approval is needed
 
-The token in the command proves that someone was allowed to install an agent. It does not prove that the agent that arrived is the one you meant. If two clusters were joining at once, or a token had leaked, the wrong request could be approved by mistake.
+The install token allows an agent to try to connect. The code lets you check that the agent which arrived is the one you meant to add.
 
-So there is a second secret that never travels with the first. On first contact the agent makes up a short code and prints it **only in its own pod log**: not to the server, not to the interface. The server keeps only a hash of it. Typing the code back is the proof that you, or someone with access to that cluster, saw it.
-
-<Figure name="EnrollmentSequence" caption="Two secrets that never travel together. After step 8, every connection is mutual TLS, and the cluster needed no inbound port at any point." />
+When the agent first contacts the server, it creates a short code and prints it only in its own pod log. The code is not sent to the server. Entering it in the interface confirms that someone with cluster access has checked this agent.
 
 ## Read the code
 
@@ -32,13 +30,13 @@ kubectl -n ikhnos-system logs deploy/ikhnos-agent | grep -i 'approval code' | gr
 One line with a code shaped like `K7QM-4TXD`, and nothing else.
 </See>
 
-## Type it in
+## Enter the code
 
-If you are still in the Connect a cluster dialog, it moves to **You approve it** by itself, and folds the install command down to one line (**Show it again** opens it). If you left the dialog, the checklist says an agent is waiting and offers **Review approval**. It takes you to the **Agents** page, where an **approval card** says the agent wants to connect. The agent's row shows the status **Pending** and the connection **Waiting for approval**.
+If the Connect a cluster dialog is still open, it moves to **You approve it**. Otherwise, open **Agents** and choose **Review approval** on the pending agent.
 
-The card shows what the agent says about itself, so you can check it against what you expect: its Kubernetes version, the address it connected from, its own version, and how long the request stays open. What it asks of you is the code, and the command that prints it is next to the field. On the **Agents** page the card also has an **Access** line, which shows the access the agent will get and lets you lower it before approving, but not raise it above the ceiling. The Connect dialog leaves that line out, because you chose the access a minute earlier.
+The approval card shows the agent's version, connection address, and access level. Check that the details look right, enter the code, and choose **Approve**. You can lower the access level on the card before approving. Choose **Reject** if you do not recognize the agent.
 
-An older agent that prints no code shows the **cluster fingerprint** it reports (the UID of the cluster's `kube-system` namespace) instead, with a command to read the real one from the cluster, and asks you to type the first eight characters.
+If an older agent has no approval code, the interface shows a cluster fingerprint and a command to check it. Compare the values before approving.
 
 Type the code into the **Approval code** field. Case, dashes and spaces do not matter. Press **Approve**. If this is not an agent you recognise, **Reject** is next to it.
 
@@ -48,13 +46,20 @@ Five wrong attempts reject the request permanently, and the card shows how many 
 
 ## What happens next
 
-The server issues the agent a certificate from its own certificate authority. The agent switches to mutual TLS, opens its long-lived stream, and sends its first picture of the cluster. You will see the wizard move on to **Discovering** and then **Connected**.
+The server approves the agent, and the wizard moves to **Discovering** and then **Connected**. The agent starts sending the cluster information it is allowed to report.
 
 <See>
-On the **Agents** page, the agent shows **Approved** and **Connected**, with a recent heartbeat and a certificate expiry about a day away. The checklist on Topology disappears, because it has done its job. Nodes, namespaces and services start appearing within moments.
+On the **Agents** page, the agent shows **Approved** and **Connected** with a recent check-in. The checklist on Topology disappears, and the cluster's nodes, namespaces, and services begin to appear.
 </See>
 
-The certificate lasts 24 hours and renews by itself at the halfway point, so you do not have to remember anything. If the agent is ever offline, it rejoins by itself, with no new token, for up to 60 days after its certificate expired.
+<details>
+<summary>Certificate and older-agent details</summary>
+
+After approval, the server issues the agent a certificate. The agent and server use these certificates to identify each other over mutual TLS. The certificate lasts 24 hours and renews automatically at the halfway point. An offline agent can rejoin without a new token for up to 60 days after its certificate expires.
+
+An older agent without an approval code shows a cluster fingerprint instead: the ID of its `kube-system` namespace. The interface provides a command to read the fingerprint from the cluster. Compare the values before approving.
+
+</details>
 
 ## If it did not work
 

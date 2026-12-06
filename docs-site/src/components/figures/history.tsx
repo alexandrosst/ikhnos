@@ -44,7 +44,7 @@ export function TargetArchitecture() {
         <path d="M460 306H520" markerEnd="url(#h1-arrow)" />
         <path d="M520 390H460" markerEnd="url(#h1-arrow)" />
       </g>
-      <g>{dbox(136)}<text x="552" y="160" fontWeight="600" fill={ink}>Discovery agent</text><text x="552" y="176" fontSize="11.5" fill={quiet}>read-only, dials out</text></g>
+      <g>{dbox(136)}<text x="552" y="160" fontWeight="600" fill={ink}>Discovery agent</text><text x="552" y="176" fontSize="11.5" fill={quiet}>observes, dials out</text></g>
       <g>{dbox(224)}<text x="552" y="248" fontWeight="600" fill={ink}>Local telemetry</text><text x="552" y="264" fontSize="11.5" fill={quiet}>collectors, Helm-only</text></g>
       <g>{dbox(312)}<text x="552" y="336" fontWeight="600" fill={ink}>Link prober</text><text x="552" y="352" fontSize="11.5" fill={quiet}>latency, loss, throughput</text></g>
       <g>{dbox(400)}<text x="552" y="424" fontWeight="600" fill={ink}>Regional operators</text><text x="552" y="440" fontSize="11.5" fill={quiet}>gateways, heartbeat</text></g>
@@ -286,7 +286,7 @@ export function CrdFlow() {
       <g>{box(488, 100, 232, 76, false)}<text x="504" y="122" fontWeight="600" fill={ink}>Custom resources</text><text x="504" y="140" fontSize="11.5" fill={quiet}>Agent, Telemetry,</text><text x="504" y="156" fontSize="11.5" fill={quiet}>Operator, Destination</text></g>
       <g>{box(488, 196, 232, 76, true)}<text x="504" y="218" fontWeight="600" fill={ink}>ikhnos-controller</text><text x="504" y="236" fontSize="11.5" fill={ink}>Writes status and owned</text><text x="504" y="252" fontSize="11.5" fill={ink}>objects, never the spec</text></g>
       <g>{box(488, 292, 232, 60, false)}<text x="504" y="314" fontWeight="600" fill={ink}>Owned workloads</text><text x="504" y="332" fontSize="11.5" fill={quiet}>agent, collectors, probers</text></g>
-      <g>{box(488, 368, 232, 76, false)}<text x="504" y="390" fontWeight="600" fill={ink}>Discovery agent</text><text x="504" y="408" fontSize="11.5" fill={quiet}>Read-only, dials the server</text><text x="504" y="424" fontSize="11.5" fill={quiet}>and reports CR status</text></g>
+      <g>{box(488, 368, 232, 76, false)}<text x="504" y="390" fontWeight="600" fill={ink}>Discovery agent</text><text x="504" y="408" fontSize="11.5" fill={quiet}>Observes, dials the server</text><text x="504" y="424" fontSize="11.5" fill={quiet}>and reports CR status</text></g>
       <g fill="none" stroke={edge} strokeWidth="1.25">
         <path d="M232 156H264" strokeDasharray="4 4" markerEnd="url(#h6-arrow)" />
         <path d="M440 156H488" strokeDasharray="4 4" markerEnd="url(#h6-arrow)" />

@@ -11,7 +11,7 @@ const GITHUB_REPO = 'ikhnos';
 
 const config: Config = {
   title: 'ikhnos',
-  tagline: 'Observability across the cloud–edge computing continuum.',
+  tagline: 'Explore Kubernetes clusters across cloud and edge sites.',
   favicon: 'img/favicon.svg',
 
   future: {
@@ -103,8 +103,8 @@ const config: Config = {
       },
       items: [
         {to: '/docs/learn/what-is-ikhnos', label: 'Learn', position: 'left', activeBasePath: '/docs/learn'},
-        {to: '/docs/journey/', label: 'Get started', position: 'left', activeBasePath: '/docs/journey'},
-        {to: '/docs/user-guide/using-the-ui', label: 'Guides', position: 'left', activeBasePath: '/docs/user-guide'},
+        {to: '/docs/journey/', label: 'Try ikhnos', position: 'left', activeBasePath: '/docs/journey'},
+        {to: '/docs/user-guide/using-the-ui', label: 'Use ikhnos', position: 'left', activeBasePath: '/docs/user-guide'},
         {to: '/docs/inside/', label: 'Inside ikhnos', position: 'left', activeBasePath: '/docs/inside'},
         {to: '/docs/reference/', label: 'Reference', position: 'left', activeBasePath: '/docs/reference'},
         {type: 'search', position: 'right'},
@@ -151,7 +151,7 @@ const config: Config = {
           ],
         },
       ],
-      copyright: `ikhnos is open source under the Apache License 2.0.`,
+      copyright: `ikhnos is a research project developed at NETMODE, NTUA. Licensed under Apache-2.0.`,
     },
     prism: {
       theme: prismThemes.oneLight,
@@ -159,7 +159,7 @@ const config: Config = {
       additionalLanguages: ['bash', 'go', 'yaml', 'diff'],
     },
     metadata: [
-      {name: 'description', content: 'Observability across the cloud–edge computing continuum: topology discovery and telemetry collection for your Kubernetes clusters, driven by an observability intent.'},
+      {name: 'description', content: 'A research project for exploring Kubernetes clusters across cloud and edge sites.'},
     ],
   } satisfies Preset.ThemeConfig,
 };

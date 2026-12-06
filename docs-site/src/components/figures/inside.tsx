@@ -197,7 +197,7 @@ export function AgentStream() {
 export function AgentInside() {
   const f = 'agentin';
   return (
-    <Fig id={f} height={460} label="Inside the agent: informers read the Kubernetes API, receivers take reports from node DaemonSets, a scope filter cuts to what is allowed, a picture builder prepares it, and one stream sends it to the server" title="Inside the agent" subtitle="One small pod. It reads, filters, and sends. It never writes to the cluster.">
+    <Fig id={f} height={460} label="Inside the agent: informers read the Kubernetes API, receivers take reports from node DaemonSets, a scope filter cuts to what is allowed, a picture builder prepares it, and one stream sends it to the server" title="Inside the agent" subtitle="It reads, filters, and sends observations; it does not change your workloads.">
       <Box x={24} y={64} w={156} h={96} />
       <T x={40} y={90} bold>Kubernetes API</T>
       <Lines x={40} y={110} lines={['list and watch only;', 'never Secrets or', 'ConfigMaps']} />

@@ -98,7 +98,7 @@ export function ExposureOptions() {
   const f = 'expose';
   const cols: [number, string, string, string, string[], boolean][] = [
     [24, 'LoadBalancer', 'agent.service.type', 'The default', ['Your cloud gives it an', 'address. Best on managed', 'clusters.'], true],
-    [268, 'NodePort', 'agent.service.type', 'Works anywhere', ['A fixed port on every', 'node. Best for a trial', 'on k3s, kind, minikube.'], false],
+    [268, 'NodePort', 'agent.service.type', 'Choose routing', ['Port on each node. Default', 'forwards only where the', 'server pod is running.'], false],
     [512, 'TLSRoute', 'agent.tlsRoute', 'Advanced', ['Shares port 443 with', 'other apps, by name.', 'Listener must be Passthrough.'], false],
   ];
   return (

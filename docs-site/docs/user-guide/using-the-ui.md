@@ -1,12 +1,12 @@
 ---
 id: using-the-ui
 title: Using the interface
-description: "A tour of every page of the interface once your server is running: the topology views, Agents, Pipeline, FUSION, History and Team."
+description: "A tour of the main interface pages: topology, agents, telemetry, lists, team access, and history."
 ---
 
 # Using the interface
 
-This assumes a server is running and a cluster is connected. If not, start with [Your first hour](../journey/index.md). It is a tour, not a reference. Each section links to a deeper page where there is one.
+This guide assumes a server is running and a cluster is connected. If you have not tried ikhnos yet, start with [Your first hour](../journey/index.md). Each section introduces a page and links to a more detailed guide where available.
 
 <Video src="tour" label="A pointer moves through the topology, infrastructure and map views, then the clusters and services tables, agents, history and search" caption="A minute in the interface, on the built-in sample landscape (Berlin, Athens and Paris)." />
 
@@ -14,30 +14,30 @@ This assumes a server is running and a cluster is connected. If not, start with 
 
 <Video src="topology" label="The topology: clusters in Berlin, Athens and Paris, a service's details, the machines, the map with its traffic, and the filter" caption="The same landscape as a graph, as machines and on a map. Click anything to see its details." />
 
-Everything you see is one model, kept live by your agents. Edit something in one place and it changes everywhere. There are four views:
+Topology shows one model in four views:
 
 - **Application** shows your services grouped by the cluster they run in, with their dependencies as lines. Devices sit below the clusters they connect to.
 - **Infrastructure** shows the machines underneath: virtual machines, bare metal and edge devices.
 - **Map** shows where your sites are. Moving dashes are traffic between sites, faster when it is busier.
 - **Telemetry** shows what each cluster reports.
 
-Click a service, node or cluster to focus it. Hover a line to see its protocol, throughput and latency. The **Filter** menu narrows the picture to some clusters or applications. Services with no pod in a cluster (scaled to zero there, say) are hidden until you tick **Show services with no pods** ([why](./namespaces-and-services.md#services-with-no-pods-are-hidden)). **Options → Show → Platform** adds the telemetry path to the graph.
+Click a service, node, or cluster to focus on it. Hover over a line to see available details such as protocol, traffic, and latency. Use **Filter** to show selected clusters or applications. Services with no pod in a cluster are hidden until you select **Show services with no pods** ([why](./namespaces-and-services.md#services-with-no-pods-are-hidden)). **Options → Show → Platform** adds the telemetry path to the graph.
 
 ## Agents
 
-**Manage → Agents** is where every cluster starts, and where you look after the ones you have. **Connect a cluster** opens the wizard.
+Open **Manage → Agents** to connect and manage clusters. Choose **Connect a cluster** to start the wizard.
 
-Expand a row to open the agent's panel. It shows what the agent may see and what it sends right now: its [observability intent](../learn/observability-intent.md). This is where an administrator narrows what an agent shares, by pausing a collector or excluding namespaces. Widening needs a `helm upgrade` on the cluster, and the panel shows the exact command.
+Expand a row to see the agent's status and what it is allowed to report. An editor or administrator can narrow its reports by pausing a collector or excluding namespaces. Reporting more may require an administrator's approval; increasing the agent's Kubernetes permissions requires an update in the cluster. The [observability intent](../learn/observability-intent.md) guide explains these settings.
 
-An administrator revokes an agent from its panel. A revoked agent is no longer listed anywhere: a dialog then says what is left in the cluster and gives the commands that remove it. What the agent discovered stays in the topology, marked revoked, until the retention window ends ([more](../architecture/lifecycle.md)).
+An administrator can revoke an agent from its panel. The interface shows what remains in the cluster and how to remove it. Information it reported can remain in the topology until its retention period ends ([details](../architecture/lifecycle.md)).
 
-The **Suggestions** tab holds what the server noticed but did not decide, such as an application grouping or a cluster worth connecting. Accept, correct or dismiss each one. **Seen and gone** lists agents that have left.
+The **Suggestions** tab lists possible application groupings and other findings for you to review. Accept, edit, or dismiss them. **Seen and gone** lists agents that have disconnected or been removed.
 
 ## Telemetry: Pipeline and FUSION
 
-**Pipeline** shows the whole path telemetry takes, from local operators through regional operators to the central operator and FUSION, and whether each step works. What needs attention comes first, with the steps to fix it. **Set up telemetry** and **New operator** are the two main buttons.
+**Pipeline** shows the route telemetry takes through the collectors and into its destination. It also shows which parts need attention. Use **Set up telemetry** to choose what a cluster sends, or **New operator** to add an optional regional collector.
 
-**FUSION** is where telemetry is kept and read. Its tabs are **Overview**, **Data**, **Access** and **Settings**. **Open Grafana** is one click.
+**FUSION** stores and provides access to telemetry. Its tabs are **Overview**, **Data**, **Access**, and **Settings**. Choose **Open Grafana** to view dashboards.
 
 The step-by-step is in [Telemetry and FUSION](./telemetry-and-fusion.md). **System health** shows the server and each agent as they are right now.
 
@@ -45,13 +45,14 @@ The step-by-step is in [Telemetry and FUSION](./telemetry-and-fusion.md). **Syst
 
 Clusters, Nodes, Namespaces, Services, Devices, Applications and Sites each have a table with the same filters and column picker. Click a row to open its panel.
 
-A **lock** beside a value means an agent reports it, and a **pencil** means you set it. To change a locked value, choose **Override**. Your override is kept when the cluster is rediscovered, and **Reset** puts the detected value back. Labels, sensitivity, and the application, site and node a device belongs to are always yours.
+A **lock** beside a value means an agent reported it; a **pencil** means a person entered it. Choose **Override** to replace a reported value. Your change remains after rediscovery. Choose **Reset** to use the latest reported value again. Labels, sensitivity, and a device's application, site, and node are entered by a person.
 
-Namespaces are read from clusters and have no form. [Namespaces and services](./namespaces-and-services.md) says how they are grouped.
+Namespaces come from the cluster and cannot be edited in ikhnos. See [Namespaces and services](./namespaces-and-services.md) for how they are filtered and grouped.
 
-## How a cluster's tier and machines are guessed
+<details>
+<summary>How ikhnos guesses cluster tiers and machine types</summary>
 
-Every discovered cluster gets a tier (cloud, edge or far edge), every node a kind (virtual machine, bare metal or edge device) and a role. These are guesses from what the agent reports. A value marked with a dot is a weak guess, and its reason is shown beside it. You can always correct a tier, kind or provider with **Override**, and your choice is kept when the cluster is rediscovered.
+Each cluster gets a suggested tier (cloud, edge, or far edge). Each node gets a suggested type and role. These are estimates based on information the agent reports. A dot marks a low-confidence estimate; the interface shows the reason. You can change a suggested value with **Override**, and your choice is kept when the cluster is rediscovered.
 
 The rules, in order:
 
@@ -61,15 +62,17 @@ The rules, in order:
 - **Nodes nobody could identify** (no node probe and nothing in Kubernetes to go on) are left out of the far-edge count instead of counting against it. The tier's confidence is never higher than that of the node kinds it rests on.
 - **Edge** is everything else: on-prem and edge share this default. If the cluster is in a data center, set its tier.
 
-A node is a **control-plane** node when it has the `node-role.kubernetes.io/control-plane` (or `master`) label, or the matching taint; its evidence says which. When none of a cluster's nodes is a control-plane node and the cluster is EKS, GKE or AKS, or runs on a public cloud, the cluster's panel says **Control plane: managed by** the service that runs it.
+A node is marked **control plane** when it has the matching Kubernetes label or taint. The cluster panel may say its control plane is managed by AWS, Google Cloud, or Azure when that is indicated by the cluster information.
+
+</details>
 
 ## Approvals
 
-Two things use the word approve. Approving a **new agent** is a one-time identity check: you type the code from its log. Widening what an agent shares is different. It needs an administrator and is written to the audit trail. See [Approvals in depth](./approvals-in-depth.md).
+There are two approval actions. Approving a **new agent** confirms its identity using a code from its log. Approving a change to **report more information** needs an administrator. Both actions are recorded. See [Approvals in depth](./approvals-in-depth.md).
 
 ## Team and roles
 
-Every topology belongs to one organisation, and nothing crosses between them. There are four roles:
+Each organisation has its own topology and members. The four roles are:
 
 | Role | Can |
 |---|---|
@@ -78,13 +81,15 @@ Every topology belongs to one organisation, and nothing crosses between them. Th
 | **editor** | Change the topology, and narrow what an agent shares |
 | **viewer** | Read |
 
-Invite colleagues from **Members & access**; invitations are one-time links that expire after 7 days. FUSION API tokens belong to the organisation and keep working when the administrator who made them leaves. Removing an administrator, or giving them a lower role, therefore asks first when they made any: it names the tokens and offers to revoke them in the same step (**Also revoke the N FUSION tokens they made**, unticked by default). An administrator who made tokens and leaves the organisation is offered the same for their own, revoked before they leave. The **FUSION** page, **Access** tab, marks a token whose maker is no longer an administrator ([more](../architecture/fusion-api.md#who-can-read)). A token can also be limited to some applications: the dialog lists the services each gives it, it is made with exactly those, and it sees only what they send where they ran (never a service that joins later) ([more](../architecture/fusion-api.md#a-token-limited-to-applications)). Two-factor sign-in (an authenticator app, an email code or a passkey) is turned on per person in **Settings → Account**.
+Invite people from **Members & access**. Each invitation link works once and expires after seven days. People can turn on two-factor sign-in in **Settings → Account**, using an authenticator app, an email code, or a passkey.
+
+FUSION API tokens belong to the organisation. An administrator can limit a token to selected applications. Read the [FUSION API guide](../architecture/fusion-api.md) before sharing a token with another tool.
 
 ## History
 
-**History** is a timeline of what ikhnos noticed and what people did, newest first. Use the bar at the top to go back to a moment, and open any cluster, node or service to see what changed about it and why. With Neo4j enabled you can view the whole landscape as of an earlier time. Editing is off until you return to now. Without Neo4j, the same events are kept, but not the point-in-time views.
+**History** lists observations and people's changes, newest first. Use the time control to look at an earlier point, then open a cluster, node, or service to see its recorded changes. Past landscape views require Neo4j. Without it, the event list is still available, but you cannot view the whole landscape as it looked at an earlier time.
 
-**Recent by people** is the record of who did what, for administrators. It can be filtered and exported as CSV, and it cannot be edited.
+**Recent by people** shows administrator activity. You can filter it and export it as a CSV file; the record cannot be edited.
 
 ## Settings
 

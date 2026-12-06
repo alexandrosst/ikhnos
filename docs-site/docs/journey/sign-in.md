@@ -34,10 +34,10 @@ kubectl -n ikhnos port-forward service/ikhnos-server 8080:8080
 
 Leave that running, and open **https://localhost:8080** in a browser.
 
-Your browser will warn you that the certificate is not trusted. That is expected: the server generated a certificate for itself, because it refuses to serve a sign-in page without TLS, and nothing has told it a proxy is doing that job. Click through the warning for this first try.
+Your browser will warn that the certificate is not trusted. The server created a self-signed certificate for this trial, which your browser cannot verify. Continue through the warning to open the interface.
 
-:::tip[Skip the warning]
-`kubectl port-forward` already travels over the encrypted connection to your cluster's API server, so plain HTTP inside it is just as safe. Add `--set admin.behindTlsProxy=true` to the helm command from step 2 (with `helm upgrade --reset-then-reuse-values`), and use `http://localhost:8080` instead. Do this only for a tunnel to your own machine.
+:::info[For a local trial]
+`kubectl port-forward` uses an encrypted connection to the Kubernetes API server. If you prefer to use plain HTTP inside that tunnel, add `--set admin.behindTlsProxy=true` to the Helm command from step 2 and open `http://localhost:8080`. Use this for a tunnel to your own machine, not for public access.
 :::
 
 ## The sign-in page

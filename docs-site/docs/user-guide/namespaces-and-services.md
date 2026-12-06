@@ -1,52 +1,61 @@
 ---
 id: namespaces-and-services
 title: Namespaces and services
-description: What agent scope means for which namespaces are visible, and how service mesh detection shows up in the UI.
+description: Choose which namespaces the agent reports, understand service mesh information, and review how services are grouped into applications.
 ---
 
 # Namespaces and services
 
-:::info[This page is still growing]
-This page will expand into a full walkthrough of the Namespaces and Services pages, service mesh detection (Istio and Linkerd), and how to read the mesh coloring on connections. For now, here's the part that trips people up first.
-:::
+This page explains which namespaces the agent reports and how ikhnos groups discovered services into applications. For a tour of the other views, see [Using the interface](./using-the-ui.md).
 
-By default an agent reports every namespace it finds — that's what lets the topology discover your applications on its own. Scope narrows that, and it's applied **inside the agent, before anything is sent** — not a Kubernetes RBAC restriction (the agent's own permissions stay cluster-wide read-only either way), but a privacy boundary: a namespace left out of scope, along with its workloads, services and traffic, simply never leaves the cluster. The server is told a count of what was excluded, never the names.
+## Choose which namespaces to report
 
-Three system namespaces (`kube-system`, `kube-public`, `kube-node-lease`) are always read — needed to recognize the cluster and any service mesh running in it — but never drawn as if they were your own applications. A namespace holding nothing but ikhnos's own agent (however it was installed, whatever it's named) is left out the same way, once it has anything else running in it to tell the two apart.
+By default, the agent reports namespaces it discovers, apart from system namespaces described below. You can narrow the list in the agent settings. The agent applies this filter inside the cluster before it sends its report. The server receives a count of excluded namespaces, not their names.
 
-A namespace can also opt itself out at any time, independent of whatever scope was set at install: label it `ikhnos.io/observe=false` and the agent stops reporting it from the moment that label appears — no reinstall or `helm upgrade` needed, since the agent checks a namespace's own labels live, not something baked into the chart. This wins over every other scope setting, including a namespace explicitly named in "Only these namespaces."
+This filter controls what the agent reports. It does not change the Kubernetes permissions granted when the agent was installed. To reduce those permissions, update the agent's Helm installation. See [Observability intent](../learn/observability-intent.md) for the difference.
 
-If a service mesh (Istio or Linkerd) is detected, connections between meshed services are colored by what was actually observed in configuration: green where mutual TLS is enforced end to end, amber where it's only partial or permissive, red where a port is explicitly excluded from the proxy or mTLS is off. This is inferred entirely from configuration the agent can already see — no traffic is intercepted or decrypted to produce it.
+A namespace can also opt out by using this label:
+
+```yaml
+metadata:
+  labels:
+    ikhnos.io/observe: "false"
+```
+
+The agent checks this label while it is running, so you do not need to reinstall the agent. This opt-out takes precedence over the namespace selection in the agent settings.
+
+The agent reads `kube-system`, `kube-public`, and `kube-node-lease` for information it needs to recognize the cluster and detect supported service mesh configuration. They are not shown as user applications. A namespace used only by the ikhnos agent is also excluded from the topology.
 
 ## Services with no pods are hidden
 
-People often deploy the same workloads to several clusters and leave some of them off on purpose in some clusters, for example scaled to zero. Kubernetes still has the Deployment there, but it has no pod. ikhnos does not draw such a workload as a service of that cluster, so a service that runs in one cluster does not look as if it ran in all of them.
+The same workloads are often deployed to several clusters and left off in some of them, for example scaled to zero. Kubernetes still has the Deployment there, but it has no pod. ikhnos does not show such a workload as a service of that cluster, so a service that runs in one cluster does not appear in all of them.
 
-A service counts as **not running** in its cluster when it has **no pod** there: it wants no replica at all (0 replicas, or a DaemonSet that matches no node), or none of its pods exists.
+A service is hidden in a cluster when it has no pod there: it wants no replicas (or is a DaemonSet that matches no node), or none of its pods exists. A service with at least one pod is shown, whatever the pod's state. A pod that is pending, crashing or failing its readiness probe keeps its unhealthy status, so an outage stays visible.
 
-A workload with at least one pod is shown, whatever state the pod is in: waiting to be scheduled, crashing, killed for memory or failing its readiness probe. Those keep their own unhealthy status, so an outage is always in sight and every health view keeps reporting it. If ikhnos does not know a count (an older agent, say), the service is shown.
+Hidden services are left out of the topology, the map, the **Services** table, service counts and search. A note says how many are hidden. To show them, use **Filter → Show services with no pods** on the topology or the checkbox on the **Services** page; this browser remembers the choice. A hidden service still opens from a link, and its details say that no pod of it runs in that cluster.
 
-What is hidden by default:
+Suggestions do not propose a service as an application member in a cluster where it has no pod.
 
-- the service, and every line to or from it, in every view of the topology and on the map;
-- its row in the **Services** table, and its place in the service counts of clusters, namespaces and applications;
-- search results;
-- an application's members and clusters. The service stays a member of an application you accepted; it is just not drawn while it runs nowhere there.
+## How services are grouped
 
-A short note says how many are hidden, next to the graph or the list, with **Show them**. The same choice is **Filter → Show services with no pods (N)** on the topology and a checkbox in the Services toolbar. It is one setting for the whole page, and this browser remembers it.
+Every discovered workload is placed in an application group. ikhnos checks these labels and metadata in order:
 
-A hidden service still opens from a link: its details say **No pod of it runs in this cluster (0/1 ready)**.
+1. `ikhnos.io/application` label
+2. Argo CD application metadata
+3. Helm release metadata
+4. `app.kubernetes.io/part-of` label
+5. The namespace name, if none of the above is present
 
-Discovery does not propose a not-running service as a member of a suggested application, and FUSION's `/services` lists in `runsIn` only the clusters where the service runs.
+The same application name is treated as the same application across clusters. This can be useful when one application runs in several places. It can also combine unrelated workloads if they share a generic name such as `default`.
 
-## How workloads are grouped into an application
+ikhnos shows detected groupings as suggestions. Review them on **Agents → Suggestions**. You can accept, edit, or dismiss a suggestion. If an application with that name already exists, accepting the suggestion adds the newly grouped services to it.
 
-Nothing has to be labelled for grouping to work at all — every workload always ends up in *some* application, even if it's just its own namespace on its own. But a few labels, in order, let you say more precisely: a workload carrying `ikhnos.io/application=<name>` is grouped under that name outright, no matter what else is set on it. Failing that, an [Argo CD](https://argo-cd.readthedocs.io/) tracking annotation or instance label groups by the Argo Application name; failing that, Helm's own release metadata (set automatically by every `helm install`/`upgrade`, nothing to add yourself) groups by release name; failing that, the community-standard `app.kubernetes.io/part-of` label groups by whatever value it carries. With none of these, everything in a namespace is grouped together under the namespace's own name — a reasonable default for a namespace that is one application, less so for one that holds several.
+## Service mesh information
 
-An application is known by its name: one name is one application in your organisation, everywhere it appears and whichever rule found it — the same name in a cloud cluster and an edge cluster is one application spanning both, which is what lets a service and the edge instance of it that talks to it show up as one thing rather than two unrelated ones. The namespace-name fallback counts too: a namespace `shop` in three clusters is the one application `shop`. If that is not what you want for a name like `default`, dismiss its suggestion.
+When ikhnos recognizes Istio or Linkerd configuration, it can show what that configuration says about connections between services—for example, whether mutual TLS is required. The display is based on Kubernetes configuration the agent can read. ikhnos does not intercept or decrypt network traffic to produce this information.
 
-You are asked once per application, not once per cluster: the suggestion lists every cluster it was found in, with the services and namespaces in each. Accepting it puts each of those services in the application where it runs — a service is never copied into another cluster. If an application of that name already exists (one you made by hand, say), the services are added to it rather than to a second application of the same name, and services that appear later with the same grouping join it on their own.
+Detection has limits: a configuration may be incomplete or may not reflect what a running proxy is doing. The [status page](../project/status-and-limits.md) lists what has and has not been tested.
 
-Workspaces saved by earlier versions, which asked once per cluster and gave a namespace grouping one application per cluster, may hold several applications of one name. The server makes them one when the workspace is next loaded or saved: only applications discovery proposed are merged (one you made by hand is never touched, even if it shares the name), every service, namespace and device that pointed at a copy points at the one that stays, and a note says which applications were merged.
-
-Got a grouping wrong? The **Suggestions** tab on the Agents page is where to fix it, not a relabel: accept, correct, or dismiss what it suggests, same as any other discovered grouping.
+:::info[Older workspaces]
+Workspaces saved by earlier versions may contain multiple discovered applications with the same name. When such a workspace is next loaded or saved, ikhnos merges the discovered groups and keeps references to their services, namespaces, and devices. Applications created by a person are not merged. A note in the interface records what happened.
+:::

@@ -13,7 +13,7 @@ These are errors you can hit while deploying and running the server or an agent.
 The admin port carries your sign-in password and session cookie, so the chart refuses to install or upgrade unless something protects it — normally you won't hit this at all, since the chart generates a self-signed certificate for it automatically when nothing else does (`admin.tls.selfSigned`, on by default; see [Exposing the agent port](../architecture/exposure-options.md)). You only reach this error by explicitly setting `admin.tls.selfSigned=false` — that turns off the fallback, so pick one of the other options explicitly:
 
 - **Trial, reachable only via `kubectl port-forward`, and you'd rather have plain HTTP than the self-signed certificate's browser warning:** `--set admin.behindTlsProxy=true` (`port-forward` already tunnels over an encrypted connection to the API server, so plain HTTP inside the pod is fine).
-- **Real Gateway (HTTPRoute) in front, terminating TLS:** enable `httproute` — it sets this automatically, no separate flag needed. See [Production cluster](../installation/production-cluster.md).
+- **A Gateway (HTTPRoute) in front of the web interface, ending HTTPS:** enable `httproute`; the chart sets the related server option. See [Longer-running setup](../installation/production-cluster.md).
 - **The server should serve HTTPS itself, with a certificate you provide:** set `admin.tls.secretName` to a `kubernetes.io/tls` Secret.
 
 ## A tool says `certificate verify failed`, or a name mismatch, against the server's own certificate

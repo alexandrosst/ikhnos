@@ -1,12 +1,12 @@
 ---
 id: regional-operators
 title: Regional operators
-description: The second fan-in tier above per-cluster telemetry — a standalone aggregation point with no RBAC, no server channel unless you opt in to a content-free heartbeat, and no chaining, and what that deliberately leaves out.
+description: A standalone aggregation point for telemetry from several clusters, and the limits of its current data path.
 ---
 
 # Regional operators
 
-<Figure name="TelemetryFlow" caption="A regional operator fans in what clusters already export as a whole — it doesn't reach into any single node, and it can't (yet) feed another regional operator." />
+<Figure name="TelemetryFlow" caption="A regional operator receives telemetry from several clusters and can forward it to FUSION. Longer chains of regional operators are not supported." />
 
 [Telemetry internals](./telemetry-intent.md) covers the first fan-in: one Helm release already reaches every node in a cluster, because a DaemonSet is Kubernetes' own fan-out primitive, not something this project reinvents. That page's own "Multi-cluster" section names the fan-in that stops there — each cluster's release is independent, and nothing aggregates what several clusters produce. A regional operator is the second, explicit fan-in tier that closes that gap: a standalone collector that receives what a set of already-approved clusters already export, and re-exports it as one stream.
 
@@ -39,7 +39,7 @@ A regional operator is a real, immediately-persisted record (`store.Operator`), 
 
 An operator's receiver is a Service, and a Service only resolves inside its own cluster. Anything elsewhere (another operator, or a cluster's own telemetry) needs an address it can dial, and that address is something only the person who exposed the Service knows. So ikhnos asks for it once and then remembers it:
 
-1. **Creating the operator asks how far it must reach.** The last step of the dialog shows three choices in the open: **Node port**, preselected and marked recommended because it works on any cluster; **Load balancer**, which needs a load balancer provider and otherwise waits for an address forever; and **This cluster only**, which changes nothing. Node port and load balancer add `--set service.type=...` to the install command, so the Service is exposed by the install itself and nobody patches it by hand afterwards. A node port opens one port, 4317, on every node of the cluster; the receiver still demands a client certificate. If you already have your own Ingress or DNS name in front of it, choose "This cluster only" and use that.
+1. **Creating the operator asks how far it must reach.** The dialog offers **Node port**, selected for a simple start; **Load balancer**, if the cluster has a load balancer provider; and **This cluster only**, which leaves the Service internal. Node port and load balancer add `--set service.type=...` to the install command. With NodePort, Kubernetes chooses a node port from the cluster's configured range; `4317` is the Service port used inside the cluster. The receiver still requires a client certificate. Network rules must allow senders to reach the address you choose.
 2. **Recording the address.** After the operator is running, the created screen (and the **Reachable at** button on the operator's row, any time later) first lists the addresses ikhnos found for the operator, and **Use** puts one in the field. They come from what the agent in the operator's cluster already reports: a load balancer's address, an external IP, or the node port on each ready node (the nodes running the operator's pod first), plus the address already recorded. With the agent's **node probe** on, each node also offers the addresses on its own network interfaces, so a mesh address (WireGuard, Tailscale, Netbird and the like) and a second LAN appear beside the one Kubernetes knows. Each is labelled mesh, private network or public, with the interface it was read from, and listed in that order: private and mesh first, public last. Addresses that mean something only inside the cluster (a pod range, a CNI bridge, `docker0`, `kube-ipvs0`) are never offered. A node port is open on every address of its node unless kube-proxy was told otherwise (`nodePortAddresses`), so a mesh address on the node usually works with no rule of ikhnos's own; the Test button below is how to be sure. The dialog also says, in a sentence, when it could offer more: that no node reports its interfaces (turn the probe on), or that the cluster already runs MetalLB, kube-vip or the Tailscale operator, whose address for the operator stays put when a node goes away. Nothing has to be read off the cluster by hand. When no agent has reported the operator yet, or its Service has no address outside the cluster, the dialog says so, and the one `kubectl` line below still reads the address the Service was given. Either way the result is a `host:port`; typing one is always possible. A list entry is where the operator can be reached, not a promise that a particular cluster can reach it. The server checks it (a host and a port; nothing that could not be reached from another cluster, such as `localhost` or a loopback address) and audits the change as `operator-address-changed`.
 3. **Everything that points at the operator now uses it.** The install command of another operator, a cluster's telemetry intent command, and the per-signal routes all dial the recorded address. Before one is recorded they use the in-cluster name, and the destination step of the telemetry wizard says so ("No address is recorded for this operator...") rather than handing out a command that cannot work from another cluster. The central operator in front of FUSION works the same way: its row has the same **Reachable at** button, and you expose its Service (`fusion.central.service.type`) first. `fusionControl.centralAddress` in the server chart still works as the starting value, but an address recorded on the screen outranks it and needs no redeploy.
 
@@ -144,12 +144,11 @@ Creating a regional operator hands back a `helm install` command and companion `
 
 ## Where this doesn't reach yet
 
-Two things worth naming here on purpose, the same way [Telemetry internals' own gap section](./telemetry-intent.md#where-this-doesnt-reach-yet) does, rather than letting them quietly disappear into a values file comment:
+Current limits:
 
 - **Chaining is one hop, and only to a receiver that requires a client certificate.** A regional operator can send to another operator (the central one above is the case that is built end to end); a longer chain is not walked or re-validated.
-- **No fused API yet.** FUSION saves each signal in its own store; the token-protected API that returns them separately or fused is the next step — see [FUSION](#fusion-where-a-regional-operator-saves-what-it-receives).
-- **No dynamic or automatic assignment.** Nothing decides which regional operator a cluster's traffic should feed, and nothing moves that assignment once it's made — a person names the source clusters by hand, once, and changes them by hand later. This is exactly where a future decision-making or reinforcement-learning layer would plug in, once one exists: reassigning a cluster's export target based on load, latency or cost is a real capability this mechanism makes possible, not one it provides today.
+- **No automatic assignment.** A person chooses which regional operator receives a cluster's telemetry and updates that choice manually.
 
-Neither gap is urgent, and neither is an oversight — both are the same kind of "decide this on purpose later" the rest of this project's telemetry documentation is honest about elsewhere.
+These are current limits; the project has not set a timeline for addressing them.
 
-For how a regional operator's own trust boundary (absence of a credential, not absence of a network path) fits alongside agent enrollment, see [Trust model](./trust-model.md).
+For a short overview of agent enrollment and access, see [Access and connection notes](./trust-model.md).

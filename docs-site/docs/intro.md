@@ -2,35 +2,32 @@
 id: intro
 slug: /
 title: ikhnos documentation
-description: "Observability across the cloud–edge computing continuum: topology discovery and telemetry collection for your Kubernetes clusters, driven by an observability intent."
+description: A research project for exploring Kubernetes across cloud and edge sites.
 ---
 
-# ikhnos documentation
+# ikhnos
 
-**See everything, touch nothing.** Observability across the cloud–edge computing continuum: topology discovery and telemetry collection for your Kubernetes clusters, driven by an observability intent.
+ikhnos helps you explore Kubernetes clusters that run in different places. It brings information about services, machines, sites, and connections into one web interface.
 
-<Shot src="readme/topology-loop" ext="webp" alt="The sites of a landscape in Berlin, Paris and Athens on a map, with the traffic between them moving along the links" caption="Berlin, Paris and Athens on the sample landscape. The dashes move with the traffic between sites." />
+<Shot src="readme/topology-loop" ext="webp" alt="Sample clusters in Berlin, Paris and Athens shown on a map, with traffic between them" caption="A made-up sample landscape shown in ikhnos." />
 
-ikhnos does this the same way for every cluster:
+An **agent** runs in each cluster and sends observations to an ikhnos **server**. The agent connects out to the server and does not change application workloads. You approve a new agent before it joins, and choose what it is allowed to report. Optional telemetry can add metrics, logs, and traces.
 
-- **One command per cluster.** Run it, approve the cluster, and it appears. No kubeconfig is handed over, and no inbound port is opened.
-- **Read-only by design.** A small agent looks. It cannot change anything.
-- **You decide how far it looks.** That is your [observability intent](learn/observability-intent.md): per cluster, from "registered only" up to services, and it can only be narrowed, never widened. It covers telemetry too, so metrics, logs and traces are opt-in, one signal at a time.
+ikhnos is early research software. It has not been tested on a production cluster. The [status and limits page](project/status-and-limits.md) explains what has been tested and what remains untested.
 
-## Start where you are
+## Choose a place to start
 
 <Cards>
-  <Card to="/docs/learn/observability-intent" kicker="The one idea" title="Observability intent">How far each part may look, in one page. It can only be narrowed, never widened.</Card>
-  <Card to="/docs/learn/what-is-ikhnos" kicker="Never heard of it" title="What is ikhnos?">The problem it solves, what it does and does not do, and who it is for. Five minutes.</Card>
-  <Card to="/docs/journey/" kicker="Start here to use it" title="Your first hour">Six steps from nothing to a connected cluster and your first look around. Written for someone who has never seen it.</Card>
-  <Card to="/docs/getting-started/quickstart" kicker="I know what I am doing" title="Quickstart">One recipe that works on any cluster. Copy, paste, done.</Card>
-  <Card to="/docs/user-guide/using-the-ui" kicker="It is running" title="Using the interface">Every page of the UI, what it shows and what you can do there.</Card>
-  <Card to="/docs/inside/" kicker="I want to understand or contribute" title="Inside ikhnos">How it is built: layers, the agent protocol, the model, trust and telemetry.</Card>
-  <Card to="/docs/reference/" kicker="I need a value" title="Reference">Helm values, command-line flags and the permissions table.</Card>
+  <Card to="/docs/learn/what-is-ikhnos" kicker="First time here?" title="What is ikhnos?">The problem it explores, what it can show, and what it does not do.</Card>
+  <Card to="/docs/journey/" kicker="Want to try it?" title="Your first hour">Set up the server, connect a cluster, and explore what appears.</Card>
+  <Card to="/docs/getting-started/quickstart" kicker="Know Kubernetes and Helm?" title="Quickstart">The shorter install instructions.</Card>
+  <Card to="/docs/user-guide/using-the-ui" kicker="Already running?" title="Using the interface">A tour of the main pages and their controls.</Card>
+  <Card to="/docs/inside/" kicker="Working on the code?" title="Inside ikhnos">The server, agent, data model, and repository layout.</Card>
+  <Card to="/docs/reference/" kicker="Looking for a setting?" title="Reference">Chart values, flags, and permissions.</Card>
 </Cards>
 
-## The idea in one paragraph
+## The short version
 
-The **server** is one program with one database. **Agents** are one read-only pod per cluster, and each starts its own connection, so no cluster opens an inbound port. What an agent may see is a chain of three limits that the server can only narrow. Everything else, such as telemetry, is optional.
+The server keeps a shared view of the clusters and their history. Each agent reports what it sees within the permissions set when it was installed. An administrator can narrow what it reports; making it report more requires a change in the cluster itself. Telemetry is a separate, optional setup.
 
-For the longer version with figures, read [How it works in ten minutes](learn/how-it-works.md).
+For a fuller introduction, read [What is ikhnos?](learn/what-is-ikhnos.md) or [How it works](learn/how-it-works.md). To see the current scope before trying it, read [Status and limits](project/status-and-limits.md).

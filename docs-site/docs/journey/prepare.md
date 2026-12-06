@@ -12,7 +12,7 @@ You will need a cluster to install the server in, two command-line tools, and on
 
 ## A cluster
 
-Any Kubernetes cluster, version 1.25 or newer, works: a managed one on a cloud, one you run yourself, or a small local one. If you have one and `kubectl` already talks to it, skip ahead to the check below.
+ikhnos requires Kubernetes 1.25 or newer. k3s has been tested end to end on a live cluster. Other platforms listed in [Status and limits](../project/status-and-limits.md) are expected to work but have not all been tested. If you already have a cluster and `kubectl` can reach it, skip to the check below.
 
 If you do not, make a local one. Pick whichever you already have a tool for.
 
@@ -30,7 +30,7 @@ minikube start
 ```
 
 :::tip[Your first cluster can be the one you connect]
-ikhnos is meant to watch many clusters, but for a first try it is perfectly good to connect the same cluster the server runs in. You will see the whole flow, and you can add a second one later.
+For a first try, you can connect the same cluster the server runs in. You can connect another one later.
 :::
 
 ## The check
@@ -43,7 +43,7 @@ helm version --short
 ```
 
 <See>
-A list with at least one node whose status is `Ready`, and a Helm version of `v3.8` or newer.
+A list with at least one node whose status is `Ready`, and a Helm version of `v3.8` or newer. Some later upgrade commands need Helm 3.14 or newer; the setup guide calls this out where it matters.
 </See>
 
 If `kubectl` cannot connect, the problem is between your machine and the cluster, and nothing in ikhnos can fix it yet. Fix that first.
@@ -58,10 +58,10 @@ For a first try on a single cluster, any node address will do. Ask Kubernetes fo
 kubectl get nodes -o wide
 ```
 
-Copy one `EXTERNAL-IP` from the output. If the column says `<none>` (normal for a local cluster), copy an `INTERNAL-IP` instead. Call it `NODE_IP`. You will use it in the next step.
+For a first try where the agent runs in the same cluster, copy a node's `INTERNAL-IP`. For agents in other clusters, use an address they can reach. Call it `NODE_IP`; you will use it in the next step.
 
 :::note[Why this is not a hostname]
-A node address plus a fixed port is the simplest thing that works on every cluster, which is why this journey uses it. For a real deployment, with agents dialling in from other networks, you will want a stable DNS name behind a load balancer or a Gateway. [Production cluster](../installation/production-cluster.md) covers that when you get there. Nothing you do now has to be undone for it.
+A node address and fixed port are enough for this first try. If agents need to connect from other networks, use a stable DNS name with a load balancer or Gateway. See [Longer-running setup](../installation/production-cluster.md) when you are ready to configure that.
 :::
 
 ## Ready?

@@ -1,18 +1,12 @@
 ---
 id: permissions-reference
 title: Permissions reference
-description: Exactly what Kubernetes RBAC, Linux capabilities and host access each ikhnos workload asks for, scope by scope — the agent's access tiers, its optional telemetry extractors, and the regional operator (which needs none of this).
+description: Exact Kubernetes and host permissions requested by the agent, optional collectors and regional operator.
 ---
 
 # Permissions reference
 
-This page answers one question precisely, with citations into the chart templates themselves so it can't
-quietly drift from what actually gets applied: *what does each thing ikhnos deploys actually ask the
-cluster for, and when.* [Trust model](./trust-model.md) is the narrative version of "should I trust this
-with my infrastructure"; this page is the itemized receipt. Re-render with `helm template` after changing
-any `values.yaml` flag named below to see the exact permission set a given configuration holds — the same
-check this repository's own `agent_rbac_grants_test.go` runs in CI against the frontend's own "what this
-grants" disclosure, so the UI text and this page should never say something the chart doesn't actually do.
+This is a technical reference for people who want to inspect the permissions in detail. It is not needed for a first trial. It lists the Kubernetes and host access requested by each component and links to the chart settings that control it. The shorter overview is [Access and connection notes](./trust-model.md).
 
 ## The discovery agent
 
@@ -133,8 +127,4 @@ configure is the receiver token and the export destination — that actually is 
 
 ## What this page doesn't cover
 
-NetworkPolicies (on the agent's egress, and optionally in front of the telemetry receiver) are a different
-mechanism in the opposite direction — they restrict what a pod may reach on the network, they don't grant
-API access, and they're off by default on every chart here like the rest of this project's networking
-posture. See [Trust model](./trust-model.md) for how all of this fits into the bigger picture, including
-what is not a Kubernetes permission at all.
+NetworkPolicies control what a pod may reach over the network; they do not grant Kubernetes API access. They are separate from the permissions listed above. For a short overview of how the pieces fit together, see [Access and connection notes](./trust-model.md).

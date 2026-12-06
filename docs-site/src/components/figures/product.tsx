@@ -12,9 +12,9 @@ export function ContinuumOverview() {
     {x: 268, tier: 'Edge', color: edgeTier, name: 'Regional racks and sites', lines: ['Limited capacity', 'Good links to the cloud', 'Close to people and data']},
     {x: 512, tier: 'Far edge', color: far, name: 'Boards, plants, shops, vehicles', lines: ['Scarce capacity', 'Links that can be slow or drop', 'Beside sensors, cameras, PLCs']},
   ];
-  const questions = ['Where is everything?', 'Is it healthy?', 'What talks to what?'];
+  const questions = ['Where do services run?', 'What depends on what?', 'How are clusters doing?'];
   return (
-    <Fig id={f} height={392} label="A landscape spreads from the cloud to the edge to far-edge sites, and three questions get harder as it does" title="A landscape is wider than any one cluster" subtitle="From a cloud region to a far-edge site: more places, weaker links, less certainty.">
+    <Fig id={f} height={392} label="A landscape spreads from the cloud to edge and far-edge sites, with questions about services, dependencies, and cluster health" title="A system can span many places" subtitle="Clusters can differ in size, location, and network quality.">
       {cols.map((c) => (
         <g key={c.tier}>
           <Box x={c.x} y={68} w={224} h={150} color={c.color} />
@@ -35,7 +35,7 @@ export function ContinuumOverview() {
         </g>
       ))}
       <Box x={24} y={330} w={712} h={44} hi />
-      <T x={380} y={357} anchor="middle" bold>ikhnos answers all three, and never changes anything.</T>
+      <T x={380} y={357} anchor="middle" bold>ikhnos brings these views together.</T>
     </Fig>
   );
 }
@@ -48,9 +48,8 @@ export function SystemAtAGlance() {
     [214, 'Edge', edgeTier],
     [336, 'Far edge', far],
   ];
-  const fusion = ['Grafana', 'Prometheus', 'Loki', 'Tempo', 'Central operator'];
   return (
-    <Fig id={f} height={524} label="Agents in clusters dial out to one ikhnos server; a browser reads the server; optional FUSION stores telemetry" title="The parts of ikhnos, and who starts each connection" subtitle="Solid arrows start where they begin. Dashed parts are optional.">
+    <Fig id={f} height={524} label="Agents in clusters connect to one ikhnos server; optional telemetry can pass through a regional operator to FUSION; a browser reads the server" title="The parts of ikhnos, and how they connect" subtitle="Agents connect to the server. Dashed paths show optional telemetry.">
       <Box x={24} y={64} w={200} h={420} frame />
       <T x={40} y={84} bold>Your clusters</T>
       {clusters.map(([y, name, color]) => (
@@ -59,22 +58,23 @@ export function SystemAtAGlance() {
           <Pill x={52} y={y + 12} w={name === 'Far edge' ? 72 : 62} color={color}>{name}</Pill>
           <Box x={52} y={y + 42} w={144} h={30} />
           <T x={124} y={y + 61} anchor="middle" bold mono>ikhnos-agent</T>
-          <T x={52} y={y + 94} small muted>read-only, one per cluster</T>
+          <T x={52} y={y + 88} small muted>one agent per cluster</T>
+          <T x={52} y={y + 99} small muted>optional collectors</T>
         </g>
       ))}
 
       <Box x={288} y={64} w={248} h={336} hi />
       <T x={304} y={90} bold>ikhnos server</T>
-      <T x={304} y={107} small muted>one replica, one SQLite writer</T>
+      <T x={304} y={107} small muted>shared model, history, and accounts</T>
       <Box x={304} y={122} w={216} h={44} />
-      <T x={316} y={142} bold mono color={accent}>:8443</T><T x={366} y={142} bold>agent port</T>
-      <T x={316} y={158} small muted>gRPC, mutual TLS</T>
+      <T x={316} y={142} bold mono color={accent}>:8443</T><T x={366} y={142} bold>agents connect</T>
+      <T x={316} y={158} small muted>secure connection</T>
       <Box x={304} y={174} w={216} h={44} />
-      <T x={316} y={194} bold mono color={accent}>:8080</T><T x={366} y={194} bold>admin port</T>
-      <T x={316} y={210} small muted>web UI and JSON API</T>
+      <T x={316} y={194} bold mono color={accent}>:8080</T><T x={366} y={194} bold>web interface</T>
+      <T x={316} y={210} small muted>and JSON API</T>
       <T x={304} y={246} small bold>Inside</T>
-      {['Agent hub and per-cluster views', 'Digital twin: declared plus observed', 'History and audit trail', 'Consent and access tiers', 'Accounts, roles, two-factor'].map((l, i) => (
-        <T key={l} x={304} y={268 + i * 24} small muted>{l}</T>
+      {['Topology and history', 'Accounts and permissions', 'Settings and approvals'].map((l, i) => (
+        <T key={l} x={304} y={270 + i * 24} small muted>{l}</T>
       ))}
       <Box x={288} y={416} w={248} h={68} frame dashed />
       <T x={304} y={438} bold>Regional operator</T>
@@ -86,21 +86,21 @@ export function SystemAtAGlance() {
       <T x={592} y={108} small muted>browser, HTTPS</T>
       <Box x={576} y={232} w={160} h={252} frame dashed />
       <T x={592} y={254} bold>FUSION</T>
-      <T x={592} y={270} small muted>optional, same release</T>
-      {fusion.map((l, i) => (
-        <g key={l}>
-          <Box x={592} y={286 + i * 38} w={128} h={28} />
-          <T x={656} y={305 + i * 38} small anchor="middle">{l}</T>
-        </g>
-      ))}
+      <T x={592} y={270} small muted>optional telemetry</T>
+      <Box x={592} y={292} w={128} h={40} />
+      <T x={656} y={308} small anchor="middle">Metrics, logs,</T>
+      <T x={656} y={323} small anchor="middle">and traces</T>
+      <Box x={592} y={344} w={128} h={32} />
+      <T x={656} y={365} small anchor="middle">Grafana</T>
+      <T x={592} y={412} small muted>Stored beside the server</T>
 
       <Arrow fig={f} accented d="M208 147H288" />
       <Arrow fig={f} accented d="M208 269H288" />
       <Arrow fig={f} accented d="M208 391H288" />
       <T x={248} y={137} small anchor="middle" color={accent}>dial out</T>
       <Arrow fig={f} both d="M576 94H536" />
-      <Arrow fig={f} d="M536 338H576" />
-      <T x={556} y={330} small muted anchor="middle">reads</T>
+      <Arrow fig={f} d="M576 338H536" />
+      <T x={556} y={330} small muted anchor="middle">read data</T>
       <Arrow fig={f} dashed d="M224 450H288" />
       <Arrow fig={f} dashed d="M536 451H592" />
       <T x={412} y={508} small muted anchor="middle">telemetry over OTLP, only if you turn it on</T>
@@ -221,7 +221,7 @@ export function TrustChain() {
           <Lines x={40 + i * 242} y={342} lines={lines} />
         </g>
       ))}
-      <T x={24} y={414} small muted>Read-only at every tier. Secrets and ConfigMaps are never read. Tiers 3 and 4 are reserved and refused.</T>
+      <T x={24} y={414} small muted>Discovery access is read-only at these tiers; Secrets and ConfigMaps are excluded. Tiers 3 and 4 are reserved.</T>
     </Fig>
   );
 }

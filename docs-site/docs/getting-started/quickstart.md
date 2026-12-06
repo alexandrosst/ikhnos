@@ -1,14 +1,14 @@
 ---
 id: quickstart
 title: Quickstart
-description: Get the ikhnos server running on any Kubernetes cluster in about five minutes.
+description: Install the ikhnos server on a Kubernetes cluster and open the web interface.
 ---
 
 # Quickstart
 
-This gets the **server** (the control plane and web UI) running on any Kubernetes cluster — a local trial (k3s, kind, minikube) or a real one — in the fewest steps possible. It uses this project's own ready-made images and Helm chart, published to GitHub Container Registry, so there's nothing to build and nothing to fill in yourself.
+This guide installs the ikhnos server in a Kubernetes cluster and opens its web interface. For a first try, you can use k3s, kind, or minikube. The chart and images are published to GitHub Container Registry; you do not need to build them.
 
-You'll need `kubectl` pointed at your cluster and `helm` installed. The only value you'll need to fill in below is `NODE_IP`.
+You need `kubectl` connected to the cluster and Helm 3.8 or newer. Kubernetes 1.25 or newer is required. Later upgrade commands and the optional controller path need Helm 3.14 or newer. You will also need an IP address that the agent can use to reach the server; for a local trial, a node's internal IP is enough.
 
 ## 1. Find an address for your nodes
 
@@ -16,7 +16,7 @@ You'll need `kubectl` pointed at your cluster and `helm` installed. The only val
 kubectl get nodes -o wide
 ```
 
-Copy one `EXTERNAL-IP` (or `INTERNAL-IP` if there isn't one — fine for a trial). This is `NODE_IP` below.
+For a first try where the agent runs in the same cluster, use a node's `INTERNAL-IP`. For agents in other clusters, use an address they can reach. This is `NODE_IP` below.
 
 ## 2. Install the server
 
@@ -26,19 +26,22 @@ Replace `NODE_IP` with the address from the previous step:
 helm install ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
   --namespace ikhnos --create-namespace \
   --set agent.service.type=NodePort \
+  --set agent.service.externalTrafficPolicy=Cluster \
   --set agent.publicAddress=NODE_IP:30443
 ```
 
-The chart also makes the key that encrypts people's second-factor secrets, the mail password and the decider secret inside the server's database, and keeps it across upgrades. The notes the install prints show the one command that copies it out; run it, and keep the copy somewhere other than the cluster. For a throwaway trial where that does not matter, add `--set sealing.disabled=true`.
+This trial setting lets traffic to any node reach the server pod. For a longer-running setup, see the note about NodePort routing in [Exposing the agent port](../architecture/exposure-options.md#nodeport-agentservicetypenodeport).
 
-This installs the latest release. `agent.publicAddress` is the one value the chart cannot guess for you — it's the address your future agents will dial, and it's baked into the server's own TLS certificate, so it has to be exactly right. The admin port carries your sign-in password and session cookie, so the server refuses to serve it in clear text — since nothing here tells it a proxy protects it, the chart generates a self-signed certificate for it automatically, which is what step 5 below reaches over `kubectl port-forward`. [Installation](../installation/index.md) covers the other exposure options (a cloud load balancer, a Gateway) once you're ready to move past a trial.
+### Keep the sealing key
 
-:::tip[Prefer plain HTTP over the tunnel instead?]
-`kubectl port-forward` already tunnels over an encrypted connection to the API server, so plain HTTP inside it is just as safe as the self-signed certificate above — and skips the one-time browser warning that comes with it. Add `--set admin.behindTlsProxy=true` to the command above and use `http://localhost:8080` in step 5 instead.
-:::
+The chart creates a key that protects sensitive values stored by the server, including account and mail settings. The install notes show how to copy this key out of the cluster. Keep that copy separate from the cluster; you need it to recover the protected values from a backup. For a disposable trial, you can disable this with `--set sealing.disabled=true`.
+
+`agent.publicAddress` is the address agents will use to reach the server. It is included in the server's certificate, so choose the address you intend to use.
+
+The chart also creates a self-signed certificate for the web interface. In this trial setup, `kubectl port-forward` lets you open it from your computer. For a shared or long-running setup, use a DNS name and follow the [installation guide](../installation/index.md).
 
 :::tip[On a cloud cluster with a load balancer?]
-`LoadBalancer` is the chart's own default for the agent port, so on a cloud you can leave out both `--set` lines above. The catch is that the load balancer's address does not exist until the install has made it, and `agent.publicAddress` has to be set at install time. So you install with a placeholder address, wait for the `EXTERNAL-IP`, point a DNS name at it and upgrade once with the real address. [Production cluster](../installation/production-cluster.md#the-two-step-address-problem) has the commands. If `EXTERNAL-IP` stays `<pending>`, the cluster has no load-balancer controller, and NodePort as above is the way.
+The address may not be available until after installation. The [longer-running setup guide](../installation/production-cluster.md#the-two-step-address-problem) shows how to install with a temporary address, then update it when the load balancer is ready.
 :::
 
 :::tip[Pinning a version]
@@ -51,7 +54,7 @@ Leaving out `--version` always installs the newest release, which is right for a
 kubectl get pods -n ikhnos -w
 ```
 
-Ctrl+C once the pod shows `Running` and `1/1`.
+Wait for the `ikhnos-server` pod to show `Running` and `1/1`, then press Ctrl+C. A Neo4j pod and one node-probe pod per node are also expected.
 
 ## 4. Get the first admin password
 
@@ -63,18 +66,18 @@ kubectl -n ikhnos logs deployment/ikhnos-server | grep -A2 'First start'
 
 ## 5. Open the UI
 
-Not exposed outside the cluster by default, so forward a port to it:
+The web interface is not exposed outside the cluster in this setup. Forward a port to it:
 
 ```bash
 kubectl -n ikhnos port-forward service/ikhnos-server 8080:8080
 ```
 
-Open `https://localhost:8080` — your browser will warn you the certificate isn't trusted (it's self-signed, generated automatically since nothing else was configured to protect this port); click through it. Sign in as `admin` with the password from step 4, and choose a real password.
+Open `https://localhost:8080`. Your browser will show a warning because the certificate is self-signed. Sign in as `admin` with the password from step 4, then choose a new password.
 
 ## You're running
 
-From here, the UI's **Connect a cluster** screen prints the exact `helm install` for the agent — pre-filled with your GHCR registry, a one-time enrollment token and this server's CA pin. You never type an image name or a chart reference for the agent by hand. [Connecting a cluster](../installation/connecting-a-cluster.md) walks through that screen and the approval step that follows it.
+The server is ready for you to sign in and explore. To connect a cluster, open **Agents → Connect a cluster**. The wizard creates an install command with the chart address and a one-time token. You will also approve the agent using a code from its pod log. Follow [Connecting a cluster](../installation/connecting-a-cluster.md) for the full steps.
 
 :::tip
-This NodePort setup is meant to get you to a working server fast, on any cluster. If agents will dial in from outside a network you control, move to a real DNS name and either a load balancer or a Gateway API TLSRoute — see [Production cluster](../installation/production-cluster.md) and [Exposing the agent port](../architecture/exposure-options.md).
+This NodePort setup is for a first trial. Before using it across networks, give the server a DNS name and configure a load balancer or Gateway. See [Longer-running setup](../installation/production-cluster.md) and [Exposing the agent port](../architecture/exposure-options.md).
 :::

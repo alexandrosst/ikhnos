@@ -358,7 +358,7 @@ export function ObservabilityPlanes() {
 export function ControlPlaneParts() {
   const f = 'ctlparts';
   return (
-    <Fig id={f} height={500} label="The control plane. In a cluster, the controller and the agent never call each other: they leave notes in the IkhnosAgent resource. The controller installs the agent chart through the Kubernetes API, and the agent reads the Kubernetes API. The agent dials out to the ikhnos server, which people reach in a browser." title="The control plane" subtitle="The server, and in each cluster an agent, a controller and a resource. The agent and the controller never call each other.">
+    <Fig id={f} height={500} label="The control plane. In a cluster, the controller and agent use the IkhnosAgent resource to share state. The controller installs the agent through the Kubernetes API; the agent reads permitted cluster data and updates its own identity Secret. The agent dials the server, which people reach in a browser." title="The control plane" subtitle="The server, and in each cluster an agent, a controller and a resource. The agent and the controller never call each other.">
       <rect x="24" y="64" width="506" height="388" rx="14" fill={control} fillOpacity="0.04" stroke={rule} strokeWidth="1.25" />
       <T x={40} y={86} bold>In a cluster</T>
       <T x={130} y={86} small muted>the agent is one Helm release, the controller another</T>
@@ -367,13 +367,12 @@ export function ControlPlaneParts() {
       <Card x={290} y={104} w={224} h={92} name="IkhnosAgent resource" sub="optional" lines={['spec: what the agent should be.', 'status: how it is going.']} color={control} icon="resource" dashed />
       <Arrow fig={f} both d="M246 150H290" />
 
-      <Other x={40} y={262} w={206} h={92} name="Kubernetes API" lines={['The controller writes to it;', 'the agent only reads.']} icon="api" />
-      <Card x={290} y={262} w={224} h={92} name="Agent" sub="one pod, read-only" lines={['Senses topology, flows and', 'health; receives what is approved.']} color={control} icon="agent" hi />
+      <Other x={40} y={262} w={206} h={92} name="Kubernetes API" lines={['Agent reads discovery data;', 'updates its identity Secret.']} icon="api" />
+      <Card x={290} y={262} w={224} h={92} name="Agent" sub="one pod; no workload changes" lines={['Reads permitted data and', 'updates its identity Secret.']} color={control} icon="agent" hi />
 
       <Arrow fig={f} d="M143 196V262" />
       <T x={151} y={232} small muted>installs the agent chart</T>
-      <Arrow fig={f} dashed d="M290 308H246" />
-      <T x={268} y={298} anchor="middle" small muted>reads</T>
+      <Arrow fig={f} dashed both d="M290 308H246" />
       <Arrow fig={f} dashed both d="M402 196V262" />
       <T x={410} y={226} small muted>marks “revoked”;</T>
       <T x={410} y={242} small muted>reads workload status</T>
@@ -450,8 +449,8 @@ export function DataPlaneParts() {
 type Row = {name: string; icon: IconKind; plane: 'c' | 'd'; optional?: boolean; runs: string[]; talks: string[]; holds: string[]};
 
 const ROWS: Row[] = [
-  {name: 'Server', icon: 'server', plane: 'c', runs: ['One process, one replica,', 'one SQLite writer. Web UI', 'and API on :8080'], talks: ['Agents, who dial in on', ':8443 (gRPC, mutual TLS)', 'People, in a browser'], holds: ['Approvals, twin, history,', 'audit trail, the CA that', 'signs identities']},
-  {name: 'Agent', icon: 'agent', plane: 'c', runs: ['One Deployment, one pod', 'per cluster. Read-only,', 'cluster-wide RBAC'], talks: ['The server, on one stream', 'it dials out', 'The Kubernetes API: read'], holds: ['The access tier approved', 'Its identity, in a Secret,', 'renewed at half-life']},
+  {name: 'Server', icon: 'server', plane: 'c', runs: ['One process, one replica;', 'SQLite for server state;', 'Neo4j bundled or external'], talks: ['Agents, who dial in on', ':8443; people, in a browser', 'Neo4j for graph history'], holds: ['Accounts, approvals and', 'the CA in SQLite; graph', 'history in Neo4j']},
+  {name: 'Agent', icon: 'agent', plane: 'c', runs: ['One Deployment, one pod', 'per cluster. Does not change', 'application workloads'], talks: ['The server, on a stream', 'it starts; Kubernetes API', 'for discovery and identity'], holds: ['Approved scope; identity', 'Secret; named exporter', 'certificates when used']},
   {name: 'Controller', icon: 'controller', plane: 'c', optional: true, runs: ['One Deployment, in its', 'own Helm release,', 'ikhnos-controller'], talks: ['The Kubernetes API only', 'No credential for the', 'server, no address'], holds: ['The right to install the', 'agent chart, up to the', 'ceilings it was given']},
   {name: 'IkhnosAgent', icon: 'resource', plane: 'c', optional: true, runs: ['A custom resource,', 'namespaced, named', 'default'], talks: ['Nobody: it is read and', 'written by the controller', 'and the agent'], holds: ['spec: what the agent', 'should be', 'status: how it is going']},
   {name: 'Local operator', icon: 'local', plane: 'd', runs: ['Collectors the agent', 'chart installs: a', 'DaemonSet, a Deployment'], talks: ['Out only: to a regional', 'operator, FUSION or an', 'endpoint of your own'], holds: ['Permissions of their own,', 'apart from the agent’s', 'What the intent allows']},

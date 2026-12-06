@@ -5,51 +5,41 @@ import ThemedImage from '@theme/ThemedImage';
 import Figure from '@site/src/components/Figure';
 import styles from './index.module.css';
 
-const principles: [string, string][] = [
-  ['Read-only', 'The agent reads the Kubernetes API, never your Secrets or ConfigMaps, and writes only its own identity, its certificates and its own status. ikhnos never deploys or moves your workloads: changes are commands you run.'],
-  ['Outbound only', 'The agent opens every connection, over mutual TLS. No inbound firewall rule on a cluster, and the server never holds a kubeconfig.'],
-  ['Narrow, never widen', 'Observability intent sets how far each part may look. Each layer can narrow it and none can widen it. Telemetry stays off until you turn a signal on.'],
-  ['Scoped reads', 'FUSION\u2019s API is read-only. A token is limited to signals, namespaces and clusters, and the stores behind it are never exposed.'],
-  ['Honest data', 'Every value says whether it was seen, declared or guessed, and how old it is. Missing data is named.'],
-  ['Accountable', 'A person\u2019s changes are recorded with who made them, and history keeps what the landscape looked like before.'],
-];
-
 const paths: [string, string, string, string][] = [
-  ['/docs/learn/what-is-ikhnos', 'New here', 'Learn what it is', 'The problem it solves, how it works in ten minutes, and the words it uses, with no prior knowledge assumed.'],
-  ['/docs/journey/', 'Ready to try it', 'Your first hour', 'From an empty cluster to a connected, approved one you can explore, step by step, with what you should see after each.'],
-  ['/docs/inside/', 'Want to build on it', 'Inside ikhnos', 'How the server, the agent and the interface are put together, and why. Drawn, then explained.'],
+  ['/docs/learn/what-is-ikhnos', 'New here?', 'What is ikhnos?', 'A short introduction to what the project does and the limits of its current testing.'],
+  ['/docs/journey/', 'Want to try it?', 'Your first hour', 'Install the server, connect a cluster, and see what the agent reports.'],
+  ['/docs/getting-started/quickstart', 'Use Kubernetes and Helm?', 'Quickstart', 'The shorter set of steps for installing a trial server.'],
 ];
 
 const features: [string, string][] = [
-  ['Topology', 'Application, Infrastructure, Map and Telemetry views of one model, with clusters tiered cloud, edge or far edge.'],
-  ['Discovery that asks first', 'Connect a cluster from the UI. A code only the cluster’s own pod log shows turns “someone had a token” into “this is the agent I meant”.'],
-  ['History', 'Every change is a new version with a reason attached. Ask what a cluster looked like an hour ago, or what depends on a service.'],
-  ['Declared and observed', 'What a person says and what an agent sees are kept apart, and every value says which it is.'],
-  ['Telemetry and FUSION', 'Opt-in collectors, regional operators and a bundled Prometheus, Loki, Tempo and Grafana, with nine dashboards.'],
-  ['Cluster links', 'Loss, delay and jitter between clusters you choose to pair, from real traffic and active measurement.'],
-  ['Diagnose', 'One button per agent says what is wrong, worst first, with the kubectl command for each finding.'],
-  ['Accounts and audit', 'Organisations, roles, two-factor sign-in with TOTP, email code or passkeys, and an audit trail.'],
+  ['Topology', 'Explore services, their dependencies, cluster machines, and sites in separate views.'],
+  ['Cluster agents', 'Connect each cluster with a generated command, then approve the agent using a code from its pod log.'],
+  ['History', 'Review recorded changes. Past views of the whole landscape require Neo4j.'],
+  ['Optional telemetry', 'Choose metrics, logs, or traces to collect. FUSION can store them and Grafana can display them.'],
+  ['Team access', 'Invite people with different roles and review administrative changes in the audit trail.'],
+  ['Cluster links', 'Measure delay, loss, and jitter between clusters you choose to pair.'],
 ];
 
 export default function Home() {
   const logo = useBaseUrl('/img/logo.svg');
   return (
-    <Layout title="ikhnos" description="Observability across the cloud–edge computing continuum: topology discovery and telemetry collection for your Kubernetes clusters, driven by an observability intent.">
+    <Layout title="ikhnos" description="A research project for exploring Kubernetes clusters across cloud and edge sites.">
       <header className={styles.hero}>
         <div className={styles.heroInner}>
           <div className={styles.heroText}>
             <img src={logo} alt="" className={styles.mark} />
-            <h1>See everything.<br />Touch nothing.</h1>
+            <h1>Explore Kubernetes<br />across locations</h1>
             <p className={styles.lede}>
-              Observability across the cloud–edge computing continuum: topology discovery and telemetry collection for
-              your Kubernetes clusters, driven by an observability intent. One command per cluster, read-only.
+              ikhnos is an early research project for viewing services, machines, and connections across Kubernetes
+              clusters. A read-only discovery agent in each cluster reports to one server; optional telemetry can be
+              enabled separately.
             </p>
             <div className={styles.buttons}>
               <Link className="button button--primary button--lg" to="/docs/journey/">Your first hour</Link>
-              <Link className="button button--secondary button--lg" to="/docs/learn/how-it-works">How it works</Link>
-              <Link className={styles.ghost} to="https://github.com/alexandrosst/ikhnos">GitHub →</Link>
+              <Link className="button button--secondary button--lg" to="/docs/learn/what-is-ikhnos">What is ikhnos?</Link>
+              <Link className={styles.ghost} to="/docs/getting-started/quickstart">Quickstart →</Link>
             </div>
-            <p className={styles.note}>Open source, Apache-2.0. Pre-1.0: <Link to="/docs/project/status-and-limits">what works and what does not</Link>.</p>
+            <p className={styles.note}>An early, pre-1.0 research project. <Link to="/docs/project/status-and-limits">See what has and has not been tested</Link>.</p>
           </div>
           <div className={styles.heroShot}>
             <ThemedImage
@@ -63,10 +53,9 @@ export default function Home() {
       <main>
         <section className={styles.section}>
           <div className={styles.wrap}>
-            <h2>Design principles</h2>
-            <p className={styles.sub}>Each one is enforced by the code and the Helm chart.</p>
+            <h2>What you can explore</h2>
             <div className={styles.grid4}>
-              {principles.map(([t, d]) => (
+              {features.map(([t, d]) => (
                 <div key={t} className={styles.tile}>
                   <h3>{t}</h3>
                   <p>{d}</p>
@@ -93,40 +82,36 @@ export default function Home() {
 
         <section className={styles.section}>
           <div className={styles.wrap}>
-            <h2>The whole thing on one page</h2>
+            <h2>How the parts connect</h2>
             <p className={styles.sub}>
-              One server. One small agent per cluster, which dials out. A browser. Everything else is optional.
+              Each agent connects out to the server. Telemetry components are optional.
             </p>
-            <Figure name="SystemAtAGlance" maxWidth={900} caption={<>The agent always dials out. Nothing needs a hole in your firewall for the server to reach in. <Link to="/docs/learn/how-it-works">How it works in ten minutes →</Link></>} />
+            <Figure name="SystemAtAGlance" maxWidth={900} caption={<>The server does not connect into a cluster. <Link to="/docs/learn/how-it-works">Read how ikhnos works →</Link></>} />
           </div>
         </section>
 
         <section className={styles.sectionAlt}>
           <div className={styles.wrap}>
-            <h2>What you get</h2>
-            <div className={styles.grid4}>
-              {features.map(([t, d]) => (
-                <div key={t} className={styles.tile}>
-                  <h3>{t}</h3>
-                  <p>{d}</p>
-                </div>
-              ))}
-            </div>
+            <h2>A small research project</h2>
+            <p className={styles.sub}>
+              ikhnos is developed by a small team at <Link to="https://www.netmode.ntua.gr/">NETMODE, NTUA</Link>.
+              The code is still changing, and testing on production clusters has not been done.
+            </p>
+            <p className={styles.sub}>
+              Read the <Link to="/docs/project/status-and-limits">current status and limits</Link> before trying it on
+              infrastructure you depend on. The source code and issue tracker are on <Link to="https://github.com/alexandrosst/ikhnos">GitHub</Link>.
+            </p>
           </div>
         </section>
 
 
         <section className={styles.cta}>
           <div className={styles.wrap}>
-            <h2>Running in about ten minutes</h2>
-            <p>One Helm command starts the server on any Kubernetes cluster, including a local k3s, kind or minikube. It makes its own encryption key; you only copy it out afterwards.</p>
-            <pre className={styles.code}>{`helm install ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \\
-  --namespace ikhnos --create-namespace \\
-  --set agent.service.type=NodePort \\
-  --set agent.publicAddress=NODE_IP:30443`}</pre>
+            <h2>Try it</h2>
+            <p>Use a local or test cluster and follow the guide that fits your experience. The Quickstart covers the trial setup; the guided path explains each step and what to expect.</p>
             <div className={styles.buttons}>
               <Link className="button button--primary button--lg" to="/docs/getting-started/quickstart">Quickstart</Link>
-              <Link className="button button--secondary button--lg" to="/docs/journey/">The guided journey</Link>
+              <Link className="button button--secondary button--lg" to="/docs/journey/">Your first hour</Link>
             </div>
           </div>
         </section>

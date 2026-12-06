@@ -15,7 +15,7 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
-      label: 'Get started',
+      label: 'Try ikhnos',
       collapsed: false,
       link: {type: 'doc', id: 'journey/index'},
       items: [
@@ -32,27 +32,30 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
-      label: 'Guides',
+      label: 'Use ikhnos',
       link: {type: 'doc', id: 'user-guide/using-the-ui'},
       items: [
         'user-guide/using-the-ui',
         'user-guide/telemetry-and-fusion',
         'user-guide/approvals-in-depth',
         'user-guide/namespaces-and-services',
-        'installation/index',
-        'installation/production-cluster',
-        'installation/connecting-a-cluster',
       ],
     },
     {
       type: 'category',
-      label: 'Troubleshooting',
-      link: {type: 'doc', id: 'troubleshooting/common-errors'},
-      items: ['troubleshooting/common-errors'],
+      label: 'Install and troubleshoot',
+      collapsed: true,
+      link: {type: 'doc', id: 'installation/index'},
+      items: [
+        'installation/index',
+        'installation/production-cluster',
+        'installation/connecting-a-cluster',
+        'troubleshooting/common-errors',
+      ],
     },
     {
       type: 'category',
-      label: 'Reference and internals',
+      label: 'Technical details',
       collapsed: true,
       link: {type: 'doc', id: 'inside/index'},
       items: [
@@ -65,7 +68,7 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'category',
-          label: 'Trust and observability intent',
+          label: 'Access and observability',
           collapsed: true,
           items: ['architecture/observability-intent', 'architecture/trust-model', 'architecture/agent-trust-model', 'architecture/permissions-reference'],
         },
@@ -88,11 +91,14 @@ const sidebars: SidebarsConfig = {
           items: ['architecture/exposure-options', 'architecture/lifecycle'],
         },
         'inside/design-history',
-        'reference/index',
-        'reference/server-helm-values',
-        'reference/agent-helm-values',
-        'reference/cli-flags',
       ],
+    },
+    {
+      type: 'category',
+      label: 'Reference',
+      collapsed: true,
+      link: {type: 'doc', id: 'reference/index'},
+      items: ['reference/index', 'reference/server-helm-values', 'reference/agent-helm-values', 'reference/cli-flags'],
     },
     {
       type: 'category',

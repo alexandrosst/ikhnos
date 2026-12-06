@@ -1,15 +1,15 @@
 ---
 id: approvals-in-depth
 title: Approvals in depth
-description: The two different things "approve" means in this app, and where each one is handled today.
+description: What approval means when adding an agent and when changing what an agent reports.
 ---
 
 # Approvals in depth
 
-Two distinct things share the word "approve" in this project, and it's worth not conflating them:
+There are two approval steps in ikhnos:
 
-**Approving an agent's enrollment** is a one-time identity check: an administrator reads a short code from the newly-installed agent's own pod log and types it into the UI, confirming that the agent asking to join really is the one running where it's expected. Five wrong attempts reject the request permanently. The full sequence is in [Agent trust model](../architecture/agent-trust-model.md).
+**Approving a new agent** confirms its identity. An administrator reads a short code from the agent's pod log and enters it in the interface. See [Connecting a cluster](../installation/connecting-a-cluster.md).
 
-**Widening what an agent shares** needs an administrator, and narrowing it can be done by an editor. Nothing about a service's actual deployment is touched by this project.
+**Changing what an agent reports**: an editor can narrow what it shares, and an administrator can approve a request to report more—up to the permissions set when the agent was installed. To increase those permissions, someone must update the agent in the cluster. See [Observability intent](../learn/observability-intent.md).
 
-Everything either kind of approval does is written to the audit trail — who did it and when — visible to administrators and, if Neo4j is enabled, queryable against a specific point in time from the History page.
+These actions are recorded in the audit trail with the person and time. The History page can show changes at a past time when Neo4j history is enabled.

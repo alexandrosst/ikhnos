@@ -1,51 +1,49 @@
 ---
 id: what-is-ikhnos
-title: What is ikhnos
-description: The problem ikhnos solves, what it does and deliberately does not do, and who it is for. No prior knowledge assumed.
+title: What is ikhnos?
+description: A plain-language introduction to the problem ikhnos explores, how it works, and its current limits.
 ---
 
-# What is ikhnos
+# What is ikhnos?
 
-ikhnos shows you everything you run on Kubernetes, in every place you run it, and how each place is doing. It watches. It never changes anything.
+ikhnos is a research project for viewing Kubernetes clusters that run in different places, from cloud regions to smaller edge sites. It gathers information from each cluster so you can explore where services run, how they depend on each other, and what machines they use.
 
-If that sentence already tells you what you need, go straight to [your first hour](../journey/index.md). If you want to know why this is hard, and what ikhnos does about it, read on. Nothing on this page assumes you have used it, or anything like it.
+If you want to try it, go to [Your first hour](../journey/index.md). This page explains the idea first.
 
-## The problem
+## Why look across clusters?
 
-Most teams start with one Kubernetes cluster, and for one cluster the tools you already have are enough. Then the landscape grows outwards. A second cluster for another region. Racks of smaller clusters at regional sites, close to the people and data they serve. Then boards, plants, shops and vehicles, each running a very small cluster beside sensors and cameras. Together this is called the **compute continuum**: one continuous range from a big cloud region to a tiny box in a cabinet.
+Kubernetes gives you information about each cluster. When a system spans several clusters, it can take extra work to answer questions such as:
 
-<Figure name="ContinuumOverview" caption="The further out you go, the less capacity you have, the weaker the links are, and the less you can be sure of. The three questions at the bottom are the ones a person responsible for the whole landscape has to answer, and each one gets harder with distance." />
+- Which services run in each place?
+- Which services call one another?
+- What machines and sites are involved?
+- What information is observed, and what was entered by a person?
 
-Every cluster can tell you about itself. Nothing tells you about all of them together. So three simple questions turn into a lot of manual work: where is everything, is it healthy, and what talks to what? Answering them well takes facts from many places, and an honest account of which of those facts you actually know.
+ikhnos brings some of that information into one view. It is designed with cloud and edge environments in mind, where clusters may have different sizes and network conditions.
 
-## What ikhnos does
+## How it works
 
-ikhnos does three things, in this order.
+You run an ikhnos **server** and install an **agent** in each cluster you want to observe. The agent starts a connection to the server and reports information allowed by its Kubernetes permissions and the settings you choose. A new agent must be approved before it joins.
 
-**It observes.** You install a small program, the **agent**, in each cluster. It reads what the cluster contains (nodes, namespaces, workloads, services) and, if you allow it, how the pieces talk to each other and how far apart the clusters are. It sends this to one **server**.
+The server combines observations into a model you can explore in the web interface. For example, the interface has views for services and their dependencies, cluster infrastructure, and sites. People can also add or correct information that an agent cannot know, such as a site's name.
 
-**It models.** The server keeps one model of the whole landscape. You see it two ways that always agree: an **application view** (your services, grouped by cluster, with the dependencies between them) and an **infrastructure view** (the nodes underneath). Edit something in one place and it changes in the other, because there is only one model.
+Optional telemetry collection can send selected metrics, logs, and traces to FUSION. You do not need telemetry to use the topology views.
 
-**It remembers.** Every change to anything becomes a new version with a reason attached. You can ask what a cluster looked like an hour ago, or what would be affected if a service went away.
+## What it does not do
 
-## What it deliberately does not do
+The discovery agent does not change application workloads. Its installed permissions limit what it can read; at the supported discovery levels, it does not read Kubernetes Secrets or ConfigMaps. The agent connects out to the server, which does not hold a kubeconfig for your cluster.
 
-It does not deploy anything. It does not move anything. It has no credentials to change a cluster, and the server never holds a kubeconfig. Changing anything is yours to do, with your own tools. This is a design choice, not a missing feature, and it is why you can point ikhnos at clusters that matter.
+The default setup is for observation. The repository also contains an optional controller, which is off unless configured. See [Status and limits](../project/status-and-limits.md) and [Access and connection notes](../architecture/trust-model.md) for more context.
 
-It does not ask your clusters to open any inbound port. Every connection starts at the agent and goes out to the server.
+## Who might use it?
 
-It does not guess quietly. When a number is a guess, the interface says so. When there is not enough evidence to recommend a move, it says that, and names what is missing.
-
-## Who it is for
-
-ikhnos is for people who run clusters in more than one place and want one picture of all of it, and to see how healthy each place is. A platform team with a cloud region and a few edge sites is the typical case. So is a researcher studying orchestration across the continuum, who wants a faithful, read-only picture to build on. Where the project could go next is in the [roadmap](../project/roadmap.md).
-
-It is pre-1.0 software. [Status and limits](../project/status-and-limits.md) says plainly what has been tested, what has never been run for real, and what is not built.
+ikhnos may be useful to researchers and platform teams exploring systems that span multiple Kubernetes clusters, especially when they want one place to inspect topology and selected telemetry. It is an early project, so check the current support and testing notes before using it with important infrastructure.
 
 ## Where to go next
 
 <Cards>
-  <Card to="/docs/learn/how-it-works" kicker="Ten minutes" title="How it works">The parts, how they trust each other, and how an answer is made, with a figure for each.</Card>
-  <Card to="/docs/learn/concepts" kicker="Reference" title="Concepts in plain words">What every term in the interface means, in a sentence each.</Card>
-  <Card to="/docs/journey/" kicker="Hands on" title="Your first hour">Install it and see your first cluster, step by step.</Card>
+  <Card to="/docs/learn/how-it-works" kicker="Understand the parts" title="How it works">Follow an agent from installation to the information shown in the interface.</Card>
+  <Card to="/docs/learn/concepts" kicker="Look up a term" title="Concepts in plain words">Short explanations of terms used by ikhnos.</Card>
+  <Card to="/docs/journey/" kicker="Try it" title="Your first hour">Set up a server, connect a cluster, and explore the result.</Card>
+  <Card to="/docs/project/status-and-limits" kicker="Check the current scope" title="Status and limits">What has been tested, what has not, and what is not built.</Card>
 </Cards>

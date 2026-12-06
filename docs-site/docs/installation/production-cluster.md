@@ -1,22 +1,26 @@
 ---
 id: production-cluster
-title: Production cluster
-description: Exposing the server properly on a managed cloud cluster, with a real DNS name and TLS.
+title: Longer-running setup
+description: Configure a DNS name, load balancer, TLS for the web interface, and backups for an ikhnos server.
 ---
 
-# Production cluster
+# Longer-running setup
 
-This builds on the [Quickstart](../getting-started/quickstart.md) — same chart, but exposed the way you'd actually want it running for more than a trial: a real DNS name for agents to dial, a load balancer instead of a bare node IP, and the UI behind a Gateway that terminates TLS instead of `kubectl port-forward`.
+This guide builds on the [Quickstart](../getting-started/quickstart.md). It shows how to give agents a DNS name and load balancer, put the web interface behind HTTPS, and plan for backups.
+
+These are deployment instructions, not a claim that ikhnos has been validated for production. The project is early and has not been run on a production cluster. Read [Status and limits](../project/status-and-limits.md) before relying on it.
+
+The install itself works with Helm 3.8 or newer. The upgrade commands on this page use `--reset-then-reuse-values`, which requires Helm 3.14 or newer.
 
 :::tip[Pinning a version]
-The commands below install the newest release, same as the Quickstart. For a production rollout you'll usually want a reproducible, pinned version instead — add `--version X.Y.Z` to each command below (see the [Releases page](https://github.com/alexandrosst/ikhnos/releases)), and use the same pinned version for the install and every upgrade that follows.
+The commands below install the newest release, as the Quickstart does. For a repeatable setup, add `--version X.Y.Z` to the install and upgrade commands. See the [Releases page](https://github.com/alexandrosst/ikhnos/releases) for available versions.
 :::
 
 ## The two-step address problem
 
-`agent.publicAddress` has to be set at install time — it's baked into the server's TLS certificate — but if you're using a cloud load balancer, you don't know its external IP or hostname *until after* the Service exists. So this is genuinely a two-step process:
+The server certificate includes `agent.publicAddress`, the address agents will use to connect. With a cloud load balancer, the external address is not known until after installation, so set it in two steps:
 
-**Install once**, with a placeholder address (the chart just needs something shaped like `host:port` — it doesn't have to resolve yet):
+**First, install with a temporary address.** It only needs to look like `host:port`; it does not need to resolve yet:
 
 ```bash
 helm install ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
@@ -27,7 +31,8 @@ helm install ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
 The chart makes the key that encrypts people's second-factor secrets, the mail password and the decider secret in the database, as a Secret of its own, and keeps it across upgrades. Copy it out (the install notes show the command) and keep it apart from the cluster and its backups: a copy of the database is of no use for those secrets without it. If you render the chart with `helm template` (Argo CD, Flux), make that Secret yourself and name it with `sealing.keySecret.name`, because the chart cannot see what is in the cluster then.
 
 :::info[Reaching the UI before the Gateway is set up]
-The admin port carries your sign-in password and session cookie, so the chart refuses to serve it in clear text unless something is already protecting it. At this point in the two-step process there's no Gateway (HTTPRoute) in front of it yet, so the chart generates a self-signed certificate for it automatically (`admin.tls.selfSigned`, on by default) rather than refusing to install — use `kubectl port-forward` and `https://localhost:8080` (with a one-time browser warning to click through) to reach the UI until [Exposing the UI properly](#exposing-the-ui-properly), below, is done. If you'd rather have plain HTTP over the tunnel with no warning at all, add `--set admin.behindTlsProxy=true` instead and use `http://localhost:8080`. Either way, once `httproute` is enabled below, the chart switches to trusting that Gateway automatically and stops using the self-signed certificate.
+The chart creates a self-signed certificate (`admin.tls.selfSigned`) for the web interface while no Gateway is set up. Use `kubectl port-forward` and open `https://localhost:8080`; your browser will show a certificate warning. This lets you use the interface while you set up the Gateway in [Expose the web interface](#expose-the-web-interface).
+
 :::
 
 `agent.service.type` defaults to `LoadBalancer`, so this already asked your cloud for one. **Watch for the address:**
@@ -46,13 +51,13 @@ helm upgrade ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
   --set agent.publicAddress=ikhnos.example.com:8443
 ```
 
-Changing this issues the server a new certificate, but it doesn't break anything already enrolled — agents trust the CA, not the specific certificate, so they keep working straight through the change. If `EXTERNAL-IP` stays `<pending>` for more than a couple of minutes, your cluster has no load-balancer controller; use `agent.service.type=NodePort` instead (see the [Quickstart](../getting-started/quickstart.md)), or install one such as MetalLB.
+Changing this makes the server issue a new certificate under the same CA, which existing agents already trust. It does not update the address stored in agents' own settings. Keep the old address reachable until you update those agents, or update each one from **Settings → Server**. If `EXTERNAL-IP` stays `<pending>` for more than a couple of minutes, your cluster has no load-balancer controller; use `agent.service.type=NodePort` instead (see the [Quickstart](../getting-started/quickstart.md)), or install one such as MetalLB.
 
 :::tip[Skip reconstructing the command by hand]
 Once the server is up — even with the placeholder address — **Settings → Server** in the UI shows the address it's currently using and how it's exposed, and fills in this exact `helm upgrade` command for you (release name and namespace included) once you paste in the real one. It's the same command either way; the UI just saves you the trip back to this page.
 :::
 
-## Exposing the UI properly
+## Expose the web interface
 
 Instead of `port-forward`, put the admin port behind a Gateway that terminates TLS: an `HTTPRoute` attached to a `Gateway` that already has an HTTPS listener set up (its certificate is cert-manager's or however else you manage it — that's configured on the Gateway itself, not by this chart).
 
@@ -66,7 +71,7 @@ helm upgrade ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
 
 Once this is set, `admin.behindTlsProxy` switches on automatically (the server trusts `X-Forwarded-For`/`X-Forwarded-Proto` from whatever sits in front of it) — you don't need to set it yourself. This needs the Gateway API CRDs and a `Gateway` already running in the cluster; the agent port has the same requirement for [Gateway API TLSRoute](../architecture/exposure-options.md#gateway-api-tlsroute-agenttlsroute).
 
-## Should you turn on Neo4j?
+## Choose a history database
 
 The chart always deploys some form of history store — there's no "off" — but it defaults to `bundled`, which is fine for getting started. Bundled Neo4j Community is a single instance with its own volume; it's what gives you the History page's time scrubber, the audit trail, and "what did this look like an hour ago." If you already run Neo4j elsewhere, point at it instead with `neo4j.mode=external` rather than running two. Either way this is a day-two decision, not something the initial install needs to get right — everything works with the default.
 

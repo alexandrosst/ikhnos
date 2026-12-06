@@ -1,75 +1,69 @@
 ---
 id: how-it-works
-title: How it works in ten minutes
-description: The parts of ikhnos, how they come to trust each other, how a cluster becomes a model, and how telemetry is carried. One figure for each idea.
+title: How ikhnos works
+description: A short tour of the server, agents, approval, discovery settings, and optional telemetry.
 ---
 
-# How it works in ten minutes
+# How ikhnos works
 
-This page walks one cluster through ikhnos from the day it is connected to the day you see it in the interface. Each section has a figure, and each ends with a pointer to the page that goes deeper. You do not need to know Kubernetes internals to follow it; you do need to know that a cluster has nodes, and that workloads run on them.
+This page follows one cluster from installation to the information you see in ikhnos. You only need to know that Kubernetes runs workloads on machines called nodes. For a first introduction, see [What is ikhnos?](./what-is-ikhnos.md).
 
 ## The parts
 
-<Figure name="SystemAtAGlance" caption="Solid arrows start where they begin. Every connection between a cluster and the server is opened by the agent. Dashed parts are optional." />
+<Figure name="SystemAtAGlance" caption="Agents connect to the server. Optional telemetry follows a separate path; the next figure shows that data flow in more detail." />
 
-There are only three things you must have.
+For basic topology discovery, there are three parts:
 
-The **server** is one program with one database. It has two doors that have almost nothing in common. Port 8443 is for agents, over mutual TLS. Port 8080 is for you: the web interface and the JSON API behind it. The server holds the model of your landscape, its history, the accounts of the people who use it, and the certificate authority that issues agents their identity.
+- **The server** runs the web interface and keeps the shared model and its history.
+- **An agent** runs in each cluster you want to observe. It reads permitted information and connects out to the server.
+- **You** use the web interface to approve agents, review what they report, and add information that is not available from Kubernetes.
 
-The **agent** is one small pod in each cluster. It can read the cluster and nothing else. It starts a connection to the server and keeps it open.
+Telemetry adds optional local or regional operators and a storage service called **FUSION**. You can learn about it later in [Telemetry and FUSION](../user-guide/telemetry-and-fusion.md).
 
-**You**, in a browser.
+For the code-level view, see [Inside ikhnos](../inside/index.md) and the [system overview](../architecture/overview.md).
 
-Everything else on the figure is optional: a **regional operator** and **FUSION** (a bundled Prometheus, Loki, Tempo and Grafana) for telemetry. They come later, and each is covered in its own place.
+## Connecting a cluster
 
-Deeper: [Inside ikhnos](../inside/index.md) and the [system overview](../architecture/overview.md).
+<Figure name="EnrollmentSequence" caption="You run the install command, read the code from the agent's pod log, and enter it in the interface to approve that agent." />
 
-## How a cluster earns trust
+From the interface, an administrator creates a one-time enrollment token and a Helm command for the cluster. You run that command in the cluster. The agent checks that it is connecting to the expected server, then displays an approval code in its own pod log. You enter that code in the interface to confirm the new agent.
 
-An agent cannot just announce itself. If it could, anyone who found the server's address could appear in your model. ikhnos uses two secrets that never travel together.
+After approval, the agent and server use certificates to identify each other. You can revoke an agent from the interface. See [Connecting a cluster](../installation/connecting-a-cluster.md) for the steps and [Agent connection details](../architecture/agent-trust-model.md) for a short technical explanation.
 
-<Figure name="EnrollmentSequence" caption="The token is in the command you run. The approval code is only ever printed in the agent's own pod log, so approving it proves the agent that showed up is the one you meant." />
+## What the agent can report
 
-When you connect a cluster, the server mints a **one-time token**, valid for an hour and one use, and prints a ready-made `helm install` command that contains it, together with a fingerprint of the server's certificate authority. You run that command in the cluster. The agent starts, dials the server, and checks the fingerprint before it trusts anything the server says. The server checks the token and the agent shows an **approval code** in its own log, and only there. You read the code from the cluster and type it into the interface. Only then does the server issue the agent a certificate.
+The agent's installed Kubernetes permissions set the maximum it can read. The server can ask it to report less, and the agent checks that request before applying it. Asking for more requires a change to the agent's installation in the cluster.
 
-From that moment every connection is mutual TLS: both sides prove who they are. The certificate lasts 24 hours and renews itself at half-life. Revoking an agent is immediate.
+The available discovery levels are:
 
-Deeper: [Agent trust model](../architecture/agent-trust-model.md) and [Trust model](../architecture/trust-model.md).
+| Level | Information reported |
+|---|---|
+| 0 — Registered only | Enough to show that the cluster is connected |
+| 1 — Infrastructure | Nodes and storage or ingress classes |
+| 2 — Services | Namespaces, workloads, and service relationships |
 
-## What an agent may see
+Levels 3 and 4 are reserved. At the supported levels, the discovery agent does not read Secrets or ConfigMaps. Optional collectors can add node details, service traffic, or measurements between clusters. See [Observability intent](./observability-intent.md) for the settings and [Permissions reference](../architecture/permissions-reference.md) for the exact access.
 
-Being trusted does not mean seeing everything. What an agent reports is a chain of three settings, and the chain only ever narrows.
+## From observations to views
 
-<Figure name="TrustChain" caption="Each setting is at or below the one before. The server can narrow what an agent reports but never widen it; widening needs a helm upgrade by the cluster's owner. The agent checks this itself, so it does not have to trust the server." />
+The agent sends observations to the server. ikhnos keeps observed information separate from details people enter, such as a site's name or a correction to an application grouping. The interface combines these sources when it builds a view and indicates where information came from.
 
-The **ceiling** is what the agent's Kubernetes permissions allow, set by whoever owns the cluster when they install it. The **approved** level is what an administrator in ikhnos agreed to receive, and can never be above the ceiling. The **effective** level is what the agent is sending right now. Tier 0 sends only enough to tell clusters apart. Tier 1 adds nodes and storage classes. Tier 2, the default, adds namespaces, workloads, pods and services. At every tier the agent is read-only and never reads Secrets or ConfigMaps.
+The result can be explored as services and their dependencies, as infrastructure, or as a map of sites. History records changes to the model. Its point-in-time views depend on the configured graph database; see [Status and limits](../project/status-and-limits.md) and [System memory](../architecture/system-memory.md).
 
-Deeper: [Observability intent](../architecture/observability-intent.md) and the [Permissions reference](../architecture/permissions-reference.md).
+For the implementation details, see [From facts to what you see](../inside/data-flow.md).
 
-## From facts to a model
+## Optional telemetry
 
-Agents send **facts**: raw observations, with no interpretation. The server interprets them: it groups workloads into applications, tells virtual machines from bare metal, and works out which cluster is which. Interpreting on the server means the rules can improve without redeploying a single agent.
+<Figure name="TelemetryFlow" caption="Telemetry goes from a cluster to the destination you choose. FUSION is optional; the server controls access to it but does not carry the telemetry stream." />
 
-People add the other half. You say what you know that no agent can: which site a cluster is in, which services belong to one application, a latency you measured yourself. ikhnos keeps what was **observed** and what was **declared** apart, and combines them only when something asks. Every value says which one it is, how old it is, and how sure the system is. A value you declared wins over an observed one, and is flagged if what is observed has since moved.
+Telemetry is separate from topology discovery. If you enable it, local collectors send selected metrics, logs, or traces to a destination you choose. They can send directly to that destination or through a regional operator. FUSION is an optional destination that stores the data and provides Grafana and an API for reading it.
 
-The result is **one model**, shown two ways in the interface, and remembered: every change is a new version with a reason, so history is a question, not an export.
+Telemetry is off until configured. Read [Telemetry and FUSION](../user-guide/telemetry-and-fusion.md) to set it up, or [Telemetry internals](../architecture/telemetry-intent.md) for the technical details.
 
-Deeper: [From facts to what you see](../inside/data-flow.md) and [System memory](../architecture/system-memory.md).
-
-## Where telemetry goes
-
-If you want more than a picture of the landscape, ikhnos can also carry the metrics, logs and traces of your clusters.
-
-<Figure name="TelemetryFlow" caption="The server grants permission and reads results back. The data itself never passes through it." />
-
-Collectors in each cluster send over OTLP, with mutual TLS, to a regional operator or straight to a backend you run. The central operator of FUSION writes to Prometheus, Loki and Tempo, and nine Grafana dashboards read them. ikhnos decides what may leave a cluster and where it may go, opens Grafana for you behind your sign-in, and reads the stores back through one token-protected API. All of it is opt-in.
-
-Deeper: [Telemetry internals](../architecture/telemetry-intent.md), [Regional operators](../architecture/regional-operators.md) and [Grafana and the web pages](../architecture/fusion-grafana.md).
-
-## What to read next
+## Continue
 
 <Cards>
-  <Card to="/docs/learn/concepts" kicker="Reference" title="Concepts in plain words">Every term above, in a sentence each.</Card>
-  <Card to="/docs/journey/" kicker="Hands on" title="Your first hour">Do all of this with your own cluster.</Card>
-  <Card to="/docs/inside/" kicker="Deeper" title="Inside ikhnos">The same story, drawn at the level of the code.</Card>
+  <Card to="/docs/journey/" kicker="Try it" title="Your first hour">Set up a server and connect a cluster.</Card>
+  <Card to="/docs/learn/concepts" kicker="Look up a term" title="Concepts in plain words">Short definitions for the terms used here.</Card>
+  <Card to="/docs/inside/" kicker="Read the code view" title="Inside ikhnos">Packages, data flow, and implementation details.</Card>
 </Cards>

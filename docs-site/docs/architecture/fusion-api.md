@@ -6,6 +6,8 @@ description: One token-protected API over the metrics, logs and traces FUSION sa
 
 # Reading FUSION
 
+This is a reference for people building an integration with the FUSION API. If you only want to set up telemetry, start with [Telemetry and FUSION](../user-guide/telemetry-and-fusion.md).
+
 [FUSION](./regional-operators.md#fusion-where-a-regional-operator-saves-what-it-receives) saves what the central operator receives: metrics in Prometheus, logs in Loki, traces in Tempo, three stores that authenticate nothing and are never exposed. The shared API is the one way another system reads them back: a decision engine that wants the spans and logs behind a slow request, a dashboard, a script. It lives in the ikhnos server, under `/api/v1/fusion`, so there is nothing more to install and one credential model for everything.
 
 It does two jobs. It lets a caller read each signal **on its own**, with filters that are the same across the three stores (service, namespace, pod, cluster, a time range). And it **fuses** them around a trace: one call returns the trace's spans, each carrying the log lines written under its span id, and each resource (a service in a pod in a namespace) carrying the metric series saved for it around the trace's time.

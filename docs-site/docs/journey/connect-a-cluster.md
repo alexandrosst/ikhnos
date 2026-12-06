@@ -1,57 +1,59 @@
 ---
 id: connect-a-cluster
 title: "4. Connect a cluster"
-description: Use the Connect a cluster wizard to get the one install command for an agent, understand what it contains, and run it.
+description: Use the wizard to choose what an agent reports, install it, and wait for it to connect.
 ---
 
 <StepBar n={4} of={6} title="Connect a cluster" />
 
 # Connect a cluster
 
-A cluster joins ikhnos by running a small agent. You do not create the agent anywhere by hand: a wizard in the interface prints the exact command, already filled in with this server's address, the fingerprint of its certificate authority, and a one-time token.
+To add a cluster, install an **agent** in it. The wizard prepares the command and fills in the server address and the one-time token.
 
-<Video src="connect-a-cluster" label="The Connect a cluster wizard: name the cluster, choose what the agent may read, copy the install command, run it, and wait for the agent" caption="The wizard from start to the moment the agent connects. This one uses the **kubectl (controller)** tab: one command installs the optional controller, which asks for the agent. The output is what the chart prints; the token in the command works once." />
+<Video src="connect-a-cluster" label="The Connect a cluster wizard: name the cluster, choose what the agent may read, copy the install command, run it, and wait for the agent" caption="This example uses the optional controller tab. You can also install the agent directly with Helm, as described below." />
 
 ## Open the wizard
 
-On the empty Topology page, press **Connect a cluster**. It is also on the **Agents** page, and it is the first step of the checklist.
+Choose **Connect a cluster** on the Topology or Agents page. Enter a name, such as `edge-lab`. You can change the name later.
 
-<Shot src="journey/connect-name" alt="The Connect a cluster dialog with a Cluster name field, the Access cards and the Collect more switches below it" caption="Give the cluster a name as you want to see it. It can be renamed later." />
+<Shot src="journey/connect-name" alt="The Connect a cluster dialog with a cluster name field and settings for agent access and optional collectors" caption="Enter a name for the cluster." />
 
-Type a name, such as `edge-lab`. Everything the agent can be asked to do is on the same page, in three groups, with nothing folded away. The defaults are the recommended access level and nothing else switched on, so you can press **Create install command** straight away.
+For a first try, the default choices are enough. The agent reports services and workloads, but does not read Secrets or ConfigMaps. Extra collectors are off. Choose **Create install command** to continue.
 
-## Choose what the agent may read (optional)
+<details>
+<summary>Change what the agent reports</summary>
 
-You can press **Create install command** now and come back to this later. The choices are these.
+<Shot src="journey/connect-options" alt="The wizard's access choices, optional collectors, and namespace limits" caption="Optional settings for agent access and collection." />
 
-<Shot src="journey/connect-options" alt="The Access cards for Infrastructure and Services, then the Collect more switches and the namespace limit" caption="Two access levels, then what to collect on top, then what to leave out." />
+**Access** sets how much of the cluster the agent reads:
 
-**Access** is what the agent may read. It is always read-only: it can never read Secrets or ConfigMaps, or change anything in the cluster. There are two choices.
+| Choice | Information |
+|---|---|
+| **Infrastructure** | Nodes, storage classes, and ingress classes |
+| **Services** (default) | Infrastructure, namespaces, workloads, pods, services, and ingresses |
 
-- **Infrastructure** is the nodes, storage classes and ingress classes: what the cluster is made of.
-- **Services** (the default) is everything in Infrastructure plus namespaces, workloads, pods, services and ingresses: what runs on it.
+The choice you make at installation sets the agent's maximum access. Later, an administrator can ask the agent to report less. To increase its maximum, update the agent in the cluster.
 
-This is the **ceiling**. It is enforced by Kubernetes itself, through the permissions the chart creates, and only someone with `helm upgrade` rights on the cluster can raise it later.
+**Collect more** turns on optional data collection. The options are off by default and can be set up later:
 
-<Figure name="TrustChain" caption="The ceiling you choose here is the top of the chain. Later, an administrator can approve less, and the agent can send less, but never more." />
+- **Node hardware and network:** adds details about node type, disks, and network interfaces. It runs one additional pod on each node. It needs access to some host information, so check the [permissions reference](../architecture/permissions-reference.md) before enabling it.
+- **Traffic between services:** counts connections and bytes so ikhnos can show service relationships from observed traffic. It runs one additional pod on each node and requests extra Linux permissions. See the [permissions reference](../architecture/permissions-reference.md) for details.
+- **Round-trip times:** measures TCP connection times to addresses you choose under **Sites**. It runs in the agent. If traffic collection is also enabled, ikhnos can suggest addresses based on observed connections.
 
-**Collect more** is independent of the access level. Each row is a switch, off until you turn it on, and each says what it puts in the cluster: a pod on each node, or nothing extra because it runs inside the agent. You can add any of them after the install, so it is fine to start with none.
+The traffic and round-trip options require **Services** access.
 
-- **Node hardware and network** (a pod on each node) tells virtual machines from bare metal, and reports the device model, the disks, and the uplinks and tunnels. It never reports serial numbers, MAC addresses or processes. It needs the host's `/sys` and network, so a namespace that enforces the Pod Security baseline must be labelled privileged.
-- **Traffic between services** (a pod on each node, with extra privileges) counts connections and bytes using eBPF or the kernel's connection table, which is what lets ikhnos draw real dependencies. It asks for more than the others, so read what it is allowed to do before you switch it on.
-- **Round-trip times** (runs in the agent) times TCP connections to a few outside addresses, to measure the paths between clusters. On its own it times the addresses you add on the **Sites** page; with **Traffic between services** also on, it can offer the ones your workloads call most.
+**Limit what it reports** can leave out selected namespaces (groups of Kubernetes resources) or include only namespaces that match a label. This limits what the agent sends; it does not change Kubernetes permissions.
 
-The traffic and round-trip rows need the **Services** level. If you choose **Infrastructure** they stay in view, dimmed and off, with a note saying what they need.
+For more detail, see [Observability intent](../learn/observability-intent.md).
+</details>
 
-**Limit what it reports** is a narrower view, not a permission. **Only some namespaces** lets you name the namespaces to report, the ones never to report, or a label to select them by. What is left out never leaves the cluster.
+## Run the install command
 
-## Run the command
+Choose **Create install command**, then copy the command and run it with `kubectl` and Helm pointed at the cluster you want to add.
 
-Press **Create install command**.
+<Shot src="journey/connect-command" alt="The wizard showing the Helm install command for the agent, a note that the token works once, and the message Waiting for the agent to start and connect" caption="The command includes a one-time token. It is shown only in the wizard." />
 
-<Shot src="journey/connect-command" alt="The wizard showing the helm install command for the agent, a note that the token works once, and the message Waiting for the agent to start and connect" caption="The command, ready to copy. The enrollment token is shown only here and cannot be retrieved later. (Here the token is replaced by a placeholder.)" />
-
-The command looks like this. Yours will have real values.
+The command looks like this; yours will contain real values:
 
 ```bash
 helm install ikhnos-agent oci://ghcr.io/alexandrosst/ikhnos-agent \
@@ -60,28 +62,30 @@ helm install ikhnos-agent oci://ghcr.io/alexandrosst/ikhnos-agent \
   --set enrollment.key=sha256/…=.ikh_…
 ```
 
-It contains the address the agent will dial, and one value, `enrollment.key`, that holds two things joined by a dot: the **CA pin** (the fingerprint of the server's certificate authority, so the agent can tell it reached the right server before it trusts anything) and the **one-time token** (valid for an hour, one use).
+The `enrollment.key` value contains two parts. The **CA pin** is a fingerprint the agent uses to check the server. The **one-time token** allows this agent to start the connection; it expires after an hour and can be used once.
 
-Copy it with **Copy command** and run it where `kubectl` and `helm` point at the cluster you are connecting. For your first try, that is the same cluster as before.
+The wizard also has an optional **kubectl (controller)** tab. It installs the controller, which can create and manage ikhnos agent resources in the cluster. The Helm command above installs the agent directly without the controller. The direct agent install works with Helm 3.8 or newer; the controller command needs Helm 3.14 or newer.
 
-The wizard has a second tab, **kubectl (controller)**. Its one command installs the optional in-cluster controller and asks it for this same agent, so there is nothing to create by hand. It is optional, and the helm command installs the same agent. The video above uses the controller; the rest of this page follows helm.
+## Check that it connected
 
-<See>
-Helm reports `STATUS: deployed`. Then `kubectl -n ikhnos-system get pods` shows an `ikhnos-agent` pod that becomes `Running`. In the wizard, the second of five steps, **Agent connects**, is the one in progress, and the spinner reads that it is waiting for the agent to start and connect. Most agents connect within a minute. If yours has not after two minutes, a **Still waiting?** box appears under the spinner with the commands to check: the pod and its log for a helm install, or the `IkhnosAgent` resource the controller made (with the command that raises the controller's ceiling, if it was installed earlier with a lower one) for the controller.
-</See>
+Helm should report `STATUS: deployed`. Check that the agent pod is running:
 
-The wizard has five steps, shown in a row along the top from the first screen: **Set up** (this form), **Agent connects**, **You approve it**, **Discovering**, and **Connected**. It tracks them for you, and **Continue in background** lets you close it and come back; the checklist and the Agents page show the same progress.
+```bash
+kubectl -n ikhnos-system get pods
+```
+
+The wizard shows its progress. It may take a short time for the agent to start and connect. If it is still waiting, open **Still waiting?** in the wizard for commands to check the pod and its log.
 
 ## If it did not work
 
-| You see | Usually means | What to do |
-|---|---|---|
-| The pod is `ImagePullBackOff` | The node cannot pull from `ghcr.io`. | Same checks as in step 2. |
-| The pod runs but the wizard never moves | The agent cannot reach the server's address, or the pin does not match. | `kubectl -n ikhnos-system logs deploy/ikhnos-agent` names the failure. See "The agent never appears" in [Common errors](../troubleshooting/common-errors.md). |
-| `helm install` says the token is invalid or used | The token works once and for an hour. | Press **Connect a cluster** again for a fresh command. |
+| You see | What to check |
+|---|---|
+| The pod is `ImagePullBackOff` | Check whether the node can reach `ghcr.io`. See [Common errors](../troubleshooting/common-errors.md). |
+| The pod runs but the wizard is still waiting | Check the agent log: `kubectl -n ikhnos-system logs deploy/ikhnos-agent`. It may not be able to reach the server address or the certificate pin may not match. |
+| Helm says the token is invalid or used | Create a new install command. A token works once and expires after an hour. |
 
-## What just happened
+## Next: approve the agent
 
-The agent started, dialled the server, checked the fingerprint, and sent the token with a request for a certificate. It is now waiting, and the server has not trusted it yet. That is deliberate. The next step is what makes it trusted.
+The agent has connected, but is not yet trusted. In the next step, you will read a code from its pod log and enter it in the interface.
 
 [Next: approve it →](./approve.md)

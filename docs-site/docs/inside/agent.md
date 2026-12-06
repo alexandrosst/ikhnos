@@ -6,7 +6,7 @@ description: What runs in the agent pod, the stream message by message, and how 
 
 # Inside the agent
 
-The agent is a small program, `backend/cmd/agent`, built from `backend/internal/agent` and a few libraries it shares with the server. It runs as one Deployment in each cluster. It reads the cluster, cuts what it reads to what it is allowed to share, and sends it to the server. It never writes to the cluster.
+The agent is a small program, `backend/cmd/agent`, built from `backend/internal/agent` and a few libraries it shares with the server. It runs as one Deployment in each cluster. For discovery, it reads permitted information, narrows it to the approved scope, and sends it to the server. It also updates its own identity Secret and may update named certificate Secrets for telemetry exporters. It does not change application workloads.
 
 <Figure name="AgentInside" caption="One pod, with optional node DaemonSets beside it. The identity is a Secret that the agent renews on its own." />
 
@@ -56,7 +56,7 @@ The agent is built to degrade in ways that are visible, never silent. The behavi
 
 An agent proves itself with a certificate from the server's own CA. That certificate has a life, and there are three ways it is replaced:
 
-- **Enroll** (once): the agent shows a token and the server answers with the first certificate, after a person approves the agent. See [Agent trust model](../architecture/agent-trust-model.md).
+- **Enroll** (once): the agent shows a token and the server answers with the first certificate, after a person approves the agent. See [Agent connection details](../architecture/agent-trust-model.md).
 - **Renew**: at half of the certificate's life, over the existing identity.
 - **Rejoin**: if its certificate expired no more than 60 days ago, the agent can come back without a new token or approval.
 

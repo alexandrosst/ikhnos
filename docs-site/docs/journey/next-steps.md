@@ -1,27 +1,27 @@
 ---
 id: next-steps
 title: What next
-description: "What to do after your first hour: more clusters, a second sign-in step, telemetry, a proper address for the server, and where to look when something breaks."
+description: "Options to explore after your first cluster: connect more clusters, invite people, configure telemetry, and find help with errors."
 ---
 
 # What next
 
-You have a server, one connected cluster, and a first look around. Here is what most people do next, roughly in the order they do it.
+You have a server, one connected cluster, and a first look around. Here are some things you can try next.
 
 <Cards>
-  <Card to="/docs/installation/connecting-a-cluster" kicker="Grow" title="Connect more clusters">Same wizard, one per cluster. The more of your landscape it sees, the more complete the picture.</Card>
-  <Card to="/docs/installation/production-cluster" kicker="Harden" title="Give the server a real address">A DNS name, a load balancer or a Gateway, and real TLS, so agents can dial from other networks.</Card>
+  <Card to="/docs/installation/connecting-a-cluster" kicker="More clusters" title="Connect another cluster">Use the same wizard and run the generated command in that cluster.</Card>
+  <Card to="/docs/installation/production-cluster" kicker="Connect from other networks" title="Give the server a stable address">A DNS name, a load balancer or a Gateway, and HTTPS for the web interface.</Card>
   <Card to="/docs/user-guide/using-the-ui#team-and-roles" kicker="People" title="Invite your team">Roles, two-factor sign-in and the audit trail.</Card>
-  <Card to="/docs/user-guide/telemetry-and-fusion" kicker="See more" title="Turn on telemetry">Metrics, logs and traces, and nine Grafana dashboards, with your consent for each.</Card>
+  <Card to="/docs/user-guide/telemetry-and-fusion" kicker="Optional" title="Try telemetry">Choose metrics, logs, or traces to collect, then view them in Grafana.</Card>
   <Card to="/docs/architecture/cluster-links" kicker="Measure" title="Pair clusters">Loss, delay and jitter between the clusters you choose.</Card>
-  <Card to="/docs/troubleshooting/common-errors" kicker="When stuck" title="Common errors">The handful of mistakes that are easy to make once, with the exact fix.</Card>
+  <Card to="/docs/troubleshooting/common-errors" kicker="Need help?" title="Common errors">Checks and possible fixes for problems during setup.</Card>
 </Cards>
 
 ## Before you rely on it
 
 Read [Status and limits](../project/status-and-limits.md). ikhnos is pre-1.0, and that page says plainly what has been tested, what has never been run for real, and what is not built.
 
-Keep a copy of the sealing key somewhere other than the cluster. The install notes printed the command that reads it, and it is a Secret named `ikhnos-server-sealing` in the `ikhnos` namespace. The server is one replica with one database on a volume, so a backup of that volume, together with the key, is what you restore from. The repository's [backup guide](https://github.com/alexandrosst/ikhnos/blob/main/deploy/BACKUP.md) covers what to keep, how to take a consistent copy, and what an upgrade does to your data.
+Keep a copy of the sealing key somewhere other than the cluster. The install notes show how to read it; the Secret is named `ikhnos-server-sealing` in the `ikhnos` namespace. The server stores its own state and certificate authority on one volume. With the default bundled database, Neo4j history uses another. The [backup guide](https://github.com/alexandrosst/ikhnos/blob/main/deploy/BACKUP.md) explains what to copy and how to restore it.
 
 ## To see how it works inside
 

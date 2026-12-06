@@ -1,18 +1,18 @@
 ---
 id: index
 title: Reference
-description: Where to find the authoritative, field-by-field documentation for every value and flag today.
+description: Where to find chart settings, command-line flags, and agent diagnostics.
 ---
 
 # Reference
 
-:::info[This section is still growing]
-Rendered, table-form reference pages for the Helm values and CLI flags are planned here. Until then, the source files below are already the authoritative, field-by-field documentation — every value in both charts is documented inline, right next to where it's used.
+:::info[Reference pages are still being built]
+For now, use the chart files and command help linked below. They are kept with the code and show the available settings. Searchable tables on this site may be added later.
 :::
 
 | Looking for... | Read |
 |---|---|
-| Every server chart value, what it does, and its default | [`deploy/helm/ikhnos-server/values.yaml`](https://github.com/alexandrosst/ikhnos/blob/main/deploy/helm/ikhnos-server/values.yaml) |
-| Every agent chart value | [`backend/internal/chart/ikhnos-agent/values.yaml`](https://github.com/alexandrosst/ikhnos/blob/main/backend/internal/chart/ikhnos-agent/values.yaml) |
-| Every `server` binary flag | `./server --help`, or [`backend/cmd/server`](https://github.com/alexandrosst/ikhnos/tree/main/backend/cmd/server) |
-| Agent self-diagnosis codes (what each means, and the fix) | [`backend/internal/agent/DIAGNOSTICS.md`](https://github.com/alexandrosst/ikhnos/blob/main/backend/internal/agent/DIAGNOSTICS.md) |
+| Server chart settings and defaults | [`deploy/helm/ikhnos-server/values.yaml`](https://github.com/alexandrosst/ikhnos/blob/main/deploy/helm/ikhnos-server/values.yaml) |
+| Agent chart settings and defaults | [`backend/internal/chart/ikhnos-agent/values.yaml`](https://github.com/alexandrosst/ikhnos/blob/main/backend/internal/chart/ikhnos-agent/values.yaml) |
+| `server` command options | Run `./server --help`, or see [`backend/cmd/server`](https://github.com/alexandrosst/ikhnos/tree/main/backend/cmd/server) |
+| Agent diagnostic codes and suggested fixes | [`backend/internal/agent/DIAGNOSTICS.md`](https://github.com/alexandrosst/ikhnos/blob/main/backend/internal/agent/DIAGNOSTICS.md) |

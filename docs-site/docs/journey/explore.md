@@ -28,13 +28,13 @@ With only one cluster connected the picture will be small. That is correct: ikhn
 
 **Clusters** lists every cluster with its tier, status and how long ago it last reported. Nodes, Namespaces, Services and Devices are the same model as tables, and every table can be searched, sorted and filtered. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> from anywhere to search the whole landscape.
 
-A cluster has a **tier**: cloud, edge or far edge. ikhnos guesses a sensible one; you can correct it. The tier groups the views and shapes the cost of moving a service, so it is worth a quick check. [How the tier is guessed](../user-guide/using-the-ui.md#how-a-clusters-tier-and-machines-are-guessed) lists the rules.
+A cluster has a suggested **tier**: cloud, edge, or far edge. You can change it. The tier groups the views; it does not change the agent's permissions. See [Using the interface](../user-guide/using-the-ui.md) for how tiers and node types are estimated.
 
 ## Agents: what each one is allowed to see
 
 **Agents** lists every connected agent: whether it is connected, its last heartbeat, its certificate expiry, and its status. Expand a row to open its insight panel.
 
-It shows the three settings from step 4 side by side: **ceiling**, **approved** and **effective**. This is where an administrator narrows what an agent shares: lowering the approved level, pausing an optional collector, or leaving more namespaces out. Widening past the ceiling always needs a `helm upgrade` on the cluster itself, and the page shows you the exact command.
+It shows three levels: **ceiling** (the maximum set in the cluster), **approved** (what an administrator has allowed), and **effective** (what the agent is reporting now). An editor or administrator can ask the agent to report less. To raise the ceiling, someone must update the agent in the cluster; the page shows a command for the installation method.
 
 Each row has a **Diagnose** button. It says in a line how many things there are to look at (or that there is nothing to do), shows each as a short card, worst first, with the first thing to do and a button that copies its `kubectl` command, and opens to the full explanation on a click. What was checked is folded below, with a dot for each check. When something looks off, start there.
 

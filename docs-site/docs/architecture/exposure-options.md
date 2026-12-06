@@ -16,7 +16,7 @@ The chart asks your cloud for an external IP or hostname automatically. This is 
 
 ## NodePort (`agent.service.type=NodePort`)
 
-Reachable on every node, at a fixed port you choose. This works on literally any cluster — including a local trial with k3s, kind or minikube — which is why it's what the [Quickstart](../getting-started/quickstart.md) uses. The trade-off is that you're pointing agents at a specific node's address rather than a stable name a load balancer would give you, so it's a better fit for a trial or a small, self-contained deployment than for something agents will dial from far outside a network you control.
+Kubernetes opens the chosen port on each node. This works in local clusters such as k3s, kind or minikube, which is why the [Quickstart](../getting-started/quickstart.md) uses it. The chart defaults `externalTrafficPolicy` to `Local` to preserve the connecting address; with that setting, a node only forwards traffic when the server pod is running on that node. Set `agent.service.externalTrafficPolicy=Cluster` to let any node forward traffic to the pod, as the quickstart does. That can replace the original client address with a node address. Agents outside the cluster also need network access to the selected node port. For a longer-running setup, a load balancer or Gateway is usually easier to address reliably.
 
 ## Gateway API TLSRoute (`agent.tlsRoute`)
 
@@ -33,9 +33,9 @@ helm upgrade ikhnos-server oci://ghcr.io/alexandrosst/ikhnos-server \
 
 Skip the Passthrough mode on the Gateway's listener and nothing errors loudly — it just quietly terminates TLS anyway, and the agent's handshake fails in a way that looks like a networking problem rather than a one-line misconfiguration. This is the most capable option (no extra load balancer, shares infrastructure you already run) and also the easiest to get subtly wrong, which is why it's marked advanced rather than default.
 
-TLSRoute graduated to Gateway API's stable Standard channel in v1.5 (April 2026); check which `apiVersion` your specific Gateway implementation actually serves it at (`agent.tlsRoute.apiVersion` defaults to `gateway.networking.k8s.io/v1alpha2` for the widest compatibility) before relying on a newer one. It isn't any single project's feature to deprecate out from under you — it's part of the Gateway API spec itself, implemented by whatever Gateway controller you're already running (Envoy Gateway, Istio, Cilium, NGINX Gateway Fabric, and most cloud-managed Gateways all support it). This is also why this chart uses Gateway API rather than classic Ingress for TLS passthrough: Ingress's most common implementation, the ingress-nginx controller, itself reached end-of-life in March 2026 (no further releases, bug fixes or security patches) — a concern that doesn't apply to a spec implemented by many independent, still-maintained projects.
+The chart uses `gateway.networking.k8s.io/v1alpha2` by default. If your Gateway controller serves a different TLSRoute API version, set `agent.tlsRoute.apiVersion` to match it.
 
-The admin/UI port has the same shape: `httproute` is the Gateway API `HTTPRoute` for the UI, covered in [Production cluster](../installation/production-cluster.md#exposing-the-ui-properly).
+The admin/UI port has the same shape: `httproute` is the Gateway API `HTTPRoute` for the UI, covered in [Longer-running setup](../installation/production-cluster.md#expose-the-web-interface).
 
 ## Already run your own reverse proxy?
 
@@ -45,6 +45,11 @@ If nginx, Traefik, Caddy or similar already sits in front of your cluster, the t
 - **The agent port cannot go behind that same proxy** — not because of a chart limitation, but because terminating TLS is the one thing a reverse proxy normally does, and that's exactly what breaks mutual TLS gRPC (see above). You have two ways to still use one entry point:
   1. **Simplest: let it bypass your proxy.** Point a LoadBalancer or NodePort straight at the agent port, on its own address or port, and leave your reverse proxy out of that path entirely. Agents dialing a different port than browsers do is normal, not a workaround.
   2. **One address for everything, still no termination:** if your proxy supports raw TCP/SNI passthrough (nginx's `stream` module, Traefik's TCP routers, Caddy's `layer4`), point that at the agent Service without touching TLS — the same idea as Gateway API TLSRoute above, just configured in your proxy instead of in-cluster. Gateway API TLSRoute is the better-tested path if you're open to running a Gateway controller; reserve your own proxy's TCP passthrough for when you'd rather not add one.
+
+<details>
+<summary>Example configurations for nginx, Traefik and Caddy</summary>
+
+These examples are for setups that already use a proxy. The Gateway API option above is the simpler documented path if you are choosing how to expose the agent port.
 
 ### Configuring SNI passthrough in nginx, Traefik, and Caddy
 
@@ -106,7 +111,12 @@ tcp:
 }
 ```
 
-Whichever you pick, once the real address is live, **Settings → Server** in the UI turns it into the exact `helm upgrade` command for your release — you don't have to reconstruct it from these docs by hand (see [The two-step address problem](../installation/production-cluster.md#the-two-step-address-problem)).
+Whichever you pick, once the address is live, **Settings → Server** in the UI builds the `helm upgrade` command for your release (see [The two-step address setup](../installation/production-cluster.md#the-two-step-address-problem)).
+
+</details>
+
+<details>
+<summary>Client address and location details</summary>
 
 ### Passthrough loses the client's own address unless the proxy sends it separately
 
@@ -118,6 +128,8 @@ None of this helps when there's no forwarder to fix in the first place — an ag
 
 Separately, `--geoip-asn-db` (also needs `--geoip-db`) adds which network a connecting address belongs to — its AS number and the organisation behind it — alongside wherever the location ended up, real or estimated. It reads a second, ASN-shaped offline database (GeoLite2-ASN, DB-IP ASN Lite), makes no network call of its own, and is often steadier than the place name: a VPN or a cloud provider's egress can move the city shown without changing whose network is actually carrying the traffic.
 
+</details>
+
 ## Meanwhile, the admin port
 
-None of the above touches `:8080` at all — that one is a completely separate decision, and it wants the *opposite* treatment: plain HTTP inside the pod, sitting behind a Gateway (`httproute`) that **does** terminate TLS (or serving TLS itself via `admin.tls`, if you'd rather skip a proxy entirely). Give it no certificate at all and the chart generates a self-signed one automatically rather than refusing to install — see [Production cluster](../installation/production-cluster.md) for the actual commands.
+The web interface uses a separate port, `:8080`. It serves HTTP inside the pod and should sit behind a Gateway (`httproute`) that provides HTTPS, or use its own TLS setting (`admin.tls`). If you do not configure either, the chart creates a self-signed certificate. See [Longer-running setup](../installation/production-cluster.md) for commands.

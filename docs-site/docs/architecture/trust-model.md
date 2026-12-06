@@ -1,137 +1,33 @@
 ---
 id: trust-model
-title: Trust model
-description: One assembled answer to "should I trust this with my infrastructure" — agent enrollment, regional operators, and what the model deliberately does not cover.
+title: Access and connection notes
+description: A short guide to what the default setup does and what to check before connecting a cluster.
 ---
 
-# Trust model
+# Access and connection notes
 
-This page exists for one question: *should I trust this software with my infrastructure?* The honest
-answer is split across several places that were each written for a narrower purpose — [Agent trust
-model](./agent-trust-model.md) for the enrollment mechanics, [Regional operators](./regional-operators.md)
-for the second fan-in tier. This page pulls the parts of both that matter for that one question
-into a single story, in the order a cluster's trust actually gets established, narrowed, and (sometimes)
-deliberately left alone. Each section below links back to the deeper page it was drawn from; nothing here
-replaces those pages, it just assembles them.
+ikhnos is an early research project. These notes describe how the current code is intended to work; they are not a security audit or a promise that every setup has been tested. See [Status and limits](../project/status-and-limits.md) for what has been tested so far.
 
-## The agent lifecycle
+## Connecting an agent
 
-An agent goes from nothing to a server-trusted certificate in six steps, and the two secrets involved are
-deliberately kept apart so that "someone had a valid token" and "I confirmed this specific agent is the one
-running where I expect" are two different, separately-checked facts:
+An administrator starts enrollment in the web interface, installs the agent in a cluster, and approves it using a code printed in the agent's pod log. After approval, the agent and server identify each other with certificates. The agent starts the connection, so the cluster does not need to accept an inbound connection from the server.
 
-1. **Enroll.** The UI mints a one-time, one-hour enrollment token and prints a ready-to-run `helm install`
-   command with the server's CA pin already embedded.
-2. **Approve.** The agent generates its own approval code on first contact and prints it *only* to its own
-   pod log — never to the server, never to the UI. The server only ever receives an Argon2id hash of it,
-   bound to the agent's own public key. An administrator has to go read that code from the cluster's logs
-   and type it into the approve dialog; that's what turns "someone had a token" into an actual human
-   decision about this specific cluster.
-3. **Certificate.** The agent dials the server and checks the CA pin from its own install command before
-   trusting anything back. The token is consumed when the agent first contacts the server, before anyone has
-   approved — reusing it fails. The server signs the agent a certificate from its private CA once the
-   approval code has been verified.
-4. **Tier enforcement.** Every connection after this is mutual TLS, and what an agent is actually allowed
-   to report is governed by three tiers, always checked in this order: the chart's own `access.tier` is a
-   ceiling only a `helm upgrade` on the cluster's own side can raise; an administrator's **approved** tier
-   can sit at or below that ceiling; the agent's own **effective** reporting sits at or below what's
-   approved. The server can narrow this at any time and can never widen past the installed ceiling — the
-   agent checks that for itself rather than trusting the server to ask nicely, and the server independently
-   drops anything above the approved tier from what it's sent, so a buggy or hostile server gains nothing by
-   trying to ask for more. See [Observability intent](./observability-intent.md) for the two further
-   narrowings (paused collectors, excluded namespaces) layered on top of tier.
-5. **Revocation.** Immediate and checked on every call — a live stream drops at once, and it's permanent by
-   design. A revoked agent's pod keeps restarting (Kubernetes doesn't know it's been told no) but exits
-   promptly every time with a clear reason logged, backing off to a few attempts an hour. The only way back
-   in is `helm upgrade` with a fresh token, starting over from step 1.
-6. **Rejoin.** Certificates last 24 hours and renew automatically at the halfway point. An agent whose
-   certificate expired no more than 60 days ago re-establishes on its own with no new token needed; longer
-   than that, or if it was explicitly revoked, it has to enroll again from scratch.
+You can revoke an agent in the interface. To connect it again after revocation, create a new install command and repeat the approval steps. See [Connecting a cluster](../installation/connecting-a-cluster.md) for the instructions and [Agent connection details](./agent-trust-model.md) for a brief technical account.
 
-Full detail, including why two secrets rather than one and exactly what each RPC re-checks, is in [Agent
-trust model](./agent-trust-model.md).
+## What the agent can read
 
-## Regional operators: absence of a credential, not absence of a network path
+The agent's installed Kubernetes permissions set its maximum access. The discovery settings can narrow what it reports, but cannot grant extra Kubernetes access. The default discovery levels do not read Secrets or ConfigMaps. Optional node and traffic collectors need additional host permissions; review those before enabling them.
 
-A regional operator is a second, explicit fan-in tier above per-cluster telemetry — a standalone
-`otel-contrib` collector that receives what a set of already-approved clusters already export, and
-re-exports it as one stream. The important property, worth stating precisely rather than loosely: **it
-never dials the ikhnos server, because it has nothing that could — not because a firewall stops it.**
-The chart ships zero ikhnos client code; nothing in it knows the control-plane API exists, holds a
-client certificate, or has any credential the server would accept over the agent port. That's a barrier
-made of an absent capability, not a network boundary.
+The optional controller is off by default. When enabled, it manages ikhnos agent resources in the cluster; it is not needed for the basic discovery setup. See [Observability settings](../learn/observability-intent.md) for the available controls and [Permissions reference](./permissions-reference.md) for the exact Kubernetes and host permissions.
 
-That holds by default. There is one opt-in exception, off unless `heartbeat.enabled` is set: the operator's
-collector can POST the result of probing its own health endpoint to a single server URL, so the UI can show
-online/offline. It is not a client of the control plane: it uses its own secret, separate from the receiver
-token, that the server accepts at that one endpoint and nowhere else (not the agent port, not the admin
-API), the request carries no telemetry and none of what the operator relays, and the server discards its
-body. See [Regional operators § Optional heartbeat](./regional-operators.md#optional-heartbeat-online-offline-last-seen).
+## Optional telemetry
 
-It follows directly that **egress isn't network-isolated by default**. Like its sibling chart's own
-`telemetry.receiver.networkPolicy`, this chart's egress `NetworkPolicy` is off unless an operator turns it
-on (`networkPolicy.egress.enabled`), the same "the right answer depends on your CNI, and a wrong policy
-silently cuts export off" reasoning the chart's own comments give. So a compromised regional-operator pod
-is free to *attempt* outbound TCP to anywhere, including the server's agent port — it just has nothing the
-server's mTLS handshake would accept. The server rejecting a connection with no valid client certificate is
-doing real work here; a NetworkPolicy, if you turn one on, is defense in depth on top of that, not the thing
-actually preventing it today.
+Telemetry is separate from topology discovery and is off until configured. If enabled, collectors send selected data to a destination you choose, directly or through a regional operator. FUSION is an optional destination. See [Telemetry and FUSION](../user-guide/telemetry-and-fusion.md) for setup details.
 
-What it checks is on its own OTLP input only: for an operator created today, the mTLS client certificate a
-source cluster presents - signed by THAT operator's own private CA (minted with the operator, signing the
-receiver's certificate and every client certificate, its key sealed like the CA key above and erased on
-revoke), required by the receiver, and the only gate (no bearer token exists). A certificate from another
-operator's CA, or the server-wide CA, is rejected. For an operator stored before that, a
-receiver bearer token minted once at creation, of which the server keeps only a hash. An
-mTLS operator created before per-operator CAs (`clientCaScope: "org"`) is the exception and is weaker: its
-receiver trusts the server-wide CA, which every organisation shares and which is checked by chain, not by
-which operator a certificate was issued for, so any certificate that CA signed is accepted until the
-operator is recreated. The certificates last 30 days and their holders renew them; revoking an operator stops renewal rather than revoking a certificate (see [Running regional operators](./regional-operators-lifecycle.md)). (Plus, only if the
-heartbeat above is turned on, a second secret that opens that one endpoint and nothing else, handled the
-same way as a token.) It also gets no Kubernetes API access of its own
-(`automountServiceAccountToken: false`, no `ClusterRole`), because relaying already-exported telemetry never
-needs to watch this cluster's object graph the way a cluster's own collectors do. Full detail, including how
-scope is assigned and why chaining operators is rejected in this release, is in [Regional
-operators](./regional-operators.md).
+A regional operator receives telemetry that clusters send to it and forwards that data. It does not need Kubernetes API access to do this. Network policies can further limit its network access, but those policies are optional and depend on your cluster setup.
 
-## The CA private key: bare binary vs. the chart you actually install
+## Further reading
 
-`internal/pki`'s own warning, logged whenever `--ca-key-passphrase-file` isn't set, says the CA private key
-is stored **UNENCRYPTED on disk** (mode `0600`) — true, and worth taking seriously for a bare `ikhnos-server`
-binary run without that flag. It is not, however, what most people actually get: the Helm chart installs
-with `pki.encryptAtRest: true` by default, managing an auto-generated passphrase `Secret` itself and
-encrypting the key (Argon2id + AES-256-GCM) the first time the server starts against it. That default is
-already called out in [the production-cluster install guide](../installation/production-cluster.md) — the
-point here is just to say plainly, in one place, that the scary-sounding warning in the logs is describing
-the bare-binary path, not the chart-installed one most readers of this page will actually run.
-
-## What this model deliberately does not do
-
-None of this is a defensive disclaimer bolted on after the fact — each item below is a real, specific edge
-this model stops at on purpose, the same way the rest of this project's docs name what they don't cover
-rather than letting it go unsaid:
-
-- **It doesn't protect a compromised node's root user from its own agent's secrets.** Once something has
-  root on a node, it can read whatever credential the agent has already decrypted into its own process
-  memory — its mTLS private key, its poll secret. This model protects what crosses the network between an
-  agent and the server; it makes no claim about a fully compromised node.
-- **It doesn't substitute for the approving human's judgment.** The approval code proves *this specific
-  agent is the one actually running where I expect* — it says nothing about whether that cluster should be
-  trusted at all. A careless or compromised approver can wave a cluster through that shouldn't be connected,
-  and nothing in the mechanics catches that.
-- **A regional operator's isolation is a missing credential, not a network wall**, as above: with egress
-  `NetworkPolicy` off by default, a compromised operator pod can still attempt outbound calls to the server;
-  it just has nothing the handshake would accept.
-- **The CA key is unencrypted by default outside the chart**, as above — real protection depends on either
-  the chart's default or deliberately setting `--ca-key-passphrase-file` yourself.
-- **The audit trail proves internal consistency, not tamper-proofing against raw file access.** The hash
-  chain in `internal/store/auditchain.go` catches accidental corruption and a live tampering attempt made
-  through the API, but by its own design it cannot detect a rewrite performed by someone with direct access
-  to the SQLite database file itself — that needs an external anchor (a signed export, a value recorded
-  somewhere the server can't reach), which nothing here automates yet.
-
-None of these are urgent fixes hiding in plain sight — they're the boundary of what this specific trust
-model was built to cover, stated so a reader doesn't have to discover it the hard way.
-
-For the exact RBAC, Linux capabilities and host access each workload asks for — scope by scope, with
-citations into the chart templates — see [Permissions reference](./permissions-reference.md).
+- [Agent connection details](./agent-trust-model.md): enrollment, certificates, revocation and renewal.
+- [Permissions reference](./permissions-reference.md): the exact access requested by each component.
+- [Status and limits](../project/status-and-limits.md): current implementation and testing limits.

@@ -6,7 +6,7 @@ description: How the ikhnos server is cut into packages, what may use what, and 
 
 # The server, in layers
 
-The server is one Go program with one database. Inside it is about sixty packages, and the way they are cut is the most useful thing to know before you change one.
+The server is one Go program, deployed as one replica. It uses SQLite for its own state and Neo4j for graph history. Inside the program are about sixty packages; how they are grouped is the most useful thing to know before changing one.
 
 <Figure name="ServerLayers" caption="Each row may use the rows below it and never the rows above. The compiler holds that line, and so does a test." />
 

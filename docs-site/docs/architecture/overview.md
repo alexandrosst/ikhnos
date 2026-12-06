@@ -21,13 +21,13 @@ The server **decides nothing on its own**. Nothing is ever deployed or moved wit
 
 ## The agent
 
-One small pod per cluster, with cluster-wide **read-only** RBAC — it can `list`/`watch`, never write, and it never reads Secrets or ConfigMaps at all (that's enforced both by the chart's RBAC and by the agent discarding those fields on arrival if it ever saw them). It authenticates to the server with a short-lived client certificate (mTLS, TLS 1.3), renews itself automatically at half-life, and rejoins on its own if its certificate expired no more than 60 days ago.
+One small pod runs in each cluster. Its cluster-wide role is read-only and controls what it can discover. The agent also has narrow permissions for its own identity and related resources; it does not read Secrets or ConfigMaps at the supported discovery levels. It connects to the server with a short-lived certificate that renews automatically. See [Agent connection details](./agent-trust-model.md) for the enrollment and renewal steps.
 
 Three tiers govern what actually gets reported, always checked in this order: the chart's own `access.tier` is the ceiling (only a `helm upgrade` on the cluster's side can raise it), an administrator's **approved** tier in the UI can only sit at or below that ceiling, and the agent's own **effective** reporting can only sit at or below what's approved. The server can narrow this at any time; it can never widen past the ceiling, and the agent checks that for itself rather than trusting the server to ask nicely. Tier is only one of three independent narrowings an administrator has, alongside pausing individual collectors and excluding namespaces — see [Observability intent](./observability-intent.md) for all three, and for how the server enforces them a second time itself.
 
 ## Clusters and tiers
 
-Every connected cluster is labeled <span className="tier-chip tier-chip--cloud">cloud</span>, <span className="tier-chip tier-chip--edge">edge</span> or <span className="tier-chip tier-chip--far">far-edge</span> — this is what the topology views group by. There's nothing structurally different about how an agent behaves in each tier; the distinction is about the landscape you're modeling, not the software. The server proposes a tier from what the agent reports and a person can override it; [the rules](../user-guide/using-the-ui.md#how-a-clusters-tier-and-machines-are-guessed) are listed in the user guide.
+Every connected cluster is labeled <span className="tier-chip tier-chip--cloud">cloud</span>, <span className="tier-chip tier-chip--edge">edge</span> or <span className="tier-chip tier-chip--far">far-edge</span> — this is what the topology views group by. There's nothing structurally different about how an agent behaves in each tier; the distinction is about the landscape you're modeling, not the software. The server proposes a tier from what the agent reports and a person can override it; [the user guide](../user-guide/using-the-ui.md) describes how the estimates are made.
 
 ## Images and charts
 
@@ -35,4 +35,4 @@ The chart's defaults already point at this project's own published images, so no
 
 ## Where to go next
 
-[Agent trust model](./agent-trust-model.md) walks through enrollment step by step — how a cluster goes from nothing to a certificate the server trusts. [Observability intent](./observability-intent.md) covers what an agent is actually allowed to see and report, and how that scope is narrowed. [System memory](./system-memory.md) covers how every change, on any entity, ends up recorded with a reason and a bounded way to ask what depends on what. [Exposing the agent port](./exposure-options.md) covers the three ways to get real traffic to `:8443` and the one mistake (terminating TLS at a proxy) that breaks all of them.
+[Agent connection details](./agent-trust-model.md) gives a short explanation of enrollment, certificates and revocation. [Observability intent](./observability-intent.md) covers what an agent can see and report, and how that scope can be narrowed. [System memory](./system-memory.md) explains how changes are recorded and how to ask what depends on what. [Exposing the agent port](./exposure-options.md) covers the ways to connect to `:8443` and why the TLS connection must reach the agent without being terminated first.

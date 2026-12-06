@@ -11,7 +11,7 @@ This is a guided path for someone who has never used ikhnos. By the end you will
 
 Each step says what to do, what you should see when it worked, and what to try if it did not. If something is unclear, the step before it is where to look.
 
-<Figure name="OnboardingJourney" caption="Six steps. Steps 4 and 5 are where ikhnos differs from most tools: the cluster asks to join, and you confirm it with a code only its own log shows." />
+<Figure name="OnboardingJourney" caption="Six steps, from preparing a cluster to reviewing what the agent reports." />
 
 ## What you need
 
@@ -38,8 +38,8 @@ You do **not** need to build anything, run a database, hand over a kubeconfig, o
 
 ## In a hurry
 
-If you already know Kubernetes and Helm and just want the commands, the [Quickstart](../getting-started/quickstart.md) is the same path without the explanations. Come back to this page when you want to know what a step meant.
+If you already use Kubernetes and Helm, the [Quickstart](../getting-started/quickstart.md) gives you the install steps with less explanation.
 
 ## One idea before you start
 
-ikhnos is built so that the agent in a cluster always dials **out** to the server. You never open a port on the cluster, and the server never holds a key to it. That shapes the whole journey: the server needs one address your agents can reach, and each cluster needs one command run by someone who can already use that cluster. Everything else follows from those two facts. [How it works](../learn/how-it-works.md) draws it, if you want the picture first.
+The agent connects **out** to the server. You do not need to open a port into the cluster, and the server does not hold a kubeconfig for it. The server needs an address the agents can reach, and someone with access to each cluster runs its install command. See [How ikhnos works](../learn/how-it-works.md) for a diagram.

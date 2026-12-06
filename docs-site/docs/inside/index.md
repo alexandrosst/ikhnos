@@ -39,7 +39,7 @@ The pages here follow one rule. Every figure draws the system **as it is in the 
 
 These are not preferences. Most are held by a test that fails with the rule it enforces, and you are asked not to edit those tests to make a change pass.
 
-**Read-only by construction.** The agent holds list and watch permission and nothing else. It never reads Secrets or ConfigMaps. The server never writes to a cluster on its own; the optional controller is the one thing that does, and only for what an administrator asked for.
+**Discovery does not change workloads.** The agent reads information allowed by its installed access tier and has narrow permissions for its own identity and related resources. It does not read Secrets or ConfigMaps at supported discovery levels. The optional controller can manage ikhnos agent resources when enabled.
 
 **The agent dials out.** No cluster needs an inbound port for ikhnos. Every connection between a cluster and the server is opened by the agent.
 
@@ -59,7 +59,7 @@ These are not preferences. Most are held by a test that fails with the rule it e
 
 These pages go deeper on one subject each.
 
-**Trust and security.** [Trust model](../architecture/trust-model.md), [Agent trust model](../architecture/agent-trust-model.md) and [Permissions reference](../architecture/permissions-reference.md).
+**Access and connections.** [Access and connection notes](../architecture/trust-model.md), [Agent connection details](../architecture/agent-trust-model.md) and the optional [Permissions reference](../architecture/permissions-reference.md).
 
 **Telemetry and FUSION.** [Observability intent](../architecture/observability-intent.md), [Telemetry internals](../architecture/telemetry-intent.md), [Regional operators](../architecture/regional-operators.md), [FUSION API](../architecture/fusion-api.md) and [FUSION and Grafana](../architecture/fusion-grafana.md).
 
