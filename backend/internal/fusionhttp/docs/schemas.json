@@ -57,14 +57,15 @@
     "source": {"type": "string", "enum": ["live", "history"]},
     "snapshotAt": {"type": "string", "format": "date-time", "description": "History only: when the recording the answer is drawn from was made (the newest at or before `at`)."},
     "health": {"type": "object", "properties": {
-      "status": {"type": "string", "enum": ["healthy", "degraded", "down", "unknown"], "description": "Worst-case roll-up of the services' replicas: down when none has a replica ready, degraded when some are not fully ready, unknown when none is in the topology."},
+      "status": {"type": "string", "enum": ["healthy", "degraded", "down", "unknown"], "description": "Worst-case roll-up of the services' replicas: down when none has a replica ready, degraded when some are not fully ready, unknown when none is in the topology. Members with no running pod where they are deployed count as not running, not as down."},
       "reason": {"type": "string"},
-      "services": {"type": "object", "properties": {"total": {"type": "integer"}, "healthy": {"type": "integer"}, "degraded": {"type": "integer"}, "down": {"type": "integer"}, "unknown": {"type": "integer"}}},
+      "services": {"type": "object", "properties": {"total": {"type": "integer"}, "healthy": {"type": "integer"}, "degraded": {"type": "integer"}, "down": {"type": "integer"}, "unknown": {"type": "integer"}, "notRunning": {"type": "integer", "description": "Members with no running pod where they are deployed (scaled to zero, or never scheduled there): not deployed here rather than down, so left out of the roll-up."}}},
       "restarts": {"type": "integer"}, "staleLinks": {"type": "integer"}}},
     "services": {"type": "array", "items": {"type": "object", "properties": {
       "key": {"type": "string", "description": "`name/namespace/cluster`: the identity telemetry knows the service by, and the `member` label of the application info series."},
       "id": {"type": "string", "description": "The service's id in ikhnos."}, "name": {"type": "string"}, "namespace": {"type": "string"}, "cluster": {"type": "string"}, "kind": {"type": "string"},
       "image": {"type": "string"}, "status": {"type": "string"}, "replicas": {"type": "integer"}, "readyReplicas": {"type": "integer"}, "restarts": {"type": "integer"},
+      "notRunning": {"type": "boolean", "description": "Set when no pod of it runs where it is deployed (scaled to zero, or never scheduled there). A member whose pods crash on a node is running, and counts as down or degraded."},
       "placement": {"type": "object", "description": "Only with `placement=true`, and only for a service the topology knows: where it runs.", "properties": {
         "cluster": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "tier": {"type": "string", "enum": ["cloud", "edge", "far-edge"]}}},
         "nodes": {"type": "array", "description": "The nodes that hold its pods, by name. A node the topology does not know is not listed, so there can be fewer nodes than replicas.", "items": {"type": "object", "properties": {

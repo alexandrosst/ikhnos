@@ -298,3 +298,40 @@ func TestPlacementLeavesOutAServiceTheTopologyDoesNotKnow(t *testing.T) {
 		t.Fatalf("%+v", got.Services)
 	}
 }
+
+// A member deployed in a cluster where no pod of it runs (left off there on purpose) is "not running here", not down:
+// it does not drag the application's health to down. One whose pods crash on a node runs, and is down.
+func TestAMemberThatDoesNotRunWhereItIsDeployedIsNotDown(t *testing.T) {
+	g := &AppGroup{ID: "app-1", Name: "Shop", Members: []AppMember{
+		{ID: "s-gpu-1", Name: "gpu", Namespace: "shop", Cluster: "cl-1"},
+		{ID: "s-gpu-2", Name: "gpu", Namespace: "shop", Cluster: "cl-2"},
+		{ID: "s-zero", Name: "batch", Namespace: "shop", Cluster: "cl-2"},
+	}}
+	v := &TopologyView{Services: []TopoService{
+		{ID: "s-gpu-1", Name: "gpu", Namespace: "shop", Cluster: "cl-1", Replicas: 1, Ready: 1},
+		{ID: "s-gpu-2", Name: "gpu", Namespace: "shop", Cluster: "cl-2", Replicas: 1, Ready: 0, NotRunning: true},
+		{ID: "s-zero", Name: "batch", Namespace: "shop", Cluster: "cl-2", Replicas: 0}, // scaled to zero, in a view that did not mark it
+	}}
+	got := BuildAppTopology(g, v, AllSignals(), false, nil)
+	h := got.Health
+	if h.Services.NotRunning != 2 || h.Services.Down != 0 || h.Services.Healthy != 1 || h.Status != "healthy" || !strings.Contains(h.Reason, "no running pod") {
+		t.Fatalf("health %+v", h)
+	}
+	for _, s := range got.Services {
+		if s.NotRunning != (s.ID != "s-gpu-1") {
+			t.Errorf("%s notRunning = %v", s.Key, s.NotRunning)
+		}
+	}
+
+	// The copy in cl-2 crash-loops on a node instead: it runs, and the application is degraded by it.
+	v.Services[1].NotRunning = false
+	h = BuildAppTopology(g, v, AllSignals(), false, nil).Health
+	if h.Services.Down != 1 || h.Services.NotRunning != 1 || h.Status != "degraded" {
+		t.Fatalf("health %+v", h)
+	}
+	// Nothing of it runs anywhere: not down either, but nothing to roll up.
+	v.Services[0].NotRunning, v.Services[1].NotRunning = true, true
+	if h = BuildAppTopology(g, v, AllSignals(), false, nil).Health; h.Status != "unknown" || h.Services.Down != 0 {
+		t.Fatalf("health %+v", h)
+	}
+}

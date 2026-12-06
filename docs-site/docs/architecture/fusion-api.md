@@ -366,6 +366,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$ADDR/api/v1/fusion/applications/Shop
 - With `format=nodelink`, the service nodes carry the same `placement`.
 - It follows the token's scope like `/applications`: a limited token sees only the part of the application, and the links and neighbours, in its namespaces and clusters. An application none of whose services it can see answers `404`.
 - The answer is capped at 2000 links, 200 neighbours, 50 external addresses and 100 changes. When something was cut, the response says so.
+- `health` rolls up the members' replicas. A member deployed in a cluster where no pod of it runs (scaled to zero, or never scheduled there) has `notRunning: true` and is counted in `health.services.notRunning`, not as down: it is not deployed there, which is not an outage. A member whose pods are on a node but crash is running, and counts as down or degraded.
 
 ### Where a service runs
 

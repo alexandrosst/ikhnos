@@ -233,6 +233,7 @@ export interface AppHealthCounts {
   degraded: number
   down: number
   unknown: number
+  notRunning: number
 }
 
 export interface AppInfo {
@@ -333,6 +334,7 @@ export interface AppTopoSvc {
   replicas: number
   readyReplicas: number
   restarts: number
+  notRunning?: boolean
   telemetry: AppTelemetry
   placement?: AppPlacement
 }

@@ -68,22 +68,29 @@ type AppHealthCounts struct {
 	Degraded int `json:"degraded"`
 	Down     int `json:"down"`
 	Unknown  int `json:"unknown"`
+	// NotRunning counts the members with no running pod where they are deployed (model.Service.Running is false): scaled
+	// to zero, or never schedulable there. Not deployed here is not an outage, so they count neither as down nor towards
+	// the services whose health is rolled up.
+	NotRunning int `json:"notRunning"`
 }
 
 // AppTopoSvc is a service of the application.
 type AppTopoSvc struct {
-	Key       string       `json:"key"`
-	ID        string       `json:"id,omitempty"`
-	Name      string       `json:"name"`
-	Namespace string       `json:"namespace,omitempty"`
-	Cluster   string       `json:"cluster,omitempty"`
-	Kind      string       `json:"kind,omitempty"`
-	Image     string       `json:"image,omitempty"`
-	Status    string       `json:"status,omitempty"`
-	Replicas  int          `json:"replicas"`
-	Ready     int          `json:"readyReplicas"`
-	Restarts  int          `json:"restarts"`
-	Telemetry AppTelemetry `json:"telemetry"`
+	Key       string `json:"key"`
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+	Cluster   string `json:"cluster,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Image     string `json:"image,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Replicas  int    `json:"replicas"`
+	Ready     int    `json:"readyReplicas"`
+	Restarts  int    `json:"restarts"`
+	// NotRunning is set when no pod of this member runs where it is deployed (see AppHealthCounts.NotRunning). A member
+	// whose pods are on a node but crash is running, and is down or degraded instead.
+	NotRunning bool         `json:"notRunning,omitempty"`
+	Telemetry  AppTelemetry `json:"telemetry"`
 	// Placement is where the service runs, with `placement=true`; absent for a service the topology does not know.
 	Placement *AppPlacement `json:"placement,omitempty"`
 }
@@ -210,8 +217,11 @@ func BuildAppTopology(g *AppGroup, v *TopologyView, s Scope, noise bool, visible
 		h := &t.Health.Services
 		h.Total++
 		switch {
-		case sv == nil || sv.Replicas == 0:
+		case sv == nil:
 			h.Unknown++
+		case sv.NotRunning || sv.Replicas == 0:
+			// Wanting no replica is not running by the same rule, even in a view that did not mark it.
+			h.NotRunning++
 		case sv.Ready == 0:
 			h.Down++
 			notReady = append(notReady, m.Name)
@@ -223,7 +233,7 @@ func BuildAppTopology(g *AppGroup, v *TopologyView, s Scope, noise bool, visible
 		}
 		if sv != nil {
 			svc.ID, svc.Kind, svc.Image, svc.Status = sv.ID, sv.Kind, sv.Image, sv.Status
-			svc.Replicas, svc.Ready, svc.Restarts = sv.Replicas, sv.Ready, sv.Restarts
+			svc.Replicas, svc.Ready, svc.Restarts, svc.NotRunning = sv.Replicas, sv.Ready, sv.Restarts, sv.NotRunning || sv.Replicas == 0
 			member[sv.ID] = svc.Key
 			t.Health.Restarts += sv.Restarts
 			t.ids = append(t.ids, sv.ID)
@@ -336,10 +346,12 @@ func BuildAppTopology(g *AppGroup, v *TopologyView, s Scope, noise bool, visible
 }
 
 func healthOf(c AppHealthCounts, notReady []string) (status, reason string) {
-	known := c.Total - c.Unknown
+	known := c.Total - c.Unknown - c.NotRunning
 	switch {
 	case c.Total == 0:
 		return "unknown", "the application has no services"
+	case known == 0 && c.NotRunning > 0:
+		return "unknown", "no service of it has a running pod where it is deployed"
 	case known == 0:
 		return "unknown", "none of its services is in the topology"
 	case c.Down == known:
@@ -348,6 +360,8 @@ func healthOf(c AppHealthCounts, notReady []string) (status, reason string) {
 		return "degraded", fmt.Sprintf("%d of %d services are not fully ready: %s", c.Down+c.Degraded, known, names(notReady))
 	case c.Unknown > 0:
 		return "healthy", fmt.Sprintf("%d service(s) are not in the topology", c.Unknown)
+	case c.NotRunning > 0:
+		return "healthy", fmt.Sprintf("%d service(s) have no running pod where they are deployed", c.NotRunning)
 	}
 	return "healthy", ""
 }
