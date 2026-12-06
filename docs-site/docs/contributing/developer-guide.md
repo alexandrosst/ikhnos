@@ -85,6 +85,21 @@ Every label lives in one table, `fusionapi.Vocabulary` (`internal/fusionapi/voca
 
 Its limits: stage 2 proves that the id printed in the command equals `ClusterIDFor(org, fingerprint)` and that the chart stamps it, but does not follow that id through the live hub into the application info series (stage 4 uses fixtures for that part). The Loki default index list in stage 3 is a constant in the test, so it has to be updated when the pinned Loki version changes.
 
+## FUSION end to end
+
+`internal/e2e` runs FUSION's real pieces together: the central gateway (otelcol-contrib), Prometheus, Loki and Tempo, at the versions the FUSION chart pins, each a plain process (no Kubernetes) with the configuration `helm template` renders from the chart. Only what a process on a shared machine needs is changed: paths, ports, and TLS material issued for the test with the `pki` package. The test sends a trace across two services in two namespaces, its log lines and some without a trace, and a counter, a gauge, a histogram and a delta counter for the same pods, over OTLP/gRPC with a client certificate, as a cluster's collector would. It then reads them back through `fusionapi.Client`: the trace, a fused read with logs, context lines and metrics, the labels each store keeps (and the gateway's organisation, operator and category stamps), a scope limited to one namespace, an application, a search and the gateway's own counters.
+
+It is behind the `e2e` build tag and needs the four binaries; it skips without them (and fails with `IKHNOS_REQUIRE_TOOLS=1`, as in CI's "FUSION end to end" job). Download them for linux-amd64 from each project's GitHub release at the version in `backend/internal/chart/ikhnos-fusion/values.yaml` (`central.image.tag`, `prometheus`, `loki` and `tempo`), checking each against the release's checksum file (the CI job lists the checksums), then:
+
+```bash
+cd backend
+IKHNOS_OTELCOL=/path/to/otelcol-contrib IKHNOS_PROMETHEUS=/path/to/prometheus \
+IKHNOS_LOKI=/path/to/loki-linux-amd64 IKHNOS_TEMPO=/path/to/tempo \
+  go test -tags e2e ./internal/e2e -count=1 -v
+```
+
+It needs `helm` and takes about a minute, most of it Loki and Tempo settling before they say they are ready. When it fails it prints the end of each process's log.
+
 ## The graph and the fused changes read
 
 The fused `changes` read is scoped by id. `Extras.Changes` takes `targetIDs`, and `EventQuery` has `TargetIDs`: when it is set the graph store adds `AND e.targetId IN $ids` and the SQLite store `target_id IN (...)`, with the order and limit unchanged; an empty list means no id filter. `Core` has an `AppHints` callback (set in `hub.go`) that supplies the accepted discovery hints; the recorder links application membership from it, together with the workspace's applications, each time it saves a snapshot.
