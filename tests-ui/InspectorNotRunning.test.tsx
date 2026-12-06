@@ -4,8 +4,8 @@ import { describe, expect, test, vi } from 'vitest'
 import Inspector from '@/features/topology/components/Inspector'
 import type { Cluster, Service } from '@/lib/types'
 
-// A service hidden from the canvas because no pod of it runs in its cluster still opens in the Inspector (from search or a
-// link), and says plainly why it is not drawn. The store mocks follow Inspector.test.tsx.
+// A service hidden from the canvas because no pod of it runs in its cluster still opens in the Inspector from a direct
+// link (search does not find it), and says plainly why it is not drawn. The store mocks follow Inspector.test.tsx.
 const cluster = { id: 'c2', name: 'edge-2', tier: 'edge', status: 'healthy', labels: {}, source: 'discovered', orgId: 'o' } as unknown as Cluster
 const service = (over: Partial<Service>) =>
   ({ id: 's1', clusterId: 'c2', name: 'gpu-worker', namespace: 'shop', kind: 'Deployment', image: 'img', replicas: 1, readyReplicas: 0, nodeIds: [], status: 'offline', labels: {}, source: 'discovered', orgId: 'o', ...over }) as Service

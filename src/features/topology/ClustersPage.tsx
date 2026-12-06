@@ -13,7 +13,6 @@ import { completeness } from '@/lib/completeness'
 import { useAutoPlaceClusters, usePlacementSuggestions } from '@/lib/usePlacement'
 import { useWeakValue } from '@/store/rowEvidence'
 import { useTopology } from '@/store/topology'
-import { useShowNotRunning } from '@/store/running'
 import { shownServices } from '@/lib/running'
 import { NotRunningHint } from '@/components/NotRunningHint'
 import type { Cluster } from '@/lib/types'
@@ -46,8 +45,7 @@ export default function ClustersPage() {
 
   const gaps = (c: Cluster) => completeness(c, nodes, services, dependencies).missing
   // The Services count is of the services that run there, like the canvas, unless the ones with no running pod are asked for.
-  const showNotRunning = useShowNotRunning((s) => s.show)
-  const counted = shownServices(services, showNotRunning)
+  const counted = shownServices(services)
   const rows = clusters.filter((c) => matches(q, c.name, c.distribution, c.provider, c.region, c.tier, sites.find((x) => x.id === c.siteId)?.name))
 
   return (

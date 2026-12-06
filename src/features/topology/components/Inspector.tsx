@@ -19,7 +19,6 @@ import { usePlacementSuggestions } from '@/lib/usePlacement'
 import { useHistoryView } from '@/store/history'
 import { useLoad } from '@/lib/useLoad'
 import { useServer } from '@/store/server'
-import { useShowNotRunning } from '@/store/running'
 import { isRunning, notRunningText, shownServices } from '@/lib/running'
 import { useRawTopology, useTopology } from '@/store/topology'
 import { bytesPerSec, bytesTotal, isObserved, trafficSummary } from '@/lib/observed'
@@ -281,7 +280,6 @@ export default function Inspector({
   onClose: () => void
 }) {
   const { clusters, nodes, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints, agents } = useTopology()
-  const showNotRunning = useShowNotRunning((s) => s.show)
   const placement = usePlacementSuggestions().byCluster
   const inPast = useHistoryView((s) => s.at !== null)
   // On a narrow screen the details are a sheet over the canvas; "peek" shrinks it to its header so the selected thing stays in view.
@@ -361,7 +359,7 @@ export default function Inspector({
     if (!c) return null
     const ns = nodes.filter((n) => n.clusterId === c.id)
     // The cluster's services as the canvas and the lists show them: without the ones that have no running pod here, unless asked.
-    const ws = shownServices(services.filter((w) => w.clusterId === c.id), showNotRunning)
+    const ws = shownServices(services.filter((w) => w.clusterId === c.id))
     const spaces = namespaces.filter((n) => n.clusterId === c.id)
     const agent = agents.find((a) => a.clusterId === c.id)
     const overlap = c.podCidr ? clusters.filter((o) => o.id !== c.id && o.podCidr === c.podCidr) : []

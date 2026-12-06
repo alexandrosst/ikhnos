@@ -35,8 +35,10 @@ test('withoutNotRunning gives back the same model when everything runs', () => {
 
 test('shownServices, the count and the sentence', () => {
   const list = [svc('web'), svc('gpu', { readyReplicas: 0, nodeIds: [], pods: [] })]
-  assert.deepEqual(shownServices(list, false).map((s) => s.id), ['web'])
-  assert.equal(shownServices(list, true), list)
+  assert.deepEqual(shownServices(list).map((s) => s.id), ['web'])
+  // Once its pod exists it is shown, with nothing to switch on.
+  const scheduled = [list[0], { ...list[1], pods: [{ name: 'gpu-x', nodeId: '', phase: 'Pending', ready: false }] }] as Service[]
+  assert.deepEqual(shownServices(scheduled).map((s) => s.id), ['web', 'gpu'])
   assert.equal(notRunningCount(list), 1)
   assert.equal(notRunningText(list[1]), 'No pod of it runs in this cluster (0/1 ready).')
   assert.match(notRunningText(svc('z', { replicas: 0, readyReplicas: 0 })), /scaled to zero/)

@@ -21,7 +21,7 @@ Topology shows one model in four views:
 - **Map** shows where your sites are. Moving dashes are traffic between sites, faster when it is busier.
 - **Telemetry** shows what each cluster reports.
 
-Click a service, node, or cluster to focus on it. Hover over a line to see available details such as protocol, traffic, and latency. Use **Filter** to show selected clusters or applications. Services with no pod in a cluster are hidden until you select **Show services with no pods** ([why](./namespaces-and-services.md#services-with-no-pods-are-hidden)). **Options → Show → Platform** adds the telemetry path to the graph.
+Click a service, node, or cluster to focus on it. Hover over a line to see available details such as protocol, traffic, and latency. Use **Filter** to show selected clusters or applications. Services with no pod in a cluster are always hidden and show up on their own once they have a pod ([why](./namespaces-and-services.md#services-with-no-pods-are-hidden)). **Options → Show → Platform** adds the telemetry path to the graph.
 
 ## Agents
 

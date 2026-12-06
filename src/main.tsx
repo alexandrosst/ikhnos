@@ -9,6 +9,14 @@ import { initTheme, watchSystemTheme } from '@/lib/theme'
 initTheme() // normally a no-op: public/theme-init.js already applied it before first paint
 watchSystemTheme() // keeps the theme in sync with OS-level light/dark changes while the preference is 'system'
 
+// Older versions kept a "show services with no pods" choice in this key. Those services are now always hidden and
+// nothing reads it any more; it is removed so the browser does not keep a setting that no longer exists.
+try {
+  localStorage.removeItem('ikhnos:show-not-running')
+} catch {
+  /* private mode or storage disabled: there is nothing stored to clean up */
+}
+
 // Vite says so when a page's files cannot be fetched (a new deploy removed them): load the new version instead of failing, once - unless a
 // dialog is showing a secret that is shown once, when the error is left to the nearest ErrorBoundary, which says so and offers "Reload now".
 window.addEventListener('vite:preloadError', (e) => {

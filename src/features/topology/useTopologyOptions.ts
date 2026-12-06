@@ -97,9 +97,9 @@ type Topology = RawState
  * What the canvas is to show: the records the cluster, application and kind filters leave (`?clusters=a,b&apps=x&kinds=…`, ids that no
  * longer exist ignored), narrowed to a neighbourhood while a service is selected and `?hops=N` is set - Backstage-style "max depth":
  * what it calls and what calls it, N steps out, independent of the filter and only in effect while that service is the selection.
- * The services with no running pods (see isRunning) are left out too unless `showNotRunning`, and with them their lines.
+ * The services with no running pods (see isRunning) are always left out too, and with them their lines.
  */
-export function useTopologyScope(sp: URLSearchParams, topology: Topology, focusId: string | undefined, showNotRunning = false) {
+export function useTopologyScope(sp: URLSearchParams, topology: Topology, focusId: string | undefined) {
   const { clusters, nodes: machines, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints } = topology
   const rawFilter = useMemo(() => parseFilter(sp), [sp])
   const filter = useMemo(() => knownOnly(rawFilter, { clusters, applications }), [rawFilter, clusters, applications])
@@ -110,9 +110,9 @@ export function useTopologyScope(sp: URLSearchParams, topology: Topology, focusI
   )
   // The services with no running pods go before the filter does, so a cluster that only holds such a copy of a chosen
   // application is not kept for it: that is exactly the "runs everywhere" picture hiding them is meant to correct.
-  const filteredByAttrs = useMemo(() => applyFilter(showNotRunning ? all : withoutNotRunning(all), filter), [all, showNotRunning, filter])
-  // How many the filter would show if they were not hidden, for the hint next to the graph.
-  const hiddenNotRunning = useMemo(() => (showNotRunning ? 0 : notRunningCount(applyFilter(all, filter).services)), [all, showNotRunning, filter])
+  const filteredByAttrs = useMemo(() => applyFilter(withoutNotRunning(all), filter), [all, filter])
+  // How many the filter would show if they were not hidden, for the note next to the graph.
+  const hiddenNotRunning = useMemo(() => notRunningCount(applyFilter(all, filter).services), [all, filter])
   const hopsParam = sp.get('hops')
   const hops = hopsParam !== null && /^\d+$/.test(hopsParam) ? Number(hopsParam) : undefined
   const shown = useMemo(() => (hops !== undefined && focusId ? hopNeighborhood(filteredByAttrs, focusId, hops) : filteredByAttrs), [filteredByAttrs, hops, focusId])

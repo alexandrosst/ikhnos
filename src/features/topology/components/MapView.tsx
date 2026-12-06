@@ -18,7 +18,6 @@ import { usePlacementSuggestions } from '@/lib/usePlacement'
 import PlacementHint from '@/features/topology/components/PlacementHint'
 import { STATUS_COLOR, TIER_COLOR, TIERS, type Cluster } from '@/lib/types'
 import { usePaths, useTopology } from '@/store/topology'
-import { useShowNotRunning } from '@/store/running'
 import { withoutNotRunning } from '@/lib/running'
 import { NotRunningHint } from '@/components/NotRunningHint'
 
@@ -69,12 +68,11 @@ type LinkHover = { c: SiteConnection; cx: number; cy: number }
 
 export default function MapView({ selection, onSelect, filter, hiddenNotRunning = 0 }: { selection: Selection; onSelect: (s: Selection) => void; filter: Filter; hiddenNotRunning?: number }) {
   const all = useTopology()
-  const showNotRunning = useShowNotRunning((s) => s.show)
   // The same scope as the canvas (useTopologyScope): services with no running pods go first, then the filter, so a site
   // is not counted as running a service that only sits there scaled to zero.
   const model = useMemo(
-    () => applyFilter(showNotRunning ? all : withoutNotRunning(all), knownOnly(filter, all)),
-    [all.clusters, all.nodes, all.namespaces, all.services, all.devices, all.dependencies, all.applications, all.sites, all.siteLinks, all.externalEndpoints, filter, showNotRunning], // eslint-disable-line react-hooks/exhaustive-deps
+    () => applyFilter(withoutNotRunning(all), knownOnly(filter, all)),
+    [all.clusters, all.nodes, all.namespaces, all.services, all.devices, all.dependencies, all.applications, all.sites, all.siteLinks, all.externalEndpoints, filter], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const { sites, clusters, devices, nodes, services, dependencies, siteLinks } = model
   const measured = usePaths()

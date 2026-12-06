@@ -7,7 +7,6 @@ import { useColumnVisibility, type ColumnDef } from '@/features/topology/lib/col
 import { originLabel } from '@/lib/present'
 import type { Application } from '@/lib/types'
 import { useTopology } from '@/store/topology'
-import { useShowNotRunning } from '@/store/running'
 import { shownServices } from '@/lib/running'
 import { NotRunningHint } from '@/components/NotRunningHint'
 import { matches, openOnClick, RowActions, ListToolbar } from './shared'
@@ -32,8 +31,7 @@ export default function ApplicationsPage() {
   const rows = applications.filter((a) => matches(q, a.name, a.description))
   // An application's members and clusters are where it runs: a member with no running pod in its cluster is not counted
   // (it keeps its membership), so an application does not look as if it spanned clusters it does not run in.
-  const showNotRunning = useShowNotRunning((s) => s.show)
-  const members = shownServices(services, showNotRunning)
+  const members = shownServices(services)
 
   return (
     <>

@@ -9,7 +9,6 @@ import { useColumnVisibility, type ColumnDef } from '@/features/topology/lib/col
 import { buildNamespaceRows, excludedWords, rowMatches, scopeLabel, type NamespaceRow } from '@/features/topology/lib/namespaces'
 import { TONE_CLASS } from '@/lib/provenance'
 import { useTopology } from '@/store/topology'
-import { useShowNotRunning } from '@/store/running'
 import { shownServices } from '@/lib/running'
 import { NotRunningHint } from '@/components/NotRunningHint'
 import { ListToolbar } from './shared'
@@ -33,8 +32,7 @@ export default function NamespacesPage() {
   const columns = useColumnVisibility('namespaces')
 
   // Counted from the services that run, like the canvas, unless the ones with no running pod are asked for (see isRunning).
-  const showNotRunning = useShowNotRunning((s) => s.show)
-  const counted = useMemo(() => shownServices(services, showNotRunning), [services, showNotRunning])
+  const counted = useMemo(() => shownServices(services), [services])
   const all = useMemo(() => buildNamespaceRows({ clusters, namespaces, services: counted, agents }), [clusters, namespaces, counted, agents])
   const rows = all.filter((r) => (!clusterFilter || r.clusterId === clusterFilter) && rowMatches(r, q))
   const count = all.filter((r) => r.kind === 'namespace').length

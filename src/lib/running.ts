@@ -25,10 +25,10 @@ export function isRunning(s: Pick<Service, 'replicas' | 'readyReplicas' | 'nodeI
 export const notRunningText = (s: Pick<Service, 'replicas' | 'readyReplicas'>): string =>
   s.replicas === 0 ? 'No pod of it runs in this cluster: it is scaled to zero (0 replicas wanted).' : `No pod of it runs in this cluster (${s.readyReplicas ?? 0}/${s.replicas} ready).`
 
-/** The services to show: all of them when the person asked to see the ones that do not run, else only those that run. */
-export const shownServices = <S extends Service>(services: S[], showNotRunning: boolean): S[] => (showNotRunning ? services : services.filter(isRunning))
+/** The services to show: only those that run. The others are always hidden, and come back on their own once they have a pod. */
+export const shownServices = <S extends Service>(services: S[]): S[] => services.filter(isRunning)
 
-/** How many of these services do not run, for the toggle's count and the "are hidden" hint. */
+/** How many of these services do not run, for the "are hidden" note. */
 export const notRunningCount = (services: Pick<Service, 'replicas' | 'readyReplicas' | 'nodeIds' | 'pods' | 'deletedAt'>[]): number =>
   services.filter((s) => !s.deletedAt && !isRunning(s)).length
 

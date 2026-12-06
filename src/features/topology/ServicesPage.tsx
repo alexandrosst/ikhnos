@@ -10,9 +10,8 @@ import { observation } from '@/lib/provenance'
 import { useQueryParams } from '@/lib/useQueryParams'
 import { useWeakValue } from '@/store/rowEvidence'
 import { useTopology } from '@/store/topology'
-import { useShowNotRunning } from '@/store/running'
-import { notRunningCount, shownServices } from '@/lib/running'
-import { NotRunningHint, NotRunningToggle } from '@/components/NotRunningHint'
+import { shownServices } from '@/lib/running'
+import { NotRunningHint } from '@/components/NotRunningHint'
 import type { Service } from '@/lib/types'
 import { matches, openOnClick, RowActions, ListToolbar, ServiceTraits } from './shared'
 import { PAGE_ICON } from '@/lib/pageIcons'
@@ -45,10 +44,8 @@ export default function ServicesPage() {
   const matching = services.filter(
     (w) => (!clusterFilter || w.clusterId === clusterFilter) && (!nsFilter || w.namespace === nsFilter) && matches(q, w.name, w.namespace, w.image, clusterName(w.clusterId), applications.find((a) => a.id === w.applicationId)?.name),
   )
-  // A workload with no running pod in its cluster is left out unless asked for (see isRunning), like on the canvas.
-  const showNotRunning = useShowNotRunning((s) => s.show)
-  const rows = shownServices(matching, showNotRunning)
-  const notRunning = notRunningCount(services)
+  // A workload with no running pod in its cluster is always left out (see isRunning), like on the canvas.
+  const rows = shownServices(matching)
 
   return (
     <>
@@ -74,7 +71,6 @@ export default function ServicesPage() {
         {nsFilter && (
           <ClearableChip onClear={() => setParam('namespace', '')} testId="namespace-filter" label={`Namespace ${nsFilter}: clear this filter`}>Namespace {nsFilter}</ClearableChip>
         )}
-        {notRunning > 0 && <NotRunningToggle total={notRunning} />}
       </ListToolbar>
       <NotRunningHint hidden={matching.length - rows.length} className="-mt-2 mb-3" />
 

@@ -55,8 +55,6 @@ import { useAutoPlaceClusters } from '@/lib/usePlacement'
 import { parseSel } from '@/lib/search'
 import { TIER_COLOR } from '@/lib/types'
 import { useServer } from '@/store/server'
-import { useShowNotRunning } from '@/store/running'
-import { notRunningCount } from '@/lib/running'
 import { NotRunningHint } from '@/components/NotRunningHint'
 import { useClusterLinks, usePaths, useTopology } from '@/store/topology'
 
@@ -201,8 +199,7 @@ function Canvas() {
 
   // What is shown: the filters, and a service's neighbourhood while one is selected (see useTopologyScope).
   const focusId = selection?.kind === 'service' ? selection.id : undefined
-  const showNotRunning = useShowNotRunning((s) => s.show)
-  const { filter, shown, hops, nothingMatches, hiddenNotRunning } = useTopologyScope(sp, topology, focusId, showNotRunning)
+  const { filter, shown, hops, nothingMatches, hiddenNotRunning } = useTopologyScope(sp, topology, focusId)
   const graph = useMemo(
     () =>
       buildGraph(shown, {
@@ -279,13 +276,10 @@ function Canvas() {
   // touches them, so "did `sp` itself change since last render" is exactly that distinction.
   const prevSpRef = useRef(sp)
   const prevGraphRef = useRef(graph)
-  // Showing or hiding the services with no running pods is a filter too, but it lives in this browser, not the address.
-  const prevShowRef = useRef(showNotRunning)
   useEffect(() => {
     // A toggle that leaves every box where it was (DNS & system traffic only adds or removes lines) is not a relayout: what is on the canvas stays.
-    const explicit = (prevSpRef.current !== sp || prevShowRef.current !== showNotRunning) && !sameLayout(prevGraphRef.current.nodes, graph.nodes)
+    const explicit = prevSpRef.current !== sp && !sameLayout(prevGraphRef.current.nodes, graph.nodes)
     prevSpRef.current = sp
-    prevShowRef.current = showNotRunning
     prevGraphRef.current = graph
     setNodes((prev) => applyGraphUpdate(prev, graph.nodes, highlightedIds, explicit))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -580,7 +574,6 @@ function Canvas() {
             filter={filter}
             clusters={clusters.filter((c) => !c.deletedAt)}
             applications={applications.filter((a) => !a.deletedAt)}
-            notRunning={notRunningCount(services)}
             onChange={(f) => {
               setParams({ clusters: encodeList(f.clusters), apps: encodeList(f.apps), kinds: encodeList(f.kinds) })
               setSelection(null)
