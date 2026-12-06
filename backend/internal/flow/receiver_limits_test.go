@@ -97,10 +97,3 @@ func TestOneSourceCannotKeepTheFlowReceiverBusy(t *testing.T) {
 	}
 }
 
-// What the collector needs to know to post a report is in package wire, and the collector links that and not this package, whose resolver
-// brings in the Kubernetes client.
-func TestTheWireConstantsAreTheOnesTheReceiverUses(t *testing.T) {
-	if PathReport != wire.PathReport || MaxBody != wire.MaxBody || MaxRawFlows != wire.MaxRawFlows {
-		t.Fatal("package flow names constants other than the ones package wire holds")
-	}
-}

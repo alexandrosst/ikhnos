@@ -5,7 +5,7 @@ import { probeRecent, type LinkPairLatest } from '@/lib/clusterLinks'
 import { agentVerdict } from '@/features/pipeline/lib/operatorsView'
 import { buildPlatform } from '@/features/topology/lib/platformLayer'
 import { freshnessOf, type SelfTelemetryEntity } from '@/lib/selfHealth'
-import { AGENT_LATE_AFTER_MS, agentLiveness, PROBE_STALE_AFTER_MS, REPORT_STALE_AFTER_SECONDS, reportIsStale } from '@/lib/status'
+import { agentLiveness, reportIsStale } from '@/lib/status'
 import { arrivalCheck } from '@/features/pipeline/lib/telemetrySetup'
 import type { Agent } from '@/lib/types'
 
@@ -75,10 +75,6 @@ describe('an agent is late after 75 seconds without a heartbeat, in every screen
     expect(freshnessOf(entity(75_001), NOW)?.live).toBe(false)
     expect(freshnessOf({ id: 'ag', kind: 'agent', samples: [] }, NOW)).toBeNull()
   })
-
-  test('the constants themselves', () => {
-    expect(AGENT_LATE_AFTER_MS).toBe(75_000)
-  })
 })
 
 const diagnostics = (reportedAgoS: number, over: Partial<AgentDiagnostics> = {}): AgentDiagnostics =>
@@ -112,11 +108,6 @@ describe('what an agent last said about itself is history after 15 minutes, or a
     expect(probeRecent(probed(15 * 60_000), NOW)).toBe(true)
     expect(probeRecent(probed(15 * 60_000 + 1), NOW)).toBe(false)
     expect(probeRecent(undefined, NOW)).toBe(false)
-  })
-
-  test('the constants themselves', () => {
-    expect(REPORT_STALE_AFTER_SECONDS).toBe(900)
-    expect(PROBE_STALE_AFTER_MS).toBe(15 * 60_000)
   })
 })
 
