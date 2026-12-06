@@ -269,6 +269,33 @@ func TestAbsoluteDelayIsShownOnlyWhenClocksAgree(t *testing.T) {
 	}
 }
 
+// The tool can call two clocks synchronised that disagree by more than its bound: two hosts on one LAN, each kept by NTP, 3.3 ms
+// apart, give -3.1 ms one way and 3.5 ms the other. A delay below zero shows it, and then neither direction's absolute delay is
+// given; the delay variation still is.
+func TestAbsoluteDelayIsNotGivenWhenADirectionComesOutBelowZero(t *testing.T) {
+	m := probeMeter(t)
+	m.EnableProbes()
+	m.ObserveProbe("cl-a", Forward, OwampResult{Sent: 20, HasDelay: true, Min: -0.00309, Median: -0.0031, Max: -0.00292, Synchronized: true, ClockError: 0.000894, HasClockError: true})
+	m.ObserveProbe("cl-a", Reverse, OwampResult{Sent: 20, HasDelay: true, Min: 0.00338, Median: 0.0035, Max: 0.00502, Synchronized: true, ClockError: 0.000894, HasClockError: true})
+	got := render(m)
+	if hasKey(got, "one_way_delay") || hasKey(got, "clock_error") {
+		t.Fatalf("absolute delay given although the clocks are shown to disagree: %v", keys(got))
+	}
+	for _, d := range []string{"forward", "reverse"} {
+		if got[`ikhnos_link_probe_clock_synchronized{cluster="cl-me",peer="cl-a",direction="`+d+`",method="owamp"}`] != "0" {
+			t.Errorf("%s: clocks reported synchronised: %v", d, got)
+		}
+	}
+	if !hasKey(got, "delay_variation") {
+		t.Fatal("the delay variation does not depend on the clocks and must stay")
+	}
+	// Once both directions are at or above zero again, the tool's word is taken.
+	m.ObserveProbe("cl-a", Forward, OwampResult{Sent: 20, HasDelay: true, Min: 0.0002, Median: 0.0002, Max: 0.0003, Synchronized: true})
+	if !hasKey(render(m), "one_way_delay") {
+		t.Fatal("absolute delay still withheld with both directions above zero")
+	}
+}
+
 func hasKey(m map[string]string, sub string) bool {
 	for k := range m {
 		if strings.Contains(k, sub) {

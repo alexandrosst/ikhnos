@@ -751,6 +751,38 @@ func TestDeadPreferredAddressesDoNotStopTheProberReachingTheOneThatAnswered(t *t
 	}
 }
 
+// Before any one-way test has answered (a pair that has never measured), the address the connect timing found answering is the
+// one tried after three silent preferred ones: here the traffic used private addresses that never answer, and the public one
+// that the connect timing reached was never tried, so the pair never measured.
+func TestTheConnectTimingsAnswerIsTriedWhenNoOneWayTestHasAnswered(t *testing.T) {
+	f := &fakeOwping{}
+	f.run = func(args []string) ([]byte, []byte, error) {
+		if strings.Contains(strings.Join(args, " "), "147.102.13.113:") {
+			return summary(t, "owping_to.txt"), nil, nil
+		}
+		return nil, []byte("owping: Unable to open control connection"), errors.New("exit 1")
+	}
+	p := NewPeers()
+	p.set("cl-me", []*ikhnosv1.LinkPeer{peer("cl-a", "A", "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5", "147.102.13.113")},
+		map[string][]string{"cl-a": {"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"}})
+	m := NewMeter(p)
+	m.EnableProbes()
+	m.NoteAnswered("cl-a", "147.102.13.113")
+	r := &Runner{Meter: m, Exec: f.exec, PathEvery: -1}
+	r.Defaults()
+	r.measure(context.Background(), p.List()[0], Forward)
+	var tried []string
+	for _, c := range f.calls {
+		tried = append(tried, c[len(c)-1])
+	}
+	if want := []string{"10.0.0.1:861", "10.0.0.2:861", "10.0.0.3:861", "147.102.13.113:861"}; !slices.Equal(tried, want) {
+		t.Fatalf("tried %v, want %v", tried, want)
+	}
+	if got := render(m); got[`ikhnos_link_probe_up{cluster="cl-me",peer="cl-a",direction="forward",method="owamp"}`] != "1" {
+		t.Errorf("the pair did not measure: %v", got)
+	}
+}
+
 // An address where the control connection works but no packet arrives is not the answer while another may work: the next
 // address is tried, and only if it receives nothing either is the first all-lost run recorded.
 func TestAnAddressThatReceivesNothingDoesNotPinTheOthersOut(t *testing.T) {

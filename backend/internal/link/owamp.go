@@ -301,6 +301,16 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 		label string
 		v     float64
 	}
+	// A delay below zero is a packet that arrived before it was sent: the two clocks disagree by more than the bound the tool
+	// derived (NTP keeps two hosts within milliseconds, a LAN's delay is a fraction of one). The offset is added to one direction
+	// and taken from the other, so neither direction's absolute delay holds while either is below zero: both are read as not
+	// synchronised. The delay variation and the loss do not depend on the clocks and are unaffected.
+	clocksDisagree := map[string]bool{}
+	each(func(p string, d Direction, s *probeStats) {
+		if s != nil && s.last != nil && s.last.Synchronized && s.last.HasDelay && s.last.Min < 0 {
+			clocksDisagree[p] = true
+		}
+	})
 	// gauge writes every sample a series' latest reading yields, under one HELP/TYPE header.
 	gauge := func(name, help string, get func(*OwampResult) []sample) {
 		head(name, "gauge", help)
@@ -308,7 +318,13 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 			if s == nil || s.last == nil {
 				return
 			}
-			for _, sm := range get(s.last) {
+			r := s.last
+			if clocksDisagree[p] && r.Synchronized {
+				c := *r
+				c.Synchronized = false
+				r = &c
+			}
+			for _, sm := range get(r) {
 				if sm.label == "" {
 					fmt.Fprintf(w, "%s{%s} %g\n", name, lbl(p, d), sm.v)
 				} else {
@@ -348,7 +364,7 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 		}
 		return []sample{{"median", r.Median - r.Min}, {"max", r.Max - r.Min}}
 	})
-	gauge("ikhnos_link_probe_one_way_delay_seconds", "Absolute one-way delay in the most recent run. Present only when both clocks were synchronised, because otherwise it includes the offset between them.", func(r *OwampResult) []sample {
+	gauge("ikhnos_link_probe_one_way_delay_seconds", "Absolute one-way delay in the most recent run. Present only when both clocks were synchronised (and neither direction came out below zero, which shows they were not), because otherwise it includes the offset between them.", func(r *OwampResult) []sample {
 		if !r.HasDelay || !r.Synchronized {
 			return nil
 		}

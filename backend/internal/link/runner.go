@@ -569,6 +569,11 @@ func (r *Runner) measure(ctx context.Context, p Peer, d Direction) string {
 	r.mu.Lock()
 	good := r.good[p.ID]
 	r.mu.Unlock()
+	if good == "" {
+		// No one-way test has answered yet (this prober has just started, or none ever has): the connect timing may know an
+		// address that answers, and it must not be hidden behind three silent ones the traffic happens to use.
+		good = r.Meter.Answered(p.ID)
+	}
 	var (
 		reason, note string
 		lost         *lostRun
@@ -623,8 +628,8 @@ func (r *Runner) measure(ctx context.Context, p Peer, d Direction) string {
 			}
 		}
 	}
-	// The address that answered last is the best bet, and it comes after every address the traffic uses: when those are the
-	// ones that stay silent, the budget above must not be spent before it was tried.
+	// The address that answered last (a one-way test, or else the connect timing) is the best bet, and it comes after every
+	// address the traffic uses: when those are the ones that stay silent, the budget above must not be spent before it was tried.
 	if spent && lost == nil && ctx.Err() == nil && good != "" && !tried[good] && slices.Contains(addrs, good) {
 		if settled, _ := try(good); settled {
 			return ""
