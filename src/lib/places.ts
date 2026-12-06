@@ -243,9 +243,25 @@ function phrases(label: string): string[] {
   return out
 }
 
+/** The providers that have a region table (src/data/cloud-regions.ts), by their providerKey. */
 const CLOUDS: Record<string, CloudProvider> = { aws: 'aws', gcp: 'gcp', azure: 'azure', hetzner: 'hetzner', ovh: 'ovh', digitalocean: 'digitalocean', scaleway: 'scaleway' }
 
-const isPublicCloud = (provider: string) => providerKey(provider) in CLOUDS
+/**
+ * The providers the server calls public clouds, spelled as it writes them (backend/internal/interpret/detect.go
+ * publicClouds): their clusters are in the cloud tier. A Go test reads this list and fails when the two differ.
+ */
+export const PUBLIC_CLOUDS = ['AWS', 'Google Cloud', 'Azure', 'DigitalOcean', 'Linode', 'Scaleway', 'OVHcloud', 'Hetzner Cloud']
+
+/**
+ * Whether a provider is a public cloud. A name the server writes is looked up in its own list; text a person
+ * typed ("Amazon", "GCP", "Hetzner") falls back to the provider's key. Hetzner Robot, Hetzner's rented
+ * dedicated servers, shares Hetzner's key but is not a cloud to the server, so it is not one here either.
+ */
+export function isPublicCloud(provider: string): boolean {
+  const p = provider.trim().toLowerCase()
+  if (PUBLIC_CLOUDS.some((c) => c.toLowerCase() === p)) return true
+  return providerKey(provider) in CLOUDS && !p.includes('robot')
+}
 
 /** What to look at for one cluster. `labels` are extra region-like strings (node zones, region labels). */
 export interface PlaceInput {
@@ -392,9 +408,15 @@ const slug = (s: string) => fold(s).replace(/ /g, '-')
 /** Deterministic, so two browsers that accept the same suggestion cannot create two sites. */
 export const siteIdFor = (c: Pick<PlaceCandidate, 'city' | 'country'>) => `site-${slug(c.city)}-${c.country.toLowerCase()}`
 
+/**
+ * The kind of site a cluster's place is. The tier decides first: it is the server's classification (or a
+ * person's correction of it), so a cluster the server keeps out of the cloud - Hetzner Robot, vSphere,
+ * OpenStack, anything on-prem - gets an edge site, as its tier says, whatever its provider's name. A
+ * cloud-tier cluster on a provider that is not a public cloud is someone's own data center.
+ */
 export function siteKindFor(cluster: Pick<Cluster, 'provider' | 'tier'>): SiteKind {
-  if (isPublicCloud(cluster.provider)) return 'cloud-region'
-  return cluster.tier === 'far-edge' || cluster.tier === 'edge' ? 'edge-site' : 'data-center'
+  if (cluster.tier === 'far-edge' || cluster.tier === 'edge') return 'edge-site'
+  return isPublicCloud(cluster.provider) ? 'cloud-region' : 'data-center'
 }
 
 export function siteFromCandidate(c: PlaceCandidate, cluster: Pick<Cluster, 'provider' | 'tier' | 'orgId'>): Site {

@@ -49,6 +49,20 @@ A **lock** beside a value means an agent reports it, and a **pencil** means you 
 
 Namespaces are read from clusters and have no form. [Namespaces and services](./namespaces-and-services.md) says how they are grouped.
 
+## How a cluster's tier and machines are guessed
+
+Every discovered cluster gets a tier (cloud, edge or far edge), every node a kind (virtual machine, bare metal or edge device) and a role. These are guesses from what the agent reports. A value marked with a dot is a weak guess, and its reason is shown beside it. You can always correct a tier, kind or provider with **Override**, and your choice is kept when the cluster is rediscovered.
+
+The rules, in order:
+
+- **Cloud.** A node whose provider ID names a public cloud (AWS, Google Cloud, Azure, DigitalOcean, Linode, Scaleway, OVHcloud or Hetzner Cloud) puts the cluster in the cloud tier. Hetzner's dedicated servers (Robot), VMware vSphere and OpenStack are your own or rented hardware in a place you chose, so they count as edge.
+- **Cloud, guessed from a region name.** With no provider ID (k3s installed by hand on a cloud machine, for example), a region or zone label that follows a big cloud's naming, such as `us-east-1`, `europe-west4`, `eastus` or `fsn1`, makes the cluster cloud with low confidence. It is a guess from the name alone. Whether the agent connects from a public or a private address is mentioned, but never decides.
+- **Far edge.** Most or all nodes are edge devices. A node is an edge device only on positive evidence: a Raspberry Pi or Jetson kernel, a board named in the device tree, a battery, or a laptop or mini-PC case. A small ARM machine is not an edge device on its memory alone, because a small ARM cloud machine looks the same. A machine with a public-cloud provider ID is never an edge device.
+- **Nodes nobody could identify** (no node probe and nothing in Kubernetes to go on) are left out of the far-edge count instead of counting against it. The tier's confidence is never higher than that of the node kinds it rests on.
+- **Edge** is everything else: on-prem and edge share this default. If the cluster is in a data center, set its tier.
+
+A node is a **control-plane** node when it has the `node-role.kubernetes.io/control-plane` (or `master`) label, or the matching taint; its evidence says which. When none of a cluster's nodes is a control-plane node and the cluster is EKS, GKE or AKS, or runs on a public cloud, the cluster's panel says **Control plane: managed by** the service that runs it.
+
 ## Approvals
 
 Two things use the word approve. Approving a **new agent** is a one-time identity check: you type the code from its log. Widening what an agent shares is different. It needs an administrator and is written to the audit trail. See [Approvals in depth](./approvals-in-depth.md).

@@ -392,6 +392,21 @@ describe('Inspector · cluster layout', () => {
     expect(pill).toHaveAttribute('title', expect.stringContaining('kestrel, osprey'))
   })
 
+  test('says under Identity when a cloud runs the control plane, and nothing when the cluster runs its own', () => {
+    const first = renderCluster()
+    expect(screen.queryByText('Control plane')).not.toBeInTheDocument()
+    first.unmount()
+    topologyState = { ...topologyState, clusters: [{ ...cl, distribution: 'GKE', provider: 'Google Cloud', tier: 'cloud', controlPlane: 'managed' }] as never[] }
+    render(
+      <MemoryRouter>
+        <Inspector selection={{ kind: 'cluster', id: 'a' }} onSelect={() => {}} onEdit={() => {}} onClose={() => {}} />
+      </MemoryRouter>,
+    )
+    const identity = screen.getByText('Identity', { selector: 'div.uppercase' }).parentElement!
+    expect(within(identity).getByText('Control plane')).toBeInTheDocument()
+    expect(within(identity).getByText('Managed by GKE')).toBeInTheDocument()
+  })
+
   test('groups what it says as Identity, Location and Network, with the platform under Identity', () => {
     renderCluster()
     for (const t of ['Identity', 'Location', 'Network']) expect(screen.getByText(t, { selector: 'div.uppercase' })).toBeInTheDocument()

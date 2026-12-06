@@ -1474,7 +1474,7 @@ func (h *Hub) buildTopology(ctx context.Context, agentList []store.Agent, now ti
 			last := hist[len(hist)-1]
 			selfStats = &model.AgentSelfStats{T: kernel.RFC(last.At), RSSBytes: last.RSSBytes, Goroutines: last.Goroutines}
 		}
-		t := interpret.Interpret(interpret.Input{OrgID: h.C.OrgID, AgentID: a.ID, ClusterID: a.ClusterID, Name: a.Name, State: v.State, Now: v.LastSync, AccessTier: a.AccessTier, NodeIDs: nodeIDMap(recs), PodFlows: v.podFlows, LinkSaturation: v.linkSat, SnatExhaustion: v.snatExhaustion, ThermalThrottle: v.thermalThrottle, SelfStats: selfStats})
+		t := interpret.Interpret(interpret.Input{OrgID: h.C.OrgID, AgentID: a.ID, ClusterID: a.ClusterID, Name: a.Name, State: v.State, Now: v.LastSync, AccessTier: a.AccessTier, NodeIDs: nodeIDMap(recs), PodFlows: v.podFlows, LinkSaturation: v.linkSat, SnatExhaustion: v.snatExhaustion, ThermalThrottle: v.thermalThrottle, SelfStats: selfStats, ConnectingIP: a.ConnectingIP})
 		var revokedAt time.Time
 		if a.RevokedAt != nil {
 			revokedAt = *a.RevokedAt

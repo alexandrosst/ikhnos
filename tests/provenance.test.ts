@@ -71,6 +71,9 @@ test('weakAttributes: guessed and unknown values of a discovered record; a perso
   const overridden = { ...(rec as object), overrides: { region: 'eu-west-1', provider: 'gcp' } } as never
   assert.deepEqual(weakAttributes('cluster', overridden), [])
   assert.deepEqual(weakAttributes('cluster', { ...(rec as object), source: 'manual' } as never), [])
+  // A managed control plane inferred only from the provider is a guess too, and is shown as one.
+  const managed = { ...base, id: 'c2', region: 'x', version: 'v1', controlPlane: 'managed', evidence: { controlPlane: { signal: 'provider DigitalOcean, no control-plane node', confidence: 'low' } } } as never
+  assert.deepEqual(weakAttributes('cluster', managed).map((x) => x.field), ['controlPlane'])
   const svc = weakAttributes('service', { ...base, id: 's', cpuRequestM: undefined, memRequestMi: 128 } as never)
   assert.deepEqual(svc.map((x) => x.field), ['cpuRequestM'])
 })

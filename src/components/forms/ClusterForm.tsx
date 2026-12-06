@@ -7,7 +7,7 @@ import { completeness } from '@/lib/completeness'
 import { effective, hasOverrides } from '@/lib/effective'
 import { useFieldLocks } from '@/components/entity/useFieldLocks'
 import { originOf } from '@/lib/fieldOrigin'
-import { CNI_OPTIONS, DISTRIBUTION_OPTIONS, PROVIDER_OPTIONS } from '@/lib/present'
+import { CNI_OPTIONS, controlPlaneLabel, DISTRIBUTION_OPTIONS, PROVIDER_OPTIONS } from '@/lib/present'
 import { observation } from '@/lib/provenance'
 import { uid, useRawTopology, useTopology } from '@/store/topology'
 import { useServer } from '@/store/server'
@@ -121,6 +121,7 @@ export function ClusterForm({ initial, onClose, edit, onDelete }: { initial: Clu
             {row('Distribution', 'distribution', c.distribution && <WithIcon icon={<DistroIcon distribution={c.distribution} />}>{c.distribution}</WithIcon>)}
             {row('Version', 'version', c.version, true)}
             {row('Provider', 'provider', c.provider && <WithIcon icon={<ProviderIcon provider={c.provider} />}>{c.provider}</WithIcon>)}
+            {c.controlPlane && row('Control plane', 'controlPlane', controlPlaneLabel(c))}
             {row('CNI', 'cni', c.cni)}
             {row('Ingress', 'ingress', c.ingress)}
             {row('Storage classes', 'storageClasses', (c.storageClasses ?? []).join(', '))}

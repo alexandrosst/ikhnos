@@ -4,9 +4,9 @@ import { completeness } from '../src/lib/completeness'
 import { mergeDiscovered, normalizeServerState, type ServerAgent, type ServerState } from '../src/lib/discovered'
 import { applyEdit, applyEffective, confirmOverride, effective } from '../src/lib/effective'
 import { normalize, upgrade } from '../src/lib/migrate'
-import { accelSummary, ageLabel, autoscalerRange, callerIfaceSpeedMbps, count, countryName, middleTruncate, disruptionLabel, ipScope, linkUtilizationPct, podsLabel, podsPercent, distroKey, formatCpu, formatMemory, loadBand, placeLabel, providerKey, requestedPercent, shortVersion, withV } from '../src/lib/present'
+import { accelSummary, ageLabel, autoscalerRange, callerIfaceSpeedMbps, controlPlaneLabel, count, countryName, middleTruncate, disruptionLabel, ipScope, linkUtilizationPct, podsLabel, podsPercent, distroKey, formatCpu, formatMemory, loadBand, placeLabel, providerKey, requestedPercent, shortVersion, withV } from '../src/lib/present'
 import { buildMapSites, clampPan, dominantTier, exitIps, groupByProximity, groupLabel, siteConnections, unplacedClusters, worstStatus } from '../src/features/topology/lib/geo'
-import { buildIndex, countryAt, countryShapes, derivePlacementSuggestions, distanceKm, findCities, fold, nearestCity, parseCities, placementCandidates, siteFromCandidate, siteLocationIssue } from '../src/lib/places'
+import { buildIndex, countryAt, countryShapes, derivePlacementSuggestions, distanceKm, findCities, fold, isPublicCloud, nearestCity, parseCities, placementCandidates, PUBLIC_CLOUDS, siteFromCandidate, siteKindFor, siteLocationIssue } from '../src/lib/places'
 import { EXONYMS } from '../src/data/exonyms'
 import { buildSearchIndex, parseSel, searchItems } from '../src/lib/search'
 import { filterSummary } from '../src/features/topology/lib/filter'
@@ -483,6 +483,13 @@ test('distribution and provider text map to a known logo, and unknown text falls
   for (const [text, key] of p) assert.equal(providerKey(text), key, text)
 })
 
+test('a managed control plane is named by its service, else by its provider', () => {
+  assert.equal(controlPlaneLabel({ controlPlane: 'managed', distribution: 'EKS', provider: 'AWS' }), 'Managed by EKS')
+  assert.equal(controlPlaneLabel({ controlPlane: 'managed', distribution: 'Kubernetes', provider: 'DigitalOcean' }), 'Managed by DigitalOcean')
+  assert.equal(controlPlaneLabel({ controlPlane: 'managed', distribution: 'Kubernetes', provider: '' }), 'Managed by the cloud provider')
+  assert.equal(controlPlaneLabel({ distribution: 'k3s', provider: 'On-prem' }), '', 'the cluster runs its own: nothing to say')
+})
+
 test('resources are written for people: units, TB, MB, and how much is already requested', () => {
   assert.equal(formatMemory(16), '16 GB')
   assert.equal(formatMemory(7.6), '7.6 GB')
@@ -764,6 +771,24 @@ test('places: an existing site nearby is reused, not duplicated', () => {
   const c = placementCandidates(places, { region: 'Athens', provider: '' }, sites)[0]
   assert.equal(c.siteId, 'site-x')
   assert.equal(siteFromCandidate(c, { provider: '', tier: 'edge', orgId: DEFAULT_ORG }).id, 'site-x')
+})
+
+test('places: the site kind follows the tier, and agrees with the server about what is a cloud', () => {
+  // Every provider the server calls a public cloud gets a cloud region when it is in the cloud tier.
+  for (const p of PUBLIC_CLOUDS) assert.equal(siteKindFor({ provider: p, tier: 'cloud' }), 'cloud-region', p)
+  // Linode is one of them, though it has no region table here.
+  assert.ok(isPublicCloud('Linode'))
+  // Hetzner Robot (dedicated servers), vSphere and OpenStack are edge to the server, so they get an edge site,
+  // even though "Hetzner" alone reads as Hetzner's cloud.
+  for (const p of ['Hetzner Robot', 'VMware vSphere', 'OpenStack', 'On-prem']) assert.equal(siteKindFor({ provider: p, tier: 'edge' }), 'edge-site', p)
+  assert.equal(isPublicCloud('Hetzner Robot'), false)
+  assert.equal(isPublicCloud('Hetzner'), true, 'a person typing "Hetzner" most likely means the cloud')
+  assert.equal(isPublicCloud('Amazon'), true, 'hand-typed text still falls back to the provider key')
+  // The tier wins over the provider's name: a person who moved an AWS cluster to the edge gets an edge site.
+  assert.equal(siteKindFor({ provider: 'AWS', tier: 'far-edge' }), 'edge-site')
+  // A cloud-tier cluster that is not on a public cloud is a person's own data center.
+  assert.equal(siteKindFor({ provider: 'Hetzner Robot', tier: 'cloud' }), 'data-center')
+  assert.equal(siteKindFor({ provider: 'On-prem', tier: 'cloud' }), 'data-center')
 })
 
 test('places: placement suggestions are derived, deterministic, and decided once', () => {

@@ -28,7 +28,7 @@ With only one cluster connected the picture will be small. That is correct: ikhn
 
 **Clusters** lists every cluster with its tier, status and how long ago it last reported. Nodes, Namespaces, Services and Devices are the same model as tables, and every table can be searched, sorted and filtered. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> from anywhere to search the whole landscape.
 
-A cluster has a **tier**: cloud, edge or far edge. ikhnos guesses a sensible one; you can correct it. The tier groups the views and shapes the cost of moving a service, so it is worth a quick check.
+A cluster has a **tier**: cloud, edge or far edge. ikhnos guesses a sensible one; you can correct it. The tier groups the views and shapes the cost of moving a service, so it is worth a quick check. [How the tier is guessed](../user-guide/using-the-ui.md#how-a-clusters-tier-and-machines-are-guessed) lists the rules.
 
 ## Agents: what each one is allowed to see
 

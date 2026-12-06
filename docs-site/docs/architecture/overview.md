@@ -27,7 +27,7 @@ Three tiers govern what actually gets reported, always checked in this order: th
 
 ## Clusters and tiers
 
-Every connected cluster is labeled <span className="tier-chip tier-chip--cloud">cloud</span>, <span className="tier-chip tier-chip--edge">edge</span> or <span className="tier-chip tier-chip--far">far-edge</span> — this is what the topology views group by. There's nothing structurally different about how an agent behaves in each tier; the distinction is about the landscape you're modeling, not the software.
+Every connected cluster is labeled <span className="tier-chip tier-chip--cloud">cloud</span>, <span className="tier-chip tier-chip--edge">edge</span> or <span className="tier-chip tier-chip--far">far-edge</span> — this is what the topology views group by. There's nothing structurally different about how an agent behaves in each tier; the distinction is about the landscape you're modeling, not the software. The server proposes a tier from what the agent reports and a person can override it; [the rules](../user-guide/using-the-ui.md#how-a-clusters-tier-and-machines-are-guessed) are listed in the user guide.
 
 ## Images and charts
 

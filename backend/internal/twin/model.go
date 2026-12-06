@@ -340,6 +340,9 @@ func (b *builder) observed() {
 		b.evAttr(c, "distribution", cl.Distribution, cl.Evidence["distribution"], false)
 		b.evAttr(c, "provider", cl.Provider, cl.Evidence["provider"], false)
 		b.evAttr(c, "tier", string(cl.Tier), cl.Evidence["tier"], false)
+		if cl.ControlPlane != "" {
+			b.evAttr(c, "controlPlane", string(cl.ControlPlane), cl.Evidence["controlPlane"], false)
+		}
 		if cl.Region != "" {
 			b.evAttr(c, "region", cl.Region, cl.Evidence["region"], false)
 		} else if label := b.siteLabelFor(cl.ID); label != "" {
@@ -475,7 +478,13 @@ func (b *builder) observed() {
 				c.rep("accelerators", n.Accelerators, "")
 			}
 		}
-		c.rep("role", string(n.Role), "")
+		// The role is inferred from a label or a taint (Evidence["role"] says which); a record from before that
+		// evidence was kept has none, and is reported as the agent gave it.
+		if e, ok := n.Evidence["role"]; ok {
+			c.inf("role", string(n.Role), e, false)
+		} else {
+			c.rep("role", string(n.Role), "")
+		}
 		c.rep("status", string(n.Status), "")
 		b.evAttr(c, "kind", string(n.Kind), n.Evidence["kind"], n.Probed)
 		if n.HardwareModel != "" {

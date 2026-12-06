@@ -178,7 +178,7 @@ func (h *Hub) noteVanished(a store.Agent, v *View, s *ikhnosv1.Sync, now time.Ti
 	}
 	h.twinLoad(bg())
 	recs := h.nodeRecords(a.ClusterID, v.State, now)
-	t := interpret.Interpret(interpret.Input{OrgID: h.C.OrgID, AgentID: a.ID, ClusterID: a.ClusterID, Name: a.Name, State: v.State, Now: v.LastSync, AccessTier: a.AccessTier, NodeIDs: nodeIDMap(recs)})
+	t := interpret.Interpret(interpret.Input{OrgID: h.C.OrgID, AgentID: a.ID, ClusterID: a.ClusterID, Name: a.Name, State: v.State, Now: v.LastSync, AccessTier: a.AccessTier, NodeIDs: nodeIDMap(recs), ConnectingIP: a.ConnectingIP})
 	byKey := map[string]int{}
 	for i := range t.Nodes {
 		byKey["node|"+t.Nodes[i].Key] = i

@@ -51,6 +51,17 @@ describe('ClusterForm panel', () => {
     expect(within(ingress).getByText('—')).toBeInTheDocument()
   })
 
+  test('says plainly who runs a managed control plane, and nothing when the cluster runs its own', () => {
+    seed(found({ distribution: 'EKS', provider: 'AWS', tier: 'cloud', controlPlane: 'managed', evidence: { controlPlane: { signal: 'node label eks.amazonaws.com/nodegroup', confidence: 'high' } } }))
+    const { unmount } = render(<ClusterForm initial={stored()} onClose={() => {}} />)
+    const row = screen.getAllByTestId('panel-row').find((r) => within(r).queryByText('Control plane'))!
+    expect(within(row).getByText('Managed by EKS')).toBeInTheDocument()
+    unmount()
+    seed(found())
+    render(<ClusterForm initial={stored()} onClose={() => {}} />)
+    expect(screen.queryByText('Control plane')).not.toBeInTheDocument()
+  })
+
   test('says what is not known yet about a cluster that was discovered', () => {
     render(<ClusterForm initial={stored()} onClose={() => {}} />)
     expect(screen.getByText(/Not known yet:/)).toBeInTheDocument()

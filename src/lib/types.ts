@@ -356,6 +356,9 @@ export interface Cluster extends Provenance {
    *  can see - fewer than the whole cluster's under namespaced RBAC, same limitation serviceCidr already
    *  has. Undefined means pods were never read (below tier 2), not that none are pending. */
   pendingPodCount?: number
+  /** 'managed' when no node is a control-plane node and a cloud runs the control plane (evidence.controlPlane
+   *  says why); absent when it runs on the cluster's own nodes or nothing tells. */
+  controlPlane?: W.ControlPlane
 }
 
 export type MeshKind = 'istio' | 'linkerd' | 'consul' | 'kuma' | string

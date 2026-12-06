@@ -14,7 +14,7 @@ import { clusterNets } from '@/features/topology/lib/clusterNets'
 import { completeness } from '@/lib/completeness'
 import { CONFIDENCE_TONE, dependencyProvenance, observation } from '@/lib/provenance'
 import { exitIps } from '@/features/topology/lib/geo'
-import { ageLabel, autoscalerRange, callerIfaceSpeedMbps, disruptionLabel, formatMemory, GEO_UNLOCATABLE_HELP, GEO_UNLOCATABLE_LABEL, ipInCidr, linkUtilizationPct, podsLabel, podsPercent, recentlyScaledPods, volumeSize } from '@/lib/present'
+import { ageLabel, autoscalerRange, callerIfaceSpeedMbps, controlPlaneLabel, disruptionLabel, formatMemory, GEO_UNLOCATABLE_HELP, GEO_UNLOCATABLE_LABEL, ipInCidr, linkUtilizationPct, podsLabel, podsPercent, recentlyScaledPods, volumeSize } from '@/lib/present'
 import { usePlacementSuggestions } from '@/lib/usePlacement'
 import { useHistoryView } from '@/store/history'
 import { useLoad } from '@/lib/useLoad'
@@ -379,6 +379,7 @@ export default function Inspector({
           <Row label="Provider">
             {c.provider ? <WithIcon icon={<ProviderIcon provider={c.provider} size={ICON_SM} />}>{c.provider}</WithIcon> : '—'}
           </Row>
+          <Maybe label="Control plane">{controlPlaneLabel(c) || undefined}</Maybe>
           <Maybe label="Age">{c.createdAt ? `${ageLabel(c.createdAt)} (${new Date(c.createdAt).toLocaleDateString()})` : undefined}</Maybe>
           <Maybe label="CNI · Ingress">{[c.cni, c.ingress].filter(Boolean).join(' · ')}</Maybe>
           <Chips label="Storage" items={c.storageClasses} />

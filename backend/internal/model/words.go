@@ -63,6 +63,19 @@ func (Tier) WireWords() []string {
 	return []string{string(TierCloud), string(TierEdge), string(TierFarEdge)}
 }
 
+// ControlPlane says who runs a cluster's control plane when it is not on the cluster's own nodes.
+type ControlPlane string
+
+const (
+	// ControlPlaneManaged: a cloud's managed Kubernetes (EKS, GKE, AKS, ...) runs it out of sight.
+	ControlPlaneManaged ControlPlane = "managed"
+)
+
+// WireWords is the list of ControlPlane's words, as the generated types give it.
+func (ControlPlane) WireWords() []string {
+	return []string{string(ControlPlaneManaged)}
+}
+
 // Status is how a cluster, node or service is doing.
 type Status string
 

@@ -59,6 +59,10 @@ func TestNodeKindFromProbe(t *testing.T) {
 			n.Architecture = "arm64"
 			n.Probe = &P{SysVendor: "Amazon EC2", ProductName: "c7g.large"}
 		}), "vm", "", "Amazon EC2", "", "high"},
+		{"ARM VM booted with a device tree names itself dummy-virt", node("a", func(n *N) {
+			n.Architecture, n.MemoryCapacityBytes = "arm64", 4<<30
+			n.Probe = &P{DeviceTreeModel: "linux,dummy-virt"}
+		}), "vm", "", "KVM/QEMU", "", "high"},
 		{"laptop acting as a node", node("a", func(n *N) {
 			n.Probe = &P{SysVendor: "LENOVO", ProductName: "ThinkPad T14", ChassisType: 10, HasBattery: true, Uplinks: []string{"wifi"}}
 		}), "edge-device", "LENOVO ThinkPad T14", "No hypervisor detected", "wifi", "medium"},
@@ -80,6 +84,23 @@ func TestProbeOverridesWeakerSignalsButIsIgnoredWhenAbsent(t *testing.T) {
 	})
 	if r := detectNodeKind(n); r.kind != "vm" {
 		t.Errorf("probe should decide: %+v", r)
+	}
+	// A public-cloud instance is never an edge device, even when what the probe saw inside it (here a device
+	// tree with no hypervisor named, on a small machine) would make one of a machine on a desk.
+	cloudArm := node("d", func(n *N) {
+		n.Architecture, n.MemoryCapacityBytes, n.ProviderId = "arm64", 4<<30, "hcloud://42"
+		n.Probe = &P{DeviceTreeModel: "Hetzner vServer"}
+	})
+	if r := detectNodeKind(cloudArm); r.kind != "vm" || r.kindEv.Confidence != "high" || !r.probed || !strings.Contains(r.kindEv.Signal, "hcloud://") {
+		t.Errorf("a cloud providerID must keep a probed node out of edge-device: %+v", r)
+	}
+	// A k3s:// providerID is not a cloud: the same probe result there is still an edge device.
+	k3sArm := node("e", func(n *N) {
+		n.Architecture, n.MemoryCapacityBytes, n.ProviderId = "arm64", 4<<30, "k3s://e"
+		n.Probe = &P{DeviceTreeModel: "Radxa ROCK 5B"}
+	})
+	if r := detectNodeKind(k3sArm); r.kind != "edge-device" {
+		t.Errorf("a board on k3s:// is still an edge device: %+v", r)
 	}
 	// An ARM machine the probe could not identify falls back to the API heuristics.
 	arm := node("b", func(n *N) {

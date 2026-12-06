@@ -9,8 +9,11 @@ import (
 )
 
 // vmSignatures map what virtual machines write into firmware to the platform's name. They are
-// matched, lower-cased, against sys_vendor, product_name, board_vendor and bios_vendor.
+// matched, lower-cased, against sys_vendor, product_name, board_vendor, bios_vendor and the device-tree model.
 var vmSignatures = []struct{ match, name string }{
+	// QEMU's ARM "virt" machine, booted with a device tree instead of firmware tables, names itself this way.
+	// Without it an ARM cloud VM with no DMI would read as a board described by a device tree, an edge device.
+	{"dummy-virt", "KVM/QEMU"},
 	{"amazon ec2", "Amazon EC2"},
 	{"google compute engine", "Google Compute Engine"},
 	{"microsoft corporation virtual machine", "Hyper-V"},
@@ -55,7 +58,7 @@ func vmPlatform(h *ikhnosv1.HostProbe) string {
 	if name, ok := cpuidHypervisorNames[h.HypervisorVendorId]; ok {
 		return name
 	}
-	hay := strings.ToLower(strings.Join([]string{h.SysVendor, h.ProductName, h.BoardVendor, h.BiosVendor}, " | "))
+	hay := strings.ToLower(strings.Join([]string{h.SysVendor, h.ProductName, h.BoardVendor, h.BiosVendor, h.DeviceTreeModel}, " | "))
 	// "Microsoft Corporation" with "Virtual Machine" is Hyper-V; a Surface tablet is not.
 	for _, s := range vmSignatures {
 		if strings.Contains(hay, s.match) {
@@ -150,8 +153,12 @@ func kindFromProbe(n *ikhnosv1.NodeFacts, apiHardware string, apiHwEv *model.Evi
 		if !arm { // an x86 CPU that hides the hypervisor bit while the firmware names one is unusual
 			conf, detail = "medium", "firmware names a hypervisor but the CPU hides its hypervisor bit"
 		}
-		r.kindEv = ev("node probe: DMI "+fw, conf, detail)
-		r.virtEv = virtEv("node probe: DMI "+fw, conf, "")
+		src := "DMI " + fw
+		if fw == "" { // named by the device tree alone (see vmSignatures)
+			src = "device tree " + h.DeviceTreeModel
+		}
+		r.kindEv = ev("node probe: "+src, conf, detail)
+		r.virtEv = virtEv("node probe: "+src, conf, "")
 	case !arm:
 		bareMetal("node probe: no hypervisor bit on the CPU", "high", "no hypervisor bit and firmware does not name a hypervisor")
 	case h.DeviceTreeModel != "":

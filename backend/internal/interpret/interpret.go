@@ -53,6 +53,9 @@ type Input struct {
 	// heartbeat. Carried straight through onto the Agent entity this pass builds - see model.Agent.Self's
 	// own doc comment for why this is a snapshot, not a series.
 	SelfStats *model.AgentSelfStats
+	// ConnectingIP is the address the agent last connected to the server from. Only its scope (public or
+	// private) is used, and only to explain a cloud guessed from a region name (see guessCloudFromRegion).
+	ConnectingIP string
 }
 
 // systemNamespace is excluded from the topology: it is machinery, not the user's applications.
@@ -181,15 +184,19 @@ func Interpret(in Input) model.Topology {
 
 	nodes := sortedNodes(st)
 	dist, distEv := detectDistribution(st.Cluster, nodes)
-	provider, provEv := detectProvider(nodes)
+	provider, provEv := detectProvider(nodes, in.ConnectingIP)
 
 	// ---- nodes ----
 	nodeIDs := map[string]string{} // node name -> id
-	kinds := map[string]string{}
-	healthy := 0
+	kinds := map[string]nodeKindResult{}
+	healthy, controlPlanes := 0, 0
 	for _, n := range nodes {
 		k := detectNodeKind(n)
-		kinds[n.Key] = k.kind
+		kinds[n.Key] = k
+		role, roleEv := nodeRole(n)
+		if role == model.NodeRoleControlPlane {
+			controlPlanes++
+		}
 		id := nodeID(in.ClusterID, n.Key)
 		if given, ok := in.NodeIDs[n.Key]; ok {
 			id = given
@@ -197,7 +204,7 @@ func Interpret(in Input) model.Topology {
 		nodeIDs[n.Name] = id
 		mn := model.Node{
 			Provenance: prov(in.ClusterID+"/node/"+n.Key, st.Seq),
-			ID:         id, Name: n.Name, ClusterID: in.ClusterID, Role: nodeRole(n), Kind: model.MachineKind(k.kind),
+			ID:         id, Name: n.Name, ClusterID: in.ClusterID, Role: role, Kind: model.MachineKind(k.kind),
 			OS: n.OsImage, CPU: float64(n.CpuCapacityMillis) / 1000, MemoryGb: round1(memGB(n.MemoryCapacityBytes)),
 			DiskGb: round1(memGB(n.EphemeralStorageCapacityBytes)),
 			Status: nodeStatus(n), Labels: n.Labels, Arch: n.Architecture, Kernel: n.KernelVersion,
@@ -217,7 +224,7 @@ func Interpret(in Input) model.Topology {
 		if len(n.InternalIps) > 0 {
 			mn.IP = n.InternalIps[0]
 		}
-		mn.Evidence = map[string]model.Evidence{"kind": k.kindEv}
+		mn.Evidence = map[string]model.Evidence{"kind": k.kindEv, "role": roleEv}
 		if k.hwEv != nil {
 			mn.Evidence["hardwareModel"] = *k.hwEv
 		}
@@ -295,7 +302,7 @@ func Interpret(in Input) model.Topology {
 	}
 
 	// ---- cluster ----
-	tier, tierEv := tierFor(provider, nodes, kinds)
+	tier, tierEv := tierFor(provider, provEv, nodes, kinds)
 	cl := model.Cluster{
 		Provenance: prov(st.ClusterUID(), st.Seq), ID: in.ClusterID, Name: in.Name, Tier: model.Tier(tier),
 		Distribution: dist, Provider: provider, Labels: map[string]string{},
@@ -309,11 +316,18 @@ func Interpret(in Input) model.Topology {
 		cl.PendingPodCount = st.Cluster.PendingPodCount
 	}
 	cl.Evidence = map[string]model.Evidence{"distribution": distEv, "provider": provEv, "tier": tierEv}
+	if cp, cpEv, ok := managedControlPlane(dist, distEv, provider, provEv, len(nodes), controlPlanes); ok {
+		cl.ControlPlane = cp
+		cl.Evidence["controlPlane"] = cpEv
+	}
+region:
 	for _, n := range nodes {
-		if r := firstNonEmpty(n.Labels["topology.kubernetes.io/region"], n.Labels["failure-domain.beta.kubernetes.io/region"]); r != "" {
-			cl.Region = r
-			cl.Evidence["region"] = ev("node label topology.kubernetes.io/region", "high", "")
-			break
+		for _, key := range regionLabels[:2] { // the region labels, current before legacy
+			if r := n.Labels[key]; r != "" {
+				cl.Region = r
+				cl.Evidence["region"] = ev("node label "+key, "high", "")
+				break region
+			}
 		}
 	}
 	if pc := commonPodCIDR(nodes); pc != "" {

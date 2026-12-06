@@ -84,7 +84,27 @@ func TestNodeKindDetection(t *testing.T) {
 			n.ProviderId = "k3s://a"
 		}), "edge-device", "Raspberry Pi", "medium"},
 		{"jetson", node("a", func(n *N) { n.Architecture = "arm64"; n.KernelVersion = "5.15.136-tegra" }), "edge-device", "NVIDIA Jetson", "medium"},
-		{"small arm board, no clue", node("a", func(n *N) { n.Architecture = "arm64"; n.MemoryCapacityBytes = 4 << 30 }), "edge-device", "", "low"},
+		// Memory alone is not device evidence: a small ARM cloud VM looks the same, so this stays the default.
+		{"small arm board, no clue", node("a", func(n *N) { n.Architecture = "arm64"; n.MemoryCapacityBytes = 4 << 30 }), "vm", "", "low"},
+		{"small arm machine with k3s providerID, no clue", node("a", func(n *N) {
+			n.Architecture, n.MemoryCapacityBytes, n.ProviderId = "arm64", 4<<30, "k3s://a"
+		}), "vm", "", "low"},
+		{"small arm cloud VM (Graviton)", node("a", func(n *N) {
+			n.Architecture, n.MemoryCapacityBytes, n.ProviderId = "arm64", 4<<30, "aws:///eu-west-1a/i-0abc"
+		}), "vm", "", "high"},
+		{"small arm cloud VM (Hetzner CAX)", node("a", func(n *N) {
+			n.Architecture, n.MemoryCapacityBytes, n.ProviderId = "arm64", 4<<30, "hcloud://123"
+		}), "vm", "", "high"},
+		{"ovhcloud instance", node("a", func(n *N) { n.ProviderId = "ovhcloud://abc" }), "vm", "", "high"},
+		{"jetson named by GPU feature discovery", node("a", func(n *N) {
+			n.Architecture = "arm64"
+			n.Labels["nvidia.com/gpu.machine"] = "NVIDIA Jetson AGX Orin Developer Kit"
+		}), "edge-device", "NVIDIA Jetson AGX Orin Developer Kit", "medium"},
+		// A GPU machine name that is not a board (an ARM GPU server) is hardware, not an edge device.
+		{"arm gpu server named by GPU feature discovery", node("a", func(n *N) {
+			n.Architecture, n.MemoryCapacityBytes = "arm64", 64<<30
+			n.Labels["nvidia.com/gpu.machine"] = "GIGABYTE G242-P36"
+		}), "vm", "GIGABYTE G242-P36", "low"},
 		{"big arm server on prem", node("a", func(n *N) { n.Architecture = "arm64"; n.MemoryCapacityBytes = 128 << 30 }), "vm", "", "low"},
 		{"plain x86 on prem is honestly unsure", node("a", nil), "vm", "", "low"},
 	}
@@ -96,6 +116,52 @@ func TestNodeKindDetection(t *testing.T) {
 		if r.kindEv.Signal == "" {
 			t.Errorf("%s: no evidence signal", c.name)
 		}
+	}
+}
+
+func TestInterpretManagedControlPlane(t *testing.T) {
+	s := facts.New()
+	s.Cluster = &ikhnosv1.ClusterFacts{Uid: "u", Version: "v1.30.4-eks-a737599"}
+	for _, name := range []string{"ip-10-0-1-5", "ip-10-0-2-7"} {
+		s.Nodes[name] = node(name, func(n *N) {
+			n.ProviderId = "aws:///eu-west-1a/i-" + name
+			n.Labels["eks.amazonaws.com/nodegroup"] = "default"
+			n.Labels["topology.kubernetes.io/region"] = "eu-west-1"
+		})
+	}
+	cl := Interpret(Input{OrgID: "org", AgentID: "ag", ClusterID: "cl", Name: "prod", State: s, Now: time.Now()}).Clusters[0]
+	if cl.ControlPlane != "managed" || !strings.Contains(cl.Evidence["controlPlane"].Detail, "EKS") {
+		t.Errorf("controlPlane = %q %+v, want managed by EKS", cl.ControlPlane, cl.Evidence["controlPlane"])
+	}
+	if cl.Tier != "cloud" || cl.Evidence["region"].Signal != "node label topology.kubernetes.io/region" {
+		t.Errorf("tier = %s, region evidence = %+v", cl.Tier, cl.Evidence["region"])
+	}
+}
+
+func TestInterpretGuessesCloudForK3sOnACloudVM(t *testing.T) {
+	// k3s on a Hetzner Cloud VM with no cloud controller: a k3s:// providerID, and a region label someone set.
+	s := facts.New()
+	s.Cluster = &ikhnosv1.ClusterFacts{Uid: "u", Version: "v1.30.5+k3s1"}
+	s.Nodes["vm-1"] = node("vm-1", func(n *N) {
+		n.ProviderId, n.Architecture, n.MemoryCapacityBytes = "k3s://vm-1", "arm64", 8<<30
+		n.Labels["node-role.kubernetes.io/control-plane"] = "true"
+		n.Labels["failure-domain.beta.kubernetes.io/region"] = "fsn1"
+	})
+	out := Interpret(Input{OrgID: "org", AgentID: "ag", ClusterID: "cl", Name: "vm", State: s, Now: time.Now(), ConnectingIP: "198.51.100.4"})
+	cl := out.Clusters[0]
+	if cl.Provider != "Hetzner Cloud" || cl.Evidence["provider"].Confidence != "low" || cl.Tier != "cloud" || cl.Evidence["tier"].Confidence != "low" {
+		t.Errorf("cluster = %s %s %+v", cl.Provider, cl.Tier, cl.Evidence)
+	}
+	if cl.Region != "fsn1" || cl.Evidence["region"].Signal != "node label failure-domain.beta.kubernetes.io/region" {
+		t.Errorf("region = %q %+v, want the legacy label named", cl.Region, cl.Evidence["region"])
+	}
+	// A small ARM VM is not called an edge device on its memory alone.
+	if k := out.Nodes[0]; k.Kind != "vm" || k.Evidence["kind"].Confidence != "low" {
+		t.Errorf("node kind = %s %+v", k.Kind, k.Evidence["kind"])
+	}
+	// The guess does not invent a managed control plane: it rests on a name, and the node is a k3s server.
+	if cl.ControlPlane != "" {
+		t.Errorf("controlPlane = %q", cl.ControlPlane)
 	}
 }
 
@@ -187,8 +253,23 @@ func TestInterpretK3sCluster(t *testing.T) {
 	out := Interpret(in)
 
 	cl := out.Clusters[0]
-	if cl.Distribution != DistK3s || cl.Provider != "On-prem" || cl.Tier != "edge" || cl.Version != "v1.30.5+k3s1" || cl.Ingress != "Traefik" {
+	// One Raspberry Pi and one x86 node nothing is known about: the unknown node is left out of the far-edge
+	// vote rather than counted against it, so the Pi decides, at low confidence.
+	if cl.Distribution != DistK3s || cl.Provider != "On-prem" || cl.Tier != "far-edge" || cl.Version != "v1.30.5+k3s1" || cl.Ingress != "Traefik" {
 		t.Fatalf("cluster = %+v", cl)
+	}
+	if cl.Evidence["tier"].Confidence != "low" {
+		t.Errorf("tier evidence = %+v, want low", cl.Evidence["tier"])
+	}
+	// The k3s server carries the control-plane label, so the control plane is the cluster's own.
+	if cl.ControlPlane != "" {
+		t.Errorf("controlPlane = %q, want empty for a self-run k3s server", cl.ControlPlane)
+	}
+	for _, n := range out.Nodes {
+		want := map[string]string{"edge-1": "node label node-role.kubernetes.io/control-plane", "edge-2": "no control-plane label or taint"}[n.Name]
+		if n.Evidence["role"].Signal != want {
+			t.Errorf("%s: role evidence = %+v, want %q", n.Name, n.Evidence["role"], want)
+		}
 	}
 	if cl.PodCIDR != "10.42.0.0/16" {
 		t.Errorf("podCidr = %s", cl.PodCIDR)

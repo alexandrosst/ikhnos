@@ -1,5 +1,5 @@
 // Pure helpers that decide how model values are shown. Kept out of the components so they can be tested.
-import type { GeoUnlocatableReason, NetworkInterface, Pod, Resources, ServiceVolume, Site } from './types'
+import type { Cluster, GeoUnlocatableReason, NetworkInterface, Pod, Resources, ServiceVolume, Site } from './types'
 
 /* ---------- words ---------- */
 
@@ -109,6 +109,17 @@ export function providerKey(provider?: string): ProviderKey {
   if (/onprem|baremetal|selfhosted/.test(s)) return 'on-prem'
   if (/edge/.test(s)) return 'edge'
   return 'unknown'
+}
+
+/**
+ * Who runs a cluster's control plane, when the server found it is not on the cluster's own nodes: "Managed by EKS".
+ * The distribution names the service when it is one of the managed ones; otherwise the provider does ("Managed by
+ * DigitalOcean"). Empty when the control plane is the cluster's own, or nothing tells.
+ */
+export function controlPlaneLabel(c: Pick<Cluster, 'controlPlane' | 'distribution' | 'provider'>): string {
+  if (c.controlPlane !== 'managed') return ''
+  const by = ['EKS', 'GKE', 'AKS'].includes(c.distribution) ? c.distribution : c.provider
+  return by ? `Managed by ${by}` : 'Managed by the cloud provider'
 }
 
 /** The common providers, offered as a picklist (see ComboField) instead of a bare free-text field: the

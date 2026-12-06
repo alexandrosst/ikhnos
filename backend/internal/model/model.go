@@ -85,6 +85,10 @@ type Cluster struct {
 	// node assigned yet) - fewer than the whole cluster's when RBAC only scopes a few namespaces, same
 	// limitation ServiceCIDR above already has. Nil means pods were never read (below tier 2), not zero.
 	PendingPodCount *int32 `json:"pendingPodCount,omitempty"`
+	// ControlPlane is "managed" when no node is a control-plane node and a cloud runs the control plane
+	// (Evidence["controlPlane"] says why); empty when the control plane runs on the cluster's own nodes or
+	// nothing tells.
+	ControlPlane ControlPlane `json:"controlPlane,omitempty"`
 }
 
 // ClusterMesh describes a service mesh from labels, annotations, container names and the mesh's policy objects.

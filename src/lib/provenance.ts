@@ -222,6 +222,7 @@ export function weakAttributes(kind: 'cluster' | 'node' | 'service', rec: Proven
     guess('distribution', 'Distribution')
     guess('provider', 'Provider')
     guess('tier', 'Tier')
+    guess('controlPlane', 'Control plane')
     guess('region', 'Region')
     unknown('region', 'Region', !rec.region, 'no node carries a region label')
     unknown('version', 'Version', !rec.version, 'the agent did not report the API server version')

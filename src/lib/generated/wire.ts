@@ -598,6 +598,7 @@ export interface Cluster {
   createdAt?: string
   mesh?: ClusterMesh
   pendingPodCount?: number
+  controlPlane?: ControlPlane
 }
 
 export interface ClusterLink {
@@ -702,6 +703,8 @@ export interface ConsistencyDoc {
   differences: number
   summary?: string
 }
+
+export type ControlPlane = 'managed'
 
 export interface ControllerDoc {
   available: boolean
