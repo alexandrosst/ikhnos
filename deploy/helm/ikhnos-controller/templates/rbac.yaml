@@ -180,6 +180,14 @@ rules:
   - apiGroups: [""]
     resources: [nodes/stats]
     verbs: [get]
+  {{- if semverCompare ">=1.33-0" .Capabilities.KubeVersion.Version }}
+  # nodes/pods: from Kubernetes 1.33 the agent chart's host collector reads the kubelet's pod list for volume series,
+  # under the same version condition as here (agent.telemetryKubeletPodMetadata), so the controller holds it exactly
+  # where it may grant it.
+  - apiGroups: [""]
+    resources: [nodes/pods]
+    verbs: [get]
+  {{- end }}
   - apiGroups: [""]
     resources: [nodes, namespaces, pods, replicationcontrollers, resourcequotas, services]
     verbs: [get, list, watch]

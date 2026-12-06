@@ -178,7 +178,9 @@ func TestSingleSignalIntentsDeployOnlyTheirOwnExtractors(t *testing.T) {
 	}
 	for name, w := range cases {
 		t.Run(name, func(t *testing.T) {
-			args := append([]string{}, agentTel...)
+			// The Kubernetes version is stated, because the kubelet's pod list (nodes/pods) is granted from 1.33 on, and
+			// helm template's own default version is whatever the installed helm was built against.
+			args := append(append([]string{}, agentTel...), "--kube-version", "1.32.4")
 			for _, s := range w.set {
 				args = append(args, "--set", s)
 			}

@@ -246,7 +246,6 @@ func TestVolumeSeriesNameTheirClaimWhereTheKubeletAllowsIt(t *testing.T) {
 	}
 	for name, args := range map[string][]string{
 		"before 1.33":         {"--set", "telemetry.nodeRuntime.metrics.enabled=true", "--kube-version", "1.32.4"},
-		"helm template":       {"--set", "telemetry.nodeRuntime.metrics.enabled=true"},
 		"through the API":     {"--set", "telemetry.nodeRuntime.metrics.enabled=true", "--set", "telemetry.kubelet.viaAPIServer=true", "--kube-version", "1.34.0"},
 		"resourceUsage alone": {"--set", "telemetry.resourceUsage.metrics.enabled=true", "--kube-version", "1.34.0"},
 	} {
