@@ -26,15 +26,6 @@ func (c *Client) traceServices(ctx context.Context, s Scope, tr TimeRange) (name
 		if err != nil {
 			return nil, "", err
 		}
-		if truncated {
-			sample = fmt.Sprintf("the newest %d traces", scopedServiceSample)
-		}
-		if tr.To.Sub(tr.From) > MaxSearchWindow { // the search reads its newest part only: say so, not just when the sample was cut
-			if sample == "" {
-				sample = "the traces"
-			}
-			sample += fmt.Sprintf(" of the newest %s of the range", shortDuration(MaxSearchWindow))
-		}
 		var out []string
 		for _, h := range hits {
 			for _, svc := range h.Services {
@@ -45,7 +36,25 @@ func (c *Client) traceServices(ctx context.Context, s Scope, tr TimeRange) (name
 				}
 			}
 		}
-		return distinctSorted(out), sample, nil
+		out = distinctSorted(out)
+		// When the names are known (an application's, or a caller's rights to applications), the sample need not be the answer: each
+		// name the newest traces did not show is asked for on its own, a trace of it in its places, so a busy service does not hide
+		// a quiet one. Past maxNameChecks names the sample stands, and says so.
+		if truncated && len(focus) > 0 {
+			if more, ok := c.namesWithTraces(ctx, s, missingFrom(focus, out), tr.newest(MaxSearchWindow)); ok {
+				out, truncated = distinctSorted(append(out, more...)), false
+			}
+		}
+		if truncated {
+			sample = fmt.Sprintf("the newest %d traces", scopedServiceSample)
+		}
+		if tr.To.Sub(tr.From) > MaxSearchWindow { // the search reads its newest part only: say so, not just when the sample was cut
+			if sample == "" {
+				sample = "the traces"
+			}
+			sample += fmt.Sprintf(" of the newest %s of the range", shortDuration(MaxSearchWindow))
+		}
+		return out, sample, nil
 	}
 	q := url.Values{"start": {unixSec(tr.From)}, "end": {unixSec(tr.To)}}
 	var res struct {
@@ -63,6 +72,56 @@ func (c *Client) traceServices(ctx context.Context, s Scope, tr TimeRange) (name
 		}
 	}
 	return out, "", nil
+}
+
+// maxNameChecks is how many names traceServices asks for one by one when the sample of traces did not show them.
+const maxNameChecks = 24
+
+// nameCheckReads is how many of those questions run at once.
+const nameCheckReads = 4
+
+// missingFrom is the names of want that got does not hold.
+func missingFrom(want, got []string) []string {
+	var out []string
+	for _, n := range distinctSorted(want) {
+		if n != "" && !slices.Contains(got, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// namesWithTraces is which of names have a trace in the range, inside the Scope, asked one name at a time (the newest trace of
+// it, if any). ok is false when there are more than maxNameChecks names or a question failed: the caller then keeps what it had.
+func (c *Client) namesWithTraces(ctx context.Context, s Scope, names []string, tr TimeRange) (found []string, ok bool) {
+	if len(names) == 0 {
+		return nil, true
+	}
+	if len(names) > maxNameChecks {
+		return nil, false
+	}
+	var mu sync.Mutex
+	failed := false
+	sem := make(chan struct{}, nameCheckReads)
+	var wg sync.WaitGroup
+	for _, n := range names {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			hits, _, err := c.SearchTraces(ctx, s, TraceFilter{Service: n}, tr, 1)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err != nil:
+				failed = true
+			case len(hits) > 0:
+				found = append(found, n)
+			}
+		}()
+	}
+	wg.Wait()
+	return found, !failed
 }
 
 // scopedServiceSample is how many traces a limited Scope's service listing reads.
