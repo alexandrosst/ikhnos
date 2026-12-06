@@ -39,7 +39,7 @@ const open = () =>
 
 describe('the Inspector of a service with no running pod', () => {
   test('opens and says no pod of it runs in this cluster, with its counts', () => {
-    services = [service({ pods: [{ name: 'gpu-worker-x', phase: 'Pending', ready: false }] })]
+    services = [service({ pods: [] })]
     open()
     expect(screen.getByTestId('not-running')).toHaveTextContent('No pod of it runs in this cluster (0/1 ready).')
   })
@@ -48,5 +48,13 @@ describe('the Inspector of a service with no running pod', () => {
     open()
     expect(screen.getByText('gpu-worker')).toBeInTheDocument()
     expect(screen.queryByTestId('not-running')).not.toBeInTheDocument()
+  })
+})
+
+describe('a service whose only pod waits to be scheduled', () => {
+  test('has a pod, so it runs here as far as the page goes: no "no pod" sentence', () => {
+    services = [service({ pods: [{ name: 'gpu-worker-x', phase: 'Pending', ready: false }] })]
+    open()
+    expect(screen.queryByTestId('not-running')).toBeNull()
   })
 })

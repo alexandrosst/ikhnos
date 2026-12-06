@@ -1,6 +1,7 @@
 package interpret
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -365,13 +366,14 @@ func TestInterpretK3sCluster(t *testing.T) {
 	}
 }
 
-// A workload that cannot run in this cluster (its only pod is never scheduled) is not proposed as a member of an
-// application, while one whose pods are on a node but crash is: that one runs here, unhealthily, and is an outage to see.
+// A workload with no pod in this cluster (it wants a replica, but none exists) is not proposed as a member of an
+// application, while one with a pod is, whatever the pod's state (pending, or on a node and crashing): it has a pod here.
 func TestSuggestionsLeaveOutWorkloadsThatDoNotRunHere(t *testing.T) {
 	s := facts.New()
 	s.Cluster = &ikhnosv1.ClusterFacts{Uid: "u", Version: "v1.30.5"}
 	s.Nodes["n1"] = node("n1", nil)
 	shop := map[string]string{"app.kubernetes.io/part-of": "shop"}
+	s.Workloads["shop/Deployment/off"] = &W{Key: "shop/Deployment/off", Namespace: "shop", Kind: "Deployment", Name: "off", Replicas: 1, Labels: shop}
 	s.Workloads["shop/Deployment/gpu"] = &W{Key: "shop/Deployment/gpu", Namespace: "shop", Kind: "Deployment", Name: "gpu", Replicas: 1, Labels: shop,
 		Pods: []*ikhnosv1.PodFacts{{Name: "gpu-1", Phase: "Pending"}}}
 	s.Workloads["shop/Deployment/crashy"] = &W{Key: "shop/Deployment/crashy", Namespace: "shop", Kind: "Deployment", Name: "crashy", Replicas: 1, Labels: shop,
@@ -382,15 +384,18 @@ func TestSuggestionsLeaveOutWorkloadsThatDoNotRunHere(t *testing.T) {
 	for _, sv := range out.Services {
 		ids[sv.Name] = sv.ID
 	}
-	if len(ids) != 2 {
-		t.Fatalf("both workloads should stay services: %v", ids)
+	if len(ids) != 3 {
+		t.Fatalf("every workload should stay a service: %v", ids)
 	}
 	if len(out.Suggestions) != 1 {
 		t.Fatalf("suggestions = %+v", out.Suggestions)
 	}
 	got := out.Suggestions[0].Apply.(model.CreateApplication).ServiceIDs
-	if len(got) != 1 || got[0] != ids["crashy"] {
-		t.Errorf("the suggestion should hold only crashy (%s), got %v", ids["crashy"], got)
+	slices.Sort(got)
+	want := []string{ids["crashy"], ids["gpu"]}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the suggestion should hold gpu and crashy, not off: got %v, want %v", got, want)
 	}
 }
 

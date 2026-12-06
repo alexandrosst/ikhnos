@@ -5,14 +5,11 @@ import type { Dependency, ExternalEndpoint, Service } from './types'
  * Whether any of this workload runs in its cluster right now. The server applies the same rule (Service.Running in
  * backend/internal/model/running.go); both are checked against the shared cases in tests/running_cases.json.
  *
- * A service is NOT running when it wants no replica at all (scaled to zero, or a DaemonSet whose node selector matches no
- * node of the cluster), or when it has no ready replica AND no pod of it is on a node: no pod at all, or only pods that
- * were never scheduled (Pending, with no node).
- *
- * Everything else is running. A workload whose pods are on nodes but crash, are killed for memory or fail their readiness
- * probe runs, unhealthily: that is an outage and stays in sight with its own status. A pod with no known node but a phase
- * past Pending counts as on a node (its node may be outside the agent's scope). A ready count nobody reported counts as
- * running too: a service is never hidden for missing data.
+ * A service is NOT running here when it has no pod in this cluster: it wants no replica at all (scaled to zero, or a
+ * DaemonSet whose node selector matches no node of the cluster), or none of its pods exists. A service with at least one
+ * pod is shown, whatever state the pod is in (Pending, crashing, killed for memory, failing readiness): those keep their
+ * own unhealthy status, an outage to see. A ready count nobody reported counts as running: a service is never hidden for
+ * missing data.
  *
  * Why at all: people deploy the same workloads to several clusters and leave some off on purpose in some of them. Such a
  * workload is not a service of that cluster, and drawing it there makes a service that runs in one cluster look as if it
@@ -21,7 +18,7 @@ import type { Dependency, ExternalEndpoint, Service } from './types'
 export function isRunning(s: Pick<Service, 'replicas' | 'readyReplicas' | 'nodeIds' | 'pods'>): boolean {
   if (s.replicas === 0) return false
   if (s.readyReplicas === undefined || s.readyReplicas > 0 || s.nodeIds.length > 0) return true
-  return (s.pods ?? []).some((p) => !!p.nodeId || p.phase !== 'Pending')
+  return (s.pods ?? []).length > 0
 }
 
 /** The sentence the Inspector shows for a service that does not run, with its counts: "No pod of it runs in this cluster (0/1 ready)". */

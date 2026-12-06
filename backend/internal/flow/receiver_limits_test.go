@@ -96,4 +96,3 @@ func TestOneSourceCannotKeepTheFlowReceiverBusy(t *testing.T) {
 		t.Fatalf("after a token was back: %d", c)
 	}
 }
-

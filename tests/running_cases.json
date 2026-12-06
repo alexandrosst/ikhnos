@@ -9,7 +9,7 @@
       "service": { "replicas": 0, "readyReplicas": 0, "nodeIds": [] } },
     { "name": "wants a replica but has no pod", "running": false,
       "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": [] } },
-    { "name": "its only pod can never be scheduled", "running": false,
+    { "name": "its only pod can never be scheduled: it has a pod, so it is shown", "running": true,
       "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": [], "pods": [{ "name": "a", "phase": "Pending", "ready": false }] } },
     { "name": "crash-looping on a node", "running": true,
       "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": ["n1"], "pods": [{ "name": "a", "nodeId": "n1", "phase": "Running", "ready": false, "restarts": 12 }] } },

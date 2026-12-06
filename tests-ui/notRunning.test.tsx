@@ -17,7 +17,7 @@ const svc = (id: string, clusterId: string, name: string, over: Partial<Service>
   ({ id, clusterId, name, namespace: 'shop', kind: 'Deployment', image: 'img', replicas: 1, readyReplicas: 1, nodeIds: ['n1'], status: 'healthy', labels: {}, source: 'discovered', state: 'live', orgId: 'o', applicationId: 'app-shop', ...over }) as Service
 const services = [
   svc('gpu-1', 'c1', 'gpu-worker'),
-  svc('gpu-2', 'c2', 'gpu-worker', { readyReplicas: 0, nodeIds: [], status: 'offline', pods: [{ name: 'gpu-worker-x', phase: 'Pending', ready: false }] }),
+  svc('gpu-2', 'c2', 'gpu-worker', { readyReplicas: 0, nodeIds: [], status: 'offline', pods: [] }),
   svc('crashy-2', 'c2', 'crashy', { readyReplicas: 0, status: 'offline', restarts: 12, pods: [{ name: 'crashy-x', nodeId: 'n1', phase: 'Running', ready: false }] }),
 ]
 const topologyState = {
@@ -64,7 +64,7 @@ describe('services with no running pods', () => {
     // Crashing on a node is running, unhealthily: an outage stays in sight.
     expect(names().filter((n) => n?.startsWith('gpu-worker'))).toHaveLength(1)
     expect(names().some((n) => n?.startsWith('crashy'))).toBe(true)
-    expect(screen.getByTestId('not-running-hint')).toHaveTextContent('1 service with no running pods is hidden.')
+    expect(screen.getByTestId('not-running-hint')).toHaveTextContent('1 service with no pods is hidden.')
 
     await user.click(screen.getByTestId('filter-not-running'))
     expect(names().filter((n) => n?.startsWith('gpu-worker'))).toHaveLength(2)
@@ -114,7 +114,7 @@ describe('services with no running pods', () => {
   test('the topology filter offers the toggle with the count', async () => {
     const user = userEvent.setup()
     render(<FilterMenu open onOpenChange={() => {}} filter={{ clusters: [], apps: [], kinds: [] }} clusters={[]} applications={[]} onChange={() => {}} notRunning={3} />)
-    expect(screen.getByText('Show services with no running pods (3)')).toBeInTheDocument()
+    expect(screen.getByText('Show services with no pods (3)')).toBeInTheDocument()
     await user.click(screen.getByTestId('filter-not-running'))
     expect(useShowNotRunning.getState().show).toBe(true)
   })

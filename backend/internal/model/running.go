@@ -4,15 +4,11 @@ package model
 // page, in src/lib/running.ts (isRunning), and both are checked against the shared cases in tests/running_cases.json, so
 // the server and the page never disagree on which services are "not running here".
 //
-// A workload is NOT running when:
-//   - it wants no replica at all (Replicas == 0: scaled to zero, or a DaemonSet whose node selector matches no node of
-//     this cluster), or
-//   - it has no ready replica AND no pod of it is on a node: there is no pod at all, or only pods that were never
-//     scheduled (Pending, with no node).
-//
-// Everything else is running, including a workload whose pods are on nodes but crash, are killed for memory or fail
-// their readiness probe: that is an outage, and it must stay visible with its unhealthy status. A pod with no known node
-// but a phase past Pending counts as on a node, because its node can simply be outside the agent's scope.
+// A workload is NOT running here when it has no pod in this cluster: it wants no replica at all (Replicas == 0: scaled
+// to zero, or a DaemonSet whose node selector matches no node of this cluster), or none of its pods exists. A workload
+// with at least one pod is a service of this cluster, whatever state the pod is in: Pending (even never scheduled),
+// crashing, killed for memory or failing its readiness probe; those keep their own unhealthy status, which is an outage
+// to see.
 //
 // The point of the rule is that people deploy the same workloads to several clusters and leave some of them off on
 // purpose in some clusters; such a workload is not a service of that cluster, and showing it there makes a service that
@@ -22,13 +18,5 @@ func (s Service) Running() bool {
 	if s.Replicas == 0 {
 		return false
 	}
-	if s.ReadyReplicas > 0 || len(s.NodeIDs) > 0 {
-		return true
-	}
-	for _, p := range s.Pods {
-		if p.NodeID != "" || p.Phase != "Pending" {
-			return true
-		}
-	}
-	return false
+	return s.ReadyReplicas > 0 || len(s.NodeIDs) > 0 || len(s.Pods) > 0
 }

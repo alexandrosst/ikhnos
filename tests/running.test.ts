@@ -34,7 +34,7 @@ test('withoutNotRunning gives back the same model when everything runs', () => {
 })
 
 test('shownServices, the count and the sentence', () => {
-  const list = [svc('web'), svc('gpu', { readyReplicas: 0, nodeIds: [], pods: [{ name: 'gpu-1', phase: 'Pending', ready: false }] })]
+  const list = [svc('web'), svc('gpu', { readyReplicas: 0, nodeIds: [], pods: [] })]
   assert.deepEqual(shownServices(list, false).map((s) => s.id), ['web'])
   assert.equal(shownServices(list, true), list)
   assert.equal(notRunningCount(list), 1)
