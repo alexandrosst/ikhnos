@@ -18,8 +18,6 @@ describe('ViewOptionsMenu', () => {
     expect(sw('Edge labels').checked).toBe(false)
     fireEvent.click(sw('Edge labels'))
     expect(c.setParam).toHaveBeenLastCalledWith('labels', '1')
-    fireEvent.click(sw('Network health'))
-    expect(c.setParam).toHaveBeenLastCalledWith('health', '1')
     fireEvent.click(sw('Chain layout'))
     expect(c.setParam).toHaveBeenLastCalledWith('chain', '1')
     // Devices are on by default, so switching them off is the one that writes a value.
@@ -40,6 +38,8 @@ describe('ViewOptionsMenu', () => {
     expect(sw('Cross-cluster links').checked).toBe(true)
     expect(screen.queryByRole('switch', { name: 'Chain layout' })).toBeNull()
     expect(screen.queryByRole('switch', { name: 'Service mesh' })).toBeNull()
+    // Service mesh is the only lens, so the infrastructure view has no Lenses group at all.
+    expect(screen.queryByText('Lenses')).toBeNull()
   })
   test('the noise switch is only offered when there is noise', () => {
     draw('', { hasNoise: false })

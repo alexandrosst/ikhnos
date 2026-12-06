@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { applyFilter, DEFAULT_KINDS, encodeList, filterActive, hopNeighborhood, isFreshApplicationView, knownOnly, parseFilter } from '@/features/topology/lib/filter'
-import { notRunningCount, withoutNotRunning } from '@/lib/running'
+import { withoutNotRunning } from '@/lib/running'
 import type { GroupBy, ViewKind } from '@/lib/types'
 import type { ParamChanges } from '@/lib/useQueryParams'
 import type { RawState } from '@/store/topology'
@@ -31,8 +31,6 @@ export interface ViewOptions {
   showMesh: boolean
   showNamespaces: boolean
   showChain: boolean
-  /** Recolours the measured line between two clusters by its live loss. */
-  showHealthLens: boolean
   /** The Telemetry tab's own filter: only the lanes where something needs attention or is not working. */
   problemsOnly: boolean
 }
@@ -66,7 +64,6 @@ export function readViewOptions(sp: URLSearchParams, hasMesh: boolean): ViewOpti
     // Chain lays every service out in one flat left-to-right order across every cluster, so it replaces the cluster/tier boxes and
     // namespace sub-boxes rather than combining with them.
     showChain: sp.get('chain') === '1' && mode === 'application',
-    showHealthLens: sp.get('health') === '1',
     problemsOnly: isTelemetry && sp.get('problems') === '1',
   }
 }
@@ -111,11 +108,9 @@ export function useTopologyScope(sp: URLSearchParams, topology: Topology, focusI
   // The services with no running pods go before the filter does, so a cluster that only holds such a copy of a chosen
   // application is not kept for it: that is exactly the "runs everywhere" picture hiding them is meant to correct.
   const filteredByAttrs = useMemo(() => applyFilter(withoutNotRunning(all), filter), [all, filter])
-  // How many the filter would show if they were not hidden, for the note next to the graph.
-  const hiddenNotRunning = useMemo(() => notRunningCount(applyFilter(all, filter).services), [all, filter])
   const hopsParam = sp.get('hops')
   const hops = hopsParam !== null && /^\d+$/.test(hopsParam) ? Number(hopsParam) : undefined
   const shown = useMemo(() => (hops !== undefined && focusId ? hopNeighborhood(filteredByAttrs, focusId, hops) : filteredByAttrs), [filteredByAttrs, hops, focusId])
   const nothingMatches = filtering && shown.clusters.length === 0 && shown.devices.length === 0
-  return { filter, filtering, shown, hops, nothingMatches, hiddenNotRunning }
+  return { filter, filtering, shown, hops, nothingMatches }
 }

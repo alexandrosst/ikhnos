@@ -13,7 +13,7 @@ describe('readViewOptions', () => {
     expect(readViewOptions(sp(''), false)).toEqual({
       mode: 'application', isMap: false, isTelemetry: false, isCanvas: true, view: 'application', groupBy: 'cluster',
       servicesOnNodes: false, links: true, showDevices: true, showLabels: false, showNoise: false, showMesh: false, showNamespaces: false,
-      showChain: false, showHealthLens: false, problemsOnly: false,
+      showChain: false, problemsOnly: false,
     })
   })
   test('the tabs: infrastructure is drawn on the canvas, the map and telemetry are not, and an unknown one is the default', () => {
@@ -23,8 +23,8 @@ describe('readViewOptions', () => {
     expect(readViewOptions(sp('view=nonsense'), false).mode).toBe('application')
   })
   test('what is switched off by writing 0, and what on by writing 1', () => {
-    const o = readViewOptions(sp('links=0&devices=0&labels=1&noise=1&services=1&health=1'), false)
-    expect([o.links, o.showDevices, o.showLabels, o.showNoise, o.servicesOnNodes, o.showHealthLens]).toEqual([false, false, true, true, true, true])
+    const o = readViewOptions(sp('links=0&devices=0&labels=1&noise=1&services=1'), false)
+    expect([o.links, o.showDevices, o.showLabels, o.showNoise, o.servicesOnNodes]).toEqual([false, false, true, true, true])
   })
   test('an option that needs another reads as off without it', () => {
     expect(readViewOptions(sp('mesh=1'), false).showMesh).toBe(false) // no cluster runs a mesh
@@ -98,26 +98,21 @@ describe('useTopologyScope', () => {
 })
 
 describe('useTopologyScope and the services with no running pods', () => {
-  // b is scaled to zero in c1: it is always gone from the canvas with its lines, and counted for the note.
+  // b is scaled to zero in c1: it is always gone from the canvas with its lines.
   const withIdle = {
     ...topo,
     services: topo.services.map((s) => (s.id === 'b' ? { ...s, replicas: 0, readyReplicas: 0, nodeIds: [] } : s)),
     dependencies: topo.dependencies.map((d) => ({ ...d, fromKind: 'service', toKind: 'service' })),
   } as unknown as RawState
   const scope = (q: string, t: RawState = withIdle) => renderHook(() => useTopologyScope(sp(q), t, undefined)).result.current
-  test('always hidden, with every line to or from it, and counted', () => {
+  test('always hidden, with every line to or from it', () => {
     const s = scope('')
     expect(s.shown.services.map((x) => x.id)).toEqual(['a', 'c', 'd'])
     expect(s.shown.dependencies.map((d) => d.id)).toEqual(['d3'])
-    expect(s.hiddenNotRunning).toBe(1)
-  })
-  test('the count follows the filter', () => {
-    expect(scope('clusters=c2').hiddenNotRunning).toBe(0)
   })
   test('it comes back on its own once it has a pod', () => {
     const scaledUp = { ...withIdle, services: withIdle.services.map((s) => (s.id === 'b' ? { ...s, replicas: 1, readyReplicas: 1, nodeIds: ['n1'] } : s)) } as RawState
     const s = scope('', scaledUp)
     expect(s.shown.services).toHaveLength(4)
-    expect(s.hiddenNotRunning).toBe(0)
   })
 })

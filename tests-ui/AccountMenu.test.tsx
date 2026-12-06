@@ -194,9 +194,9 @@ describe('AccountMenu: what opens from your name', () => {
     expect(screen.queryByTestId('two-factor-nudge')).toBeNull() // nothing sits in the sidebar until the menu is opened
     fireEvent.click(screen.getByTestId('account-button'))
     expect(screen.getByTestId('two-factor-nudge-setup')).toHaveAttribute('href', '/settings#account')
-    // It says the step is off, in the word Settings uses, and is put away with words: no bare cross beside it, which read as an error mark.
-    expect(screen.getByTestId('two-factor-state')).toHaveTextContent(/^Off$/)
-    expect(screen.getByTestId('two-factor-nudge-setup')).toHaveTextContent('Second sign-in stepOff')
+    // It says what to do, with no "Off" pill (the dot already says something waits here), and is put away with words: no bare cross
+    // beside it, which read as an error mark.
+    expect(screen.getByTestId('two-factor-nudge-setup')).toHaveTextContent(/^Set up a second sign-in step$/)
     expect(screen.getByTestId('two-factor-nudge-dismiss')).toHaveTextContent('Don\u2019t remind me')
     expect(screen.getByTestId('two-factor-nudge').querySelector('svg.lucide-x')).toBeNull()
     fireEvent.click(screen.getByTestId('two-factor-nudge-dismiss'))
@@ -220,6 +220,6 @@ describe('AccountMenu: what opens from your name', () => {
     renderMenu()
     fireEvent.click(screen.getByTestId('account-button'))
     const items = within(screen.getByTestId('account-menu')).getAllByRole('menuitem').map((i) => i.textContent?.trim())
-    expect(items).toEqual(['Acme', 'Second sign-in stepOff', 'Don\u2019t remind me', 'Members & access', 'Sign out'])
+    expect(items).toEqual(['Acme', 'Set up a second sign-in step', 'Don\u2019t remind me', 'Members & access', 'Sign out'])
   })
 })

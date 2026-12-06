@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { Check, ChevronDown, ChevronsUpDown, ChevronUp, LogOut, Plus, ShieldCheck, Ticket, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { Button, ErrorBanner, Field, ICON_SM, Input, Modal, Pill } from '@/components/ui/primitives'
+import { Button, ErrorBanner, Field, ICON_SM, Input, Modal } from '@/components/ui/primitives'
 import { usePresence } from '@/lib/motion'
 import { ROLE_LABEL } from '@/lib/api'
 import { useServer } from '@/store/server'
@@ -217,13 +217,13 @@ export default function AccountMenu() {
           )}
           <div className="my-1 border-t border-nb-850" />
           {showTwoFactorNudge && (
-            // A reminder, not an error: the item says the second step is off (the word Settings uses) and leads there, and the reminder is
-            // put away with words rather than a bare cross, which read as an error mark or as closing the menu.
+            // A reminder, not an error: the item says what to do and leads to Settings, with no "Off" pill (the avatar's dot already says
+            // something is waiting here), and the reminder is put away with words rather than a bare cross, which read as an error mark or
+            // as closing the menu.
             <div className="pb-1" data-testid="two-factor-nudge">
               <Link to="/settings#account" className={ITEM} role="menuitem" title="Set up a second sign-in step in Settings" data-testid="two-factor-nudge-setup">
                 <ShieldCheck size={ICON_SM} className="shrink-0 text-warn" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">Second sign-in step</span>
-                <Pill className="shrink-0 text-[11px] text-nb-400" data-testid="two-factor-state">Off</Pill>
+                <span className="min-w-0 flex-1 truncate">Set up a second sign-in step</span>
               </Link>
               <button type="button" role="menuitem" className="w-full rounded-md py-1 pl-[2.125rem] pr-2.5 text-left text-[11px] text-nb-500 hover:bg-nb-940 hover:text-nb-300" onClick={dismissTwoFactorNudge} data-testid="two-factor-nudge-dismiss">
                 Don&rsquo;t remind me

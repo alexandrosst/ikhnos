@@ -13,7 +13,7 @@ import {
   type Edge,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Filter as FilterIcon, Info, Plug, Plus, RotateCcw } from 'lucide-react'
+import { Filter as FilterIcon, Plug, Plus, RotateCcw } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryParams } from '@/lib/useQueryParams'
 import { useTopologyScope, useViewOptions, VIEWS } from '@/features/topology/useTopologyOptions'
@@ -55,7 +55,6 @@ import { useAutoPlaceClusters } from '@/lib/usePlacement'
 import { parseSel } from '@/lib/search'
 import { TIER_COLOR } from '@/lib/types'
 import { useServer } from '@/store/server'
-import { NotRunningHint } from '@/components/NotRunningHint'
 import { useClusterLinks, usePaths, useTopology } from '@/store/topology'
 
 /** Marker id for the open-chevron arrowhead in a given line colour. */
@@ -131,7 +130,7 @@ function Canvas() {
   const hasMesh = anyMesh(topology.clusters)
   // What the address says about how to draw (see useTopologyOptions): the options themselves, and the one-time default for a fresh Application view.
   const { setParam, ...options } = useViewOptions(sp, setParams, hasMesh)
-  const { mode, isMap, isTelemetry, isCanvas, view, groupBy, servicesOnNodes, links, showDevices, showLabels, showNoise, showMesh, showNamespaces, showChain, showHealthLens, problemsOnly } = options
+  const { mode, isMap, isTelemetry, isCanvas, view, groupBy, servicesOnNodes, links, showDevices, showLabels, showNoise, showMesh, showNamespaces, showChain, problemsOnly } = options
 
   const [selection, setSelection] = useState<Selection>(null)
 
@@ -139,22 +138,6 @@ function Canvas() {
   const selParam = sp.get('sel')
   const [form, setForm] = useState<FormState>(null)
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null)
-  // The legend is a small chip until someone wants it, so it does not sit on top of the graph; the choice is remembered.
-  const [legendOpen, setLegendOpen] = useState(() => {
-    try {
-      return localStorage.getItem('ikhnos:topology-legend') === '1'
-    } catch {
-      return false
-    }
-  })
-  const toggleLegend = (open: boolean) => {
-    setLegendOpen(open)
-    try {
-      localStorage.setItem('ikhnos:topology-legend', open ? '1' : '0')
-    } catch {
-      /* private mode: the choice just isn't remembered */
-    }
-  }
   const toggleMenu = (key: MenuKey) => setOpenMenu((cur) => (cur === key ? null : key))
   const [hoverEdge, setHoverEdge] = useState<string | null>(null)
   // Cursor position for EdgeHoverCard (the throughput/latency popover a hovered edge shows - same anchoring
@@ -199,7 +182,7 @@ function Canvas() {
 
   // What is shown: the filters, and a service's neighbourhood while one is selected (see useTopologyScope).
   const focusId = selection?.kind === 'service' ? selection.id : undefined
-  const { filter, shown, hops, nothingMatches, hiddenNotRunning } = useTopologyScope(sp, topology, focusId)
+  const { filter, shown, hops, nothingMatches } = useTopologyScope(sp, topology, focusId)
   const graph = useMemo(
     () =>
       buildGraph(shown, {
@@ -437,16 +420,13 @@ function Canvas() {
       const dim = !!focusView && !hot && !(focusView.keep.has(e.source) && focusView.keep.has(e.target))
       const showLabel = showLabels || hot
       const q = e.data?.quality
-      const band = q ? lossBand(q.lossPct) : 'ok'
-      // A link that loses connection attempts is coloured by how badly; otherwise grey, or orange when it is the focus.
       const mv = e.data?.mesh
       const cl = e.data?.clusterLink
-      // A measured cluster link is never a dependency (no quality/mesh verdict can coexist with it), so there
-      // is no precedence to resolve, only `hot` (selection focus) still wins. Plain cross-cluster grey unless the
-      // health lens is on, which colours it by its measured loss.
-      const clHealthBand = showHealthLens && cl?.avgLossPct !== undefined ? lossBand(cl.avgLossPct) : null
-      const clHealthColor = clHealthBand === 'hot' ? '#f87171' : clHealthBand === 'warn' ? '#fbbf24' : clHealthBand === 'ok' ? '#34d399' : null
-      const stroke = hot ? '#f68330' : clHealthColor ?? (mv ? VERDICT_COLOR[mv.state] : band === 'hot' ? '#f87171' : band === 'warn' ? '#fbbf24' : e.data?.crossGroup ? '#98a4ae' : '#6f7b85')
+      // A dependency's loss, or the average loss measured across a cluster link (the two never coexist on one line). Either
+      // way a line that loses is coloured by how badly and says so on itself; otherwise grey, or orange when it is the focus.
+      const lossPct = q?.lossPct ?? cl?.avgLossPct
+      const band = lossPct !== undefined ? lossBand(lossPct) : 'ok'
+      const stroke = hot ? '#f68330' : mv ? VERDICT_COLOR[mv.state] : band === 'hot' ? '#f87171' : band === 'warn' ? '#fbbf24' : e.data?.crossGroup ? '#98a4ae' : '#6f7b85'
       // Seen in traffic: solid, and a touch thicker the busier it is. Only declared (or gone quiet): dotted and
       // thin. Kept close to the declared baseline (1.2) rather than scaling up hard - a busy link should read as
       // "more traffic" without out-weighing the 2.4px used for the current selection/focus.
@@ -462,7 +442,7 @@ function Canvas() {
         ...e,
         className: hot ? [e.className, 'topo-hot'].filter(Boolean).join(' ') : e.className,
         // A line that loses connection attempts says so on itself, in its own colour, so it can be found without hovering.
-        label: showLabel ? e.label : !dim ? lossLabel(q?.lossPct, band) : undefined,
+        label: showLabel ? e.label : !dim ? lossLabel(lossPct, band) : undefined,
         style: {
           stroke,
           strokeWidth: width,
@@ -479,7 +459,7 @@ function Canvas() {
         markerEnd: e.markerEnd ? arrowId(stroke) : undefined,
       }
     })
-  }, [graph.edges, focusView, showLabels, showHealthLens])
+  }, [graph.edges, focusView, showLabels])
 
   // The raw (un-hidden) label text for every edge, so the hover-only reveal below can put one back without
   // needing to keep the whole graph.edges array around.
@@ -670,7 +650,7 @@ function Canvas() {
             </div>
           ) : isMap ? (
             <Suspense fallback={<div className="h-full w-full p-4"><SkeletonBlock className="h-full w-full" /></div>}>
-              <MapView selection={selection} onSelect={select} filter={filter} hiddenNotRunning={hiddenNotRunning} />
+              <MapView selection={selection} onSelect={select} filter={filter} />
             </Suspense>
           ) : (
             <>
@@ -766,36 +746,15 @@ function Canvas() {
               <Controls showInteractive={false} />
               {/* Hidden while the Inspector is open: the canvas is narrower then and the map would sit on the legend. The mask is themed in index.css. */}
               <AutoMiniMap bounds={graphBounds} hidden={!!selection} className="!hidden sm:!block" pannable zoomable nodeColor={miniColor} nodeStrokeWidth={0} />
-              {hiddenNotRunning > 0 && (
-                <Panel position="top-left">
-                  <NotRunningHint hidden={hiddenNotRunning} className="topo-glass rounded-xl border border-nb-850 px-2.5 py-1.5" />
-                </Panel>
-              )}
               <Panel position="bottom-left" className="!mb-3 !ml-16 hidden sm:block">
-                {legendOpen ? (
-                  <TopologyLegend
-                    tiers={[...new Set(shown.clusters.map((c) => c.tier))]}
-                    groupBy={groupBy}
-                    mesh={mode === 'application' && showMesh}
-                    traffic={mode === 'application' && dependencies.length > 0}
-                    connectionsOnly={mode === 'application' && dependencies.length > 0 && graph.edges.some((e) => e.data?.via === 'conntrack' && e.data?.observed && !e.data?.stale)}
-                    clusterLinks={graph.edges.some((e) => e.data?.clusterLink)}
-                    healthLens={showHealthLens}
-                    pods={graph.nodes.some((n) => n.type === 'card' && n.data.pods)}
-                    onClose={() => toggleLegend(false)}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => toggleLegend(true)}
-                    className="topo-glass flex items-center gap-1.5 rounded-xl border border-nb-850 px-2.5 py-1.5 text-xs text-nb-400 hover:text-nb-200"
-                    aria-label="Show legend"
-                    title="What the colours and line styles mean"
-                    data-testid="legend-toggle"
-                  >
-                    <Info size={ICON_SM} /> Legend
-                  </button>
-                )}
+                <TopologyLegend
+                  groupBy={groupBy}
+                  mesh={mode === 'application' && showMesh}
+                  traffic={mode === 'application' && dependencies.length > 0}
+                  connectionsOnly={mode === 'application' && dependencies.length > 0 && graph.edges.some((e) => e.data?.via === 'conntrack' && e.data?.observed && !e.data?.stale)}
+                  clusterLinks={graph.edges.some((e) => e.data?.clusterLink)}
+                  pods={graph.nodes.some((n) => n.type === 'card' && n.data.pods)}
+                />
               </Panel>
             </ReactFlow>
             </SquareRoutes>

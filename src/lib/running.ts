@@ -28,10 +28,6 @@ export const notRunningText = (s: Pick<Service, 'replicas' | 'readyReplicas'>): 
 /** The services to show: only those that run. The others are always hidden, and come back on their own once they have a pod. */
 export const shownServices = <S extends Service>(services: S[]): S[] => services.filter(isRunning)
 
-/** How many of these services do not run, for the "are hidden" note. */
-export const notRunningCount = (services: Pick<Service, 'replicas' | 'readyReplicas' | 'nodeIds' | 'pods' | 'deletedAt'>[]): number =>
-  services.filter((s) => !s.deletedAt && !isRunning(s)).length
-
 type Hideable = { services: Service[]; dependencies: Dependency[]; externalEndpoints: ExternalEndpoint[] }
 
 /**

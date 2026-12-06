@@ -32,7 +32,7 @@ The same workloads are often deployed to several clusters and left off in some o
 
 A service is hidden in a cluster when it has no pod there: it wants no replicas (or is a DaemonSet that matches no node), or none of its pods exists. A service with at least one pod is shown, whatever the pod's state. A pod that is pending, crashing or failing its readiness probe keeps its unhealthy status, so an outage stays visible.
 
-Such services are always hidden: there is no setting to show them. They are left out of the topology, the map, the **Services** table, service counts and search, and a short note says how many are hidden. A service shows up on its own as soon as it has a pod in that cluster. A hidden service still opens from a direct link, and its details say that no pod of it runs in that cluster.
+Such services are always hidden: there is no setting to show them. They are left out of the topology, the map, the **Services** table, service counts and search. The tables (**Services**, **Namespaces**, **Clusters**, **Applications**) say in a short note how many are hidden; the topology and the map do not. A service shows up on its own as soon as it has a pod in that cluster. A hidden service still opens from a direct link, and its details say that no pod of it runs in that cluster.
 
 Suggestions do not propose a service as an application member in a cluster where it has no pod.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isRunning, notRunningCount, notRunningText, shownServices, withoutNotRunning } from '../src/lib/running'
+import { isRunning, notRunningText, shownServices, withoutNotRunning } from '../src/lib/running'
 import type { Dependency, ExternalEndpoint, Service } from '../src/lib/types'
 import shared from './running_cases.json'
 
@@ -33,13 +33,12 @@ test('withoutNotRunning gives back the same model when everything runs', () => {
   assert.equal(withoutNotRunning(m), m)
 })
 
-test('shownServices, the count and the sentence', () => {
+test('shownServices and the sentence', () => {
   const list = [svc('web'), svc('gpu', { readyReplicas: 0, nodeIds: [], pods: [] })]
   assert.deepEqual(shownServices(list).map((s) => s.id), ['web'])
   // Once its pod exists it is shown, with nothing to switch on.
   const scheduled = [list[0], { ...list[1], pods: [{ name: 'gpu-x', nodeId: '', phase: 'Pending', ready: false }] }] as Service[]
   assert.deepEqual(shownServices(scheduled).map((s) => s.id), ['web', 'gpu'])
-  assert.equal(notRunningCount(list), 1)
   assert.equal(notRunningText(list[1]), 'No pod of it runs in this cluster (0/1 ready).')
   assert.match(notRunningText(svc('z', { replicas: 0, readyReplicas: 0 })), /scaled to zero/)
 })

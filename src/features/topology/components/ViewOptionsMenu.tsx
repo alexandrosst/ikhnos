@@ -43,7 +43,7 @@ export default function ViewOptionsMenu({ options, hasMesh, hasNoise, open, onTo
   /** The grouping changed: what was selected is in a different place, or gone. */
   onGroupChanged: () => void
 }) {
-  const { mode, showDevices, showNoise, servicesOnNodes, links, showLabels, showMesh, showHealthLens, showNamespaces, showChain, groupBy } = options
+  const { mode, showDevices, showNoise, servicesOnNodes, links, showLabels, showMesh, showNamespaces, showChain, groupBy } = options
   return (
     <div className="relative">
       <MenuButton icon={SlidersHorizontal} label="Options" collapse open={open} onClick={onToggle} disabled={disabled} aria-haspopup="true" aria-label="View options" data-testid="view-options" />
@@ -79,19 +79,15 @@ export default function ViewOptionsMenu({ options, hasMesh, hasNoise, open, onTo
         )}
         <Toggle checked={showLabels} onChange={(v) => setParam('labels', v ? '1' : null)} label="Edge labels" />
 
-        {/* Lenses: unlike every toggle above (which only ever decides whether something already
-            computed gets drawn), each of these changes what the canvas itself is interpreting -
-            Service mesh swaps an edge's colour from the plain loss/quality read to its mTLS
-            verdict, and Network health colours a measured cluster link by its live loss% - so
-            they get their own labelled group, and each
-            Toggle below also carries the small ScanEye glyph (see Toggle's own `lens` prop) as a
-            second, per-row cue for anyone who lands here without reading the section header.
-            Network health applies in both modes (a measured cluster link is a network fact, not an
-            application-view one), so only Service mesh's own row is further gated to the
-            application view. */}
-        <div className="mt-1 border-t border-nb-850 px-2 pb-1 pt-2.5 text-xs uppercase tracking-wide text-nb-500">Lenses</div>
+        {/* Lenses: unlike every toggle above (which only ever decides whether something already computed gets drawn), a lens changes
+            what the canvas itself is interpreting - Service mesh swaps an edge's colour from the plain loss/quality read to its mTLS
+            verdict - so it gets its own labelled group, and its Toggle also carries the small ScanEye glyph (see Toggle's own `lens`
+            prop) as a second cue for anyone who lands here without reading the section header. The only lens is the application
+            view's, so the group is only there. (A measured cluster link needs no lens: it is coloured by its loss whenever that is
+            bad, the same way a dependency is.) */}
         {mode === 'application' && (
           <>
+            <div className="mt-1 border-t border-nb-850 px-2 pb-1 pt-2.5 text-xs uppercase tracking-wide text-nb-500">Lenses</div>
             <Toggle
               lens
               checked={showMesh}
@@ -103,13 +99,6 @@ export default function ViewOptionsMenu({ options, hasMesh, hasNoise, open, onTo
             {!hasMesh && <p className="-mt-0.5 px-2 pb-1 pl-[46px] text-[11px] text-nb-500">No mesh found in your clusters</p>}
           </>
         )}
-        <Toggle
-          lens
-          checked={showHealthLens}
-          onChange={(v) => setParam('health', v ? '1' : null)}
-          label="Network health"
-          title="Colour the measured line between clusters by its live loss%"
-        />
 
         <div className="mt-1 border-t border-nb-850 px-2 pb-1 pt-2.5 text-xs uppercase tracking-wide text-nb-500">Layout</div>
         {mode === 'application' && (
