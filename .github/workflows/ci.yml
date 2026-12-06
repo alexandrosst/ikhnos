@@ -107,11 +107,13 @@ jobs:
         # sometimes spent waiting for a CPU, not for the database.
         run: |
           pkgs=$(go list ./... | grep -v '/internal/graph$')
+          # -timeout 20m: the server package alone runs 7 to 10 minutes under -race on a shared runner, against go
+          # test's default of 10 minutes per package; a slow runner should not fail a green build.
           sudo env "PATH=$PATH" \
             IKHNOS_REQUIRE_TOOLS=1 \
             IKHNOS_OTELCOL="$IKHNOS_OTELCOL" OTELCOL_CONTRIB="$IKHNOS_OTELCOL" \
             IKHNOS_TEST_NEO4J=http://127.0.0.1:7474 IKHNOS_TEST_NEO4J_PASSWORD="$NEO4J_PASSWORD" \
-            go test $pkgs -race -count=1
+            go test $pkgs -race -count=1 -timeout 20m
           sudo env "PATH=$PATH" \
             IKHNOS_TEST_NEO4J=http://127.0.0.1:7474 IKHNOS_TEST_NEO4J_PASSWORD="$NEO4J_PASSWORD" \
             go test ./internal/graph -race -count=1
