@@ -37,7 +37,7 @@ The **Suggestions** tab lists possible application groupings and other findings 
 
 **Pipeline** shows the route telemetry takes through the collectors and into its destination. It also shows which parts need attention. Use **Set up telemetry** to choose what a cluster sends, or **New operator** to add an optional regional collector.
 
-**FUSION** stores and provides access to telemetry. Its tabs are **Overview**, **Data**, **Access**, and **Settings**. Choose **Open Grafana** to view dashboards.
+**FUSION** stores and provides access to telemetry. Its tabs are **Overview**, **Data**, **Metrics** (the catalogue of every metric the telemetry can send, and which arrive), **Access**, and **Settings**. Choose **Open Grafana** to view dashboards.
 
 The step-by-step is in [Telemetry and FUSION](./telemetry-and-fusion.md). **System health** shows the server and each agent as they are right now.
 

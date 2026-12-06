@@ -15,7 +15,7 @@ export function useOpenPage() {
   const [error, setError] = useState('')
   const openingRef = useRef(false)
   const [opening, setOpening] = useState(false)
-  const open = async (page: 'grafana' | 'prometheus', where?: { dashboard: string; cluster?: string }) => {
+  const open = async (page: 'grafana' | 'prometheus', where?: { dashboard?: string; cluster?: string; metric?: string }) => {
     const c = conn()
     if (!c || openingRef.current) return
     setError('')

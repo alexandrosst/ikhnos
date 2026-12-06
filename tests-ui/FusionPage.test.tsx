@@ -81,11 +81,11 @@ describe('FusionPage', () => {
     expect(getFusion).not.toHaveBeenCalled()
   })
 
-  test('has four sections as links, each its own address, with the open one marked', async () => {
+  test('has five sections as links, each its own address, with the open one marked', async () => {
     renderAt('/fusion/access')
     const nav = await screen.findByRole('navigation', { name: 'FUSION sections' })
     expect(within(nav).getAllByRole('link').map((l) => [l.textContent?.trim(), l.getAttribute('href')])).toEqual([
-      ['Overview', '/fusion'], ['Data', '/fusion/data'], ['Access', '/fusion/access'], ['Settings', '/fusion/settings'],
+      ['Overview', '/fusion'], ['Data', '/fusion/data'], ['Metrics', '/fusion/metrics'], ['Access', '/fusion/access'], ['Settings', '/fusion/settings'],
     ])
     expect(within(nav).getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByTestId('fusion-access')).toBeInTheDocument()

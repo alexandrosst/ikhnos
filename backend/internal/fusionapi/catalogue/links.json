@@ -1,0 +1,257 @@
+[
+  {
+    "name": "ikhnos_link_connection_failures_total",
+    "type": "counter",
+    "description": "Connection attempts to or from the peer that never established, by the kernel's reason."
+  },
+  {
+    "name": "ikhnos_link_connections_total",
+    "type": "counter",
+    "description": "Connections observed to or from the peer."
+  },
+  {
+    "name": "ikhnos_link_last_observation_timestamp_seconds",
+    "type": "gauge",
+    "description": "When traffic with the peer was last observed. Absent until the first time."
+  },
+  {
+    "name": "ikhnos_link_path_changes_total",
+    "type": "counter",
+    "description": "Times the route to the peer changed, counted when a new route has been seen on two probes in a row. The route itself is not exported."
+  },
+  {
+    "name": "ikhnos_link_path_last_success_timestamp_seconds",
+    "type": "gauge",
+    "description": "When the path to the peer was last probed. Absent until the first time."
+  },
+  {
+    "name": "ikhnos_link_path_mtu_blackhole",
+    "type": "gauge",
+    "description": "1 if a router passed small packets and silently dropped full-size ones: the path's MTU is smaller than this host believes and nothing said so, so large packets vanish."
+  },
+  {
+    "name": "ikhnos_link_path_mtu_bytes",
+    "type": "gauge",
+    "description": "The largest packet that fits the whole way to the peer, as the routers on the path reported it. Absent until learned."
+  },
+  {
+    "name": "ikhnos_link_path_probe_failures_total",
+    "type": "counter",
+    "description": "Path probes that could not be run."
+  },
+  {
+    "name": "ikhnos_link_path_reached",
+    "type": "gauge",
+    "description": "1 if the probe's last step was answered by the peer's address. Networks that drop the answer report 0 without being broken."
+  },
+  {
+    "name": "ikhnos_link_peer_info",
+    "type": "gauge",
+    "description": "A cluster this one measures its links to; always 1. The name is for display only, series are keyed by the peer id."
+  },
+  {
+    "name": "ikhnos_link_probe_clock_error_seconds",
+    "type": "gauge",
+    "description": "The bound on the clock error the tool derived for the most recent run. Present only when the clocks were synchronised."
+  },
+  {
+    "name": "ikhnos_link_probe_clock_synchronized",
+    "type": "gauge",
+    "description": "1 if both ends had a synchronised clock during the most recent run, so absolute one-way delay can be trusted."
+  },
+  {
+    "name": "ikhnos_link_probe_delay_variation_seconds",
+    "type": "gauge",
+    "description": "How far the one-way delay rose above its minimum in the most recent run. Valid whether or not the clocks agree."
+  },
+  {
+    "name": "ikhnos_link_probe_failures_total",
+    "type": "counter",
+    "description": "Probe runs that could not be completed, by reason."
+  },
+  {
+    "name": "ikhnos_link_probe_last_success_timestamp_seconds",
+    "type": "gauge",
+    "description": "When a probe run in this direction last completed. Absent until the first time."
+  },
+  {
+    "name": "ikhnos_link_probe_loss_ratio",
+    "type": "gauge",
+    "description": "Fraction of test packets lost in the most recent run in this direction."
+  },
+  {
+    "name": "ikhnos_link_probe_one_way_delay_seconds",
+    "type": "gauge",
+    "description": "Absolute one-way delay in the most recent run. Present only when both clocks were synchronised (and neither direction came out below zero, which shows they were not), because otherwise it includes the offset between them."
+  },
+  {
+    "name": "ikhnos_link_probe_packets_duplicated_total",
+    "type": "counter",
+    "description": "Test packets that arrived more than once."
+  },
+  {
+    "name": "ikhnos_link_probe_packets_lost_total",
+    "type": "counter",
+    "description": "Test packets that never arrived, counted per direction from sequence numbers. rate(lost)/rate(sent) is the loss on that direction alone."
+  },
+  {
+    "name": "ikhnos_link_probe_packets_sent_total",
+    "type": "counter",
+    "description": "Test packets sent in this direction by the active one-way probe."
+  },
+  {
+    "name": "ikhnos_link_probe_path_hops",
+    "type": "gauge",
+    "description": "Routers crossed by the test packets in the most recent run, from the TTL they arrived with."
+  },
+  {
+    "name": "ikhnos_link_probe_up",
+    "type": "gauge",
+    "description": "1 if the latest probe run in this direction completed, 0 if it failed (the per-run gauges are then absent). Absent until the first attempt."
+  },
+  {
+    "name": "ikhnos_link_receive_drops_total",
+    "type": "counter",
+    "description": "Receive-side socket drops on connections with the peer: the local application not draining, not the network."
+  },
+  {
+    "name": "ikhnos_link_received_bytes_total",
+    "type": "counter",
+    "description": "Bytes this cluster received from the peer, from observed connections. Absent for a peer whose traffic is seen only by a collector that cannot count bytes (conntrack without nf_conntrack_acct)."
+  },
+  {
+    "name": "ikhnos_link_retransmits_total",
+    "type": "counter",
+    "description": "TCP segments this cluster had to resend towards the peer (the kernel's own counter). The best passive sign of packet loss on the link."
+  },
+  {
+    "name": "ikhnos_link_rto_retransmits_total",
+    "type": "counter",
+    "description": "Of the retransmits, those the retransmission timer fired for: nothing came back at all."
+  },
+  {
+    "name": "ikhnos_link_rtt_seconds",
+    "type": "histogram",
+    "description": "Smoothed TCP round-trip time of observed connections to the peer, one sample per connection group per report window."
+  },
+  {
+    "name": "ikhnos_link_segments_sent_total",
+    "type": "counter",
+    "description": "TCP segments this cluster sent towards the peer; the denominator for the retransmit ratio."
+  },
+  {
+    "name": "ikhnos_link_sent_bytes_total",
+    "type": "counter",
+    "description": "Bytes this cluster sent to the peer, from observed connections. Absent for a peer whose traffic is seen only by a collector that cannot count bytes (conntrack without nf_conntrack_acct)."
+  },
+  {
+    "name": "ikhnos_link_tcp_connect_failures_total",
+    "type": "counter",
+    "description": "Rounds in which no address of the peer's link responder opened a TCP connection, by the reason of the last attempt; a round where a later address answered counts nothing here. The loss ratio, per round, is this over this plus the histogram's count (whose samples may come from different nodes of the peer)."
+  },
+  {
+    "name": "ikhnos_link_tcp_connect_kind_up",
+    "type": "gauge",
+    "description": "Whether a connection to an address of this kind (mesh, private or public) of the peer's link responder opened in the latest round: 1 if one did, 0 if every address of the kind that was tried stayed silent or refused. Absent for a kind that was not tried."
+  },
+  {
+    "name": "ikhnos_link_tcp_connect_last_success_timestamp_seconds",
+    "type": "gauge",
+    "description": "When a connection to the peer's link responder last opened. Absent until the first time."
+  },
+  {
+    "name": "ikhnos_link_tcp_connect_seconds",
+    "type": "histogram",
+    "description": "Time to open a TCP connection to the peer's link responder, from SYN to established: a round trip as the TCP stack sees it, sampled every few seconds without sending data."
+  },
+  {
+    "name": "ikhnos_link_throughput_bits_per_second",
+    "type": "gauge",
+    "description": "TCP throughput the latest test achieved in this direction, measured where the data arrived. streams is the number of parallel connections; dscp the class the packets were marked with."
+  },
+  {
+    "name": "ikhnos_link_throughput_bounded",
+    "type": "gauge",
+    "description": "1 when the latest test came up to its rate cap (set by the user, or by the byte budget), so the link carries at least the throughput reported and the figure is a floor; 0 when the link itself was the limit."
+  },
+  {
+    "name": "ikhnos_link_throughput_budget_bytes",
+    "type": "gauge",
+    "description": "The byte budget of the throughput tests per window; 0 for none."
+  },
+  {
+    "name": "ikhnos_link_throughput_budget_used_bytes",
+    "type": "gauge",
+    "description": "Bytes the throughput tests carried in the budget window, all peers together."
+  },
+  {
+    "name": "ikhnos_link_throughput_last_success_timestamp_seconds",
+    "type": "gauge",
+    "description": "When a throughput test towards or from the peer last finished. Absent until the first time."
+  },
+  {
+    "name": "ikhnos_link_throughput_pair_budget_bytes",
+    "type": "gauge",
+    "description": "The daily byte budget of the peer's throughput tests."
+  },
+  {
+    "name": "ikhnos_link_throughput_pair_budget_used_bytes",
+    "type": "gauge",
+    "description": "Bytes the throughput tests carried towards this peer in the budget window, for a peer with a budget of its own."
+  },
+  {
+    "name": "ikhnos_link_throughput_port_bits_per_second",
+    "type": "gauge",
+    "description": "The speed the network interface this cluster's throughput tests leave through has negotiated (its link speed). Compare it with the throughput: a result close to it means the port is the limit. Absent when the interface reports none (a virtual one, Wi-Fi). It is this cluster's port only; the other end's may be slower."
+  },
+  {
+    "name": "ikhnos_link_throughput_retransmits",
+    "type": "gauge",
+    "description": "TCP segments the sender had to resend during the latest test: loss that the test itself provoked, at full rate."
+  },
+  {
+    "name": "ikhnos_link_throughput_rtt_seconds",
+    "type": "gauge",
+    "description": "Mean TCP round-trip time during the latest test. Compare it with the idle round-trip time: the difference is queueing delay (bufferbloat). Reported for the direction this cluster sends in only."
+  },
+  {
+    "name": "ikhnos_link_throughput_test_bytes_total",
+    "type": "counter",
+    "description": "Bytes the throughput tests have put on the link in this direction: what they cost."
+  },
+  {
+    "name": "ikhnos_link_throughput_test_failures_total",
+    "type": "counter",
+    "description": "Throughput tests that could not be run or finished, by reason."
+  },
+  {
+    "name": "ikhnos_link_throughput_tests_skipped_total",
+    "type": "counter",
+    "description": "Throughput tests held back to be tried later: the link was busy with real traffic, the byte budget was used up, or the peer's server was serving another test."
+  },
+  {
+    "name": "ikhnos_link_throughput_udp_clean_bits_per_second",
+    "type": "gauge",
+    "description": "The highest UDP rate of the latest ramp that stayed within the loss threshold. Absent if even the lowest rate lost more."
+  },
+  {
+    "name": "ikhnos_link_throughput_udp_jitter_seconds",
+    "type": "gauge",
+    "description": "Receiver jitter at a point of the latest loss ramp: the highest clean rate, and the first rate over the loss threshold."
+  },
+  {
+    "name": "ikhnos_link_throughput_udp_loss_ratio",
+    "type": "gauge",
+    "description": "Fraction of UDP datagrams lost at a point of the latest loss ramp: the highest clean rate, and the first rate over the loss threshold."
+  },
+  {
+    "name": "ikhnos_link_throughput_udp_point_bits_per_second",
+    "type": "gauge",
+    "description": "The UDP rate of each of the two points of the latest loss ramp that the loss and jitter below are read at: clean is the highest rate within the loss threshold, first_loss the first rate over it (absent if the ramp never exceeded it)."
+  },
+  {
+    "name": "ikhnos_link_throughput_udp_saturated",
+    "type": "gauge",
+    "description": "1 if a higher rate than the clean one lost more than the threshold, so the clean rate is near what the link carries; 0 if the ramp ended at its top rate without exceeding it, so the link carries at least that."
+  }
+]

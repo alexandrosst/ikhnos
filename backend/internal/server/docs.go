@@ -50,6 +50,8 @@ type openFusionPageRequest struct {
 	Dashboard string `json:"dashboard,omitempty"`
 	// Cluster, with a dashboard, is the id of the cluster its cluster picker starts on.
 	Cluster string `json:"cluster,omitempty"`
+	// Metric, for Prometheus, is a metric name to open its query page on, graphing it.
+	Metric string `json:"metric,omitempty"`
 }
 
 // fusionPageDoc answers it: the path to open, with a ticket in it.

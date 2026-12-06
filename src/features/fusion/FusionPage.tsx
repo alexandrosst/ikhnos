@@ -1,10 +1,11 @@
 import clsx from 'clsx'
 import { tabClass } from '@/components/ui/Tabs'
-import { Database, KeyRound, LayoutDashboard, Settings2 } from 'lucide-react'
+import { Database, KeyRound, LayoutDashboard, List, Settings2 } from 'lucide-react'
 import { type ReactNode, useMemo } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { FusionAccess } from '@/features/fusion/components/FusionAccess'
 import { FusionData } from '@/features/fusion/components/FusionData'
+import { FusionMetrics } from '@/features/fusion/components/FusionMetrics'
 import { FusionOverview } from '@/features/fusion/components/FusionOverview'
 import { useFusionRetention } from '@/features/fusion/components/FusionRetention'
 import { FusionSection } from '@/features/fusion/components/FusionSection'
@@ -20,6 +21,7 @@ import { useServer } from '@/store/server'
 const TABS = [
   { to: '/fusion', end: true, label: 'Overview', icon: LayoutDashboard },
   { to: '/fusion/data', label: 'Data', icon: Database },
+  { to: '/fusion/metrics', label: 'Metrics', icon: List },
   { to: '/fusion/access', label: 'Access', icon: KeyRound },
   { to: '/fusion/settings', label: 'Settings', icon: Settings2 },
 ]
@@ -40,7 +42,7 @@ function SectionTabs() {
 
 /**
  * FUSION, the stores and API that come with ikhnos, as a section of its own: Overview (what needs attention, then the parts), Data (what it
- * holds), Access (who may read it) and Settings (how long it keeps data, and the switch). The state and the retention are read once here, so
+ * holds), Metrics (the catalogue of what can arrive, and what does), Access (who may read it) and Settings (how long it keeps data, and the switch). The state and the retention are read once here, so
  * the status beside the tabs and the problems on the Overview come from the same answers.
  */
 export default function FusionPage({ hops = [] }: { hops?: SendingHop[] }) {
@@ -105,6 +107,7 @@ export default function FusionPage({ hops = [] }: { hops?: SendingHop[] }) {
         <Routes>
           <Route index element={running(<FusionOverview fusion={fusion} problems={problems} retention={retention.doc} hops={hops} now={now} onOpenDashboard={(uid) => void page.open('grafana', { dashboard: uid })} />)} />
           <Route path="data" element={running(status.data ? <FusionData /> : null)} />
+          <Route path="metrics" element={running(status.data ? <FusionMetrics onOpenMetric={(metric) => void page.open('prometheus', { metric })} /> : null)} />
           <Route
             path="access"
             element={

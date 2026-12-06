@@ -77,6 +77,7 @@ fusion-credential	GET /api/v1/fusion/loki/loki/api/v1/query
 fusion-credential	GET /api/v1/fusion/loki/loki/api/v1/query_range
 fusion-credential	GET /api/v1/fusion/loki/loki/api/v1/series
 fusion-credential	GET /api/v1/fusion/loki/loki/api/v1/status/buildinfo
+fusion-credential	GET /api/v1/fusion/metrics/catalogue
 fusion-credential	GET /api/v1/fusion/metrics/names
 fusion-credential	GET /api/v1/fusion/metrics/query
 fusion-credential	GET /api/v1/fusion/metrics/query_range

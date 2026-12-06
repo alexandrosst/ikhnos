@@ -14,7 +14,7 @@ FUSION is an optional set of storage services for metrics, logs, and traces. Gra
 
 <Video src="fusion" label="Turning FUSION on, then its overview, data, access and settings pages" caption="FUSION starts its stores one by one. When every part is healthy, the overview says so." />
 
-Open **FUSION** in the sidebar and choose **Turn on FUSION**. The page shows when its services are ready. **Data** lists what has arrived, **Access** shows how other tools can read it, and **Settings** controls retention.
+Open **FUSION** in the sidebar and choose **Turn on FUSION**. The page shows when its services are ready. **Data** lists what has arrived, **Metrics** is the catalogue of every metric the telemetry can send (what each is, what turns it on, and which arrive), **Access** shows how other tools can read it, and **Settings** controls retention.
 
 ## 2. Choose what a cluster reports
 

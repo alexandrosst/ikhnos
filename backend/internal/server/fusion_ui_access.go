@@ -86,9 +86,10 @@ func (a *Admin) redeemFusionTicket(w http.ResponseWriter, r *http.Request, ticke
 var (
 	dashboardUID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	clusterRef   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+	metricName   = regexp.MustCompile(`^[A-Za-z_:][A-Za-z0-9_:]{0,199}$`)
 )
 
-// openFusionPage is POST /fusion/pages {"page": "grafana" | "prometheus", "dashboard"?, "cluster"?}: the path to open, with a ticket in it.
+// openFusionPage is POST /fusion/pages {"page": "grafana" | "prometheus", "dashboard"?, "cluster"?, "metric"?}: the path to open, with a ticket in it.
 func (a *Admin) openFusionPage(w http.ResponseWriter, r *http.Request) {
 	var req openFusionPageRequest
 	if err := httpkit.Decode(r, &req); err != nil {
@@ -122,6 +123,16 @@ func (a *Admin) openFusionPage(w http.ResponseWriter, r *http.Request) {
 	// characters a dashboard uid and a cluster id are made of.
 	query := ""
 	switch {
+	case req.Metric != "" && (req.Page != "prometheus" || req.Dashboard != "" || req.Cluster != ""):
+		a.fail(w, kernel.Errf(kernel.KindInvalid, "a metric can only be asked for with page prometheus, alone"))
+		return
+	case req.Metric != "" && !metricName.MatchString(req.Metric):
+		a.fail(w, kernel.Errf(kernel.KindInvalid, "metric must be a Prometheus metric name"))
+		return
+	case req.Metric != "":
+		// Its query page, graphing the metric (Prometheus 3's address for it).
+		base = strings.TrimSuffix(base, "/") + "/query"
+		query = "g0.expr=" + url.QueryEscape(req.Metric) + "&g0.tab=graph&"
 	case req.Dashboard == "" && req.Cluster == "":
 	case req.Page != "grafana":
 		a.fail(w, kernel.Errf(kernel.KindInvalid, "a dashboard can only be asked for with page grafana"))

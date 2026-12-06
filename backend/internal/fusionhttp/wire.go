@@ -17,6 +17,7 @@ func WireTypes() []wire.Root {
 		{Value: fusionapi.TraceSummary{}},
 		{Value: logsDoc{}},
 		{Value: metricNamesDoc{}},
+		{Value: metricCatalogueDoc{}},
 		{Value: metricSeriesDoc{}},
 		{Value: metricRangeDoc{}},
 		{Value: statusDoc{}},

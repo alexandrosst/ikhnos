@@ -18,6 +18,7 @@ require (
 	github.com/cilium/ebpf v0.22.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/jsimonetti/rtnetlink/v2 v2.0.1
+	github.com/prometheus/otlptranslator v1.0.0
 	github.com/prometheus/prometheus v0.310.0
 	go.opentelemetry.io/proto/otlp v1.11.0
 	golang.org/x/crypto v0.57.0

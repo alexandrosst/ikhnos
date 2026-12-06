@@ -69,6 +69,31 @@ func TestAGrafanaDashboardCanBeAskedForByUID(t *testing.T) {
 	}
 }
 
+// Prometheus can be opened on a metric, graphing it: the catalogue's link. Only a metric name is taken, and only for Prometheus.
+func TestPrometheusCanBeOpenedOnAMetric(t *testing.T) {
+	p := newPageRig(t)
+	ask := func(body map[string]string) resp {
+		return p.do("POST", "/api/v1/fusion/pages", body, withCookie(p.admin))
+	}
+	r := ask(map[string]string{"page": "prometheus", "metric": "k8s_pod_cpu_usage"})
+	if r.Code != 200 {
+		t.Fatalf("pages: %d %s", r.Code, r.Body.String())
+	}
+	if path := r.json(t)["path"].(string); !strings.Contains(path, "/query?g0.expr=k8s_pod_cpu_usage&g0.tab=graph&"+fusionpages.TicketParam+"=") {
+		t.Fatalf("path = %s", path)
+	}
+	for name, body := range map[string]map[string]string{
+		"a query":          {"page": "prometheus", "metric": "up&x=1"},
+		"an expression":    {"page": "prometheus", "metric": "rate(up[5m])"},
+		"for grafana":      {"page": "grafana", "metric": "up"},
+		"with a dashboard": {"page": "prometheus", "metric": "up", "dashboard": "ikhnos-self"},
+	} {
+		if r := ask(body); r.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, r.Code, r.Body.String())
+		}
+	}
+}
+
 // A link opened in a new tab carries no session cookie (it is SameSite=Strict), so the page is reached with a one-time
 // ticket instead: it sets a cookie for the pages alone, redirects to the page without the ticket, and the page then loads on
 // that cookie - and none of it reaches Grafana.

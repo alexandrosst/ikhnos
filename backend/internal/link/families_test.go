@@ -2,7 +2,10 @@ package link
 
 import (
 	"bytes"
+	"encoding/json"
+	"flag"
 	"net/netip"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
@@ -43,9 +46,13 @@ func TestMetricFamiliesAreWhatTheMeterExports(t *testing.T) {
 	var out bytes.Buffer
 	m.Write(&out)
 	types := map[string]string{}
+	help := map[string]string{}
 	samples := map[string]int{}
 	for _, l := range strings.Split(out.String(), "\n") {
 		switch {
+		case strings.HasPrefix(l, "# HELP "):
+			fs := strings.SplitN(l, " ", 4)
+			help[fs[2]] = fs[3]
 		case strings.HasPrefix(l, "# TYPE "):
 			fs := strings.Fields(l)
 			types[fs[2]] = fs[3]
@@ -71,5 +78,41 @@ func TestMetricFamiliesAreWhatTheMeterExports(t *testing.T) {
 				t.Errorf("the fixture renders no sample of %s, so the list is not checked against a real one", s)
 			}
 		}
+	}
+	checkLinkCatalogue(t, help, types)
+}
+
+var updateCatalogue = flag.Bool("update-catalogue", false, "rewrite FUSION's catalogue of the link metrics (internal/fusionapi/catalogue/links.json)")
+
+// linkCatalogue is where FUSION's metric catalogue takes the link metrics from: each family's name, type and the HELP text the meter
+// gives it. It is written from the rendered meter above (go test ./internal/link -run TestMetricFamilies -update-catalogue), and
+// checked against it otherwise, so the catalogue says what the meter says.
+const linkCatalogue = "../fusionapi/catalogue/links.json"
+
+func checkLinkCatalogue(t *testing.T, help, types map[string]string) {
+	t.Helper()
+	type entry struct {
+		Name        string `json:"name"`
+		Type        string `json:"type"`
+		Description string `json:"description"`
+	}
+	var want []entry
+	for n, typ := range types {
+		want = append(want, entry{n, typ, help[n]})
+	}
+	sort.Slice(want, func(i, j int) bool { return want[i].Name < want[j].Name })
+	b, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = append(b, '\n')
+	if *updateCatalogue {
+		if err := os.WriteFile(linkCatalogue, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if got, err := os.ReadFile(linkCatalogue); err != nil || !bytes.Equal(got, b) {
+		t.Errorf("%s is not what the meter says of its families (%v): go test ./internal/link -run TestMetricFamilies -update-catalogue", linkCatalogue, err)
 	}
 }

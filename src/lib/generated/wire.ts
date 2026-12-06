@@ -508,6 +508,28 @@ export interface CapacityDoc {
   fixes?: Fix[]
 }
 
+export interface CatalogueFamily {
+  id: string
+  label: string
+  category: string
+  description: string
+  source?: string
+  enable?: string
+  arriving: number
+  metrics: CatalogueMetric[]
+}
+
+export interface CatalogueMetric {
+  name: string
+  otel?: string
+  type?: string
+  unit?: string
+  description?: string
+  source?: string
+  known: boolean
+  arriving: boolean
+}
+
 export interface CentralDoc {
   operatorId: string
   endpoint: string
@@ -1782,6 +1804,15 @@ export interface MemberDoc {
 
 export type MeshProxy = 'sidecar' | 'ambient'
 
+export interface MetricCatalogueDoc {
+  families: CatalogueFamily[]
+  from: string
+  limit: number
+  to: string
+  truncated: boolean
+  warnings?: string[]
+}
+
 export interface MetricNamesDoc {
   categories: Record<string, string>
   from: string
@@ -1978,6 +2009,7 @@ export interface OpenFusionPageRequest {
   page: string
   dashboard?: string
   cluster?: string
+  metric?: string
 }
 
 export interface OperatorCertificatesDoc {

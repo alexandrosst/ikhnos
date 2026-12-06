@@ -44,6 +44,32 @@ func (g *Guard) MetricNames(w http.ResponseWriter, r *http.Request, c *fusionapi
 		Warnings: notes})
 }
 
+// MetricCatalogue is GET /metrics/catalogue: every metric family ikhnos knows its telemetry to send, what each metric is and what turns
+// it on, with the names that arrive in the range (inside the caller's scope) marked and the others that arrive listed.
+func (g *Guard) MetricCatalogue(w http.ResponseWriter, r *http.Request, c *fusionapi.Client, who Caller) {
+	tr, err := Range(r, g.Now())
+	if err != nil {
+		g.Err(w, err)
+		return
+	}
+	limit, err := fusionapi.Limit(r.URL.Query().Get("limit"), 2000, 5000)
+	if err != nil {
+		g.Err(w, err)
+		return
+	}
+	scope, notes, err := g.Scope(r, who)
+	if err != nil {
+		g.Err(w, err)
+		return
+	}
+	fams, truncated, err := c.MetricCatalogue(r.Context(), scope, tr, limit)
+	if err != nil {
+		g.Err(w, err)
+		return
+	}
+	httpkit.WriteJSON(w, 200, metricCatalogueDoc{Families: fams, Truncated: truncated, Limit: limit, From: tr.From, To: tr.To, Warnings: notes})
+}
+
 func (g *Guard) MetricSeries(w http.ResponseWriter, r *http.Request, c *fusionapi.Client, who Caller) {
 	tr, err := Range(r, g.Now())
 	if err != nil {

@@ -35,6 +35,16 @@ type metricNamesDoc struct {
 	Warnings   []string          `json:"warnings,omitempty"`
 }
 
+// metricCatalogueDoc answers the metric catalogue: the families, each with its metrics, those arriving in the range marked.
+type metricCatalogueDoc struct {
+	Families  []fusionapi.CatalogueFamily `json:"families"`
+	From      time.Time                   `json:"from"`
+	Limit     int                         `json:"limit"`
+	To        time.Time                   `json:"to"`
+	Truncated bool                        `json:"truncated"`
+	Warnings  []string                    `json:"warnings,omitempty"`
+}
+
 // metricSeriesDoc answers the list of series (each the labels that tell it apart).
 type metricSeriesDoc struct {
 	From      time.Time           `json:"from"`

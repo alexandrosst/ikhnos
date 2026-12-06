@@ -120,6 +120,9 @@ export type FusionServiceItem = W.ServiceDoc
 export type FusionSources = Record<FusionSignal, string>
 export type FusionApplications = W.ApplicationsDoc
 export type FusionServices = W.ServicesDoc
+export type FusionMetricCatalogue = W.MetricCatalogueDoc
+export type FusionCatalogueFamily = W.CatalogueFamily
+export type FusionCatalogueMetric = W.CatalogueMetric
 
 /** One store's retention and the volume it lives on (GET /fusion/retention). Sizes are bytes. */
 export type FusionRetentionStore = W.RetentionStore
@@ -446,7 +449,7 @@ export const api = {
   enableFusion: (c: Conn) => call<FusionStatus>(c, 'POST', '/api/v1/fusion/enable'),
   /** The path that opens one of FUSION's own pages in a new tab, with a ticket that works once for thirty seconds: the session cookie does not come with a link into a new tab, so the link carries its own way in. */
   /** `where` (Grafana only) lands on one of the dashboards that come with FUSION, by uid, with its cluster picker on a cluster. */
-  openFusionPage: (c: Conn, page: 'grafana' | 'prometheus', where?: { dashboard: string; cluster?: string }) => call<W.FusionPageDoc>(c, 'POST', '/api/v1/fusion/pages', { page, ...where } satisfies W.OpenFusionPageRequest),
+  openFusionPage: (c: Conn, page: 'grafana' | 'prometheus', where?: { dashboard?: string; cluster?: string; metric?: string }) => call<W.FusionPageDoc>(c, 'POST', '/api/v1/fusion/pages', { page, ...where } satisfies W.OpenFusionPageRequest),
   disableFusion: (c: Conn) => call<FusionStatus>(c, 'POST', '/api/v1/fusion/disable'),
   listFusionTokens: (c: Conn) => call<FusionAccessToken[]>(c, 'GET', '/api/v1/fusion/tokens'),
   createFusionToken: (c: Conn, req: NewFusionAccessToken) => call<CreatedFusionAccessToken>(c, 'POST', '/api/v1/fusion/tokens', req),
@@ -457,6 +460,7 @@ export const api = {
   /** What FUSION holds, by ikhnos application and by service, over the last day. */
   getFusionApplications: (c: Conn) => call<FusionApplications>(c, 'GET', '/api/v1/fusion/applications?from=now-24h'),
   getFusionServices: (c: Conn) => call<FusionServices>(c, 'GET', '/api/v1/fusion/services?from=now-24h'),
+  getFusionMetricCatalogue: (c: Conn) => call<FusionMetricCatalogue>(c, 'GET', '/api/v1/fusion/metrics/catalogue?from=now-24h'),
   getFusionRetention: (c: Conn) => call<FusionRetention>(c, 'GET', '/api/v1/fusion/retention'),
   setFusionRetention: (c: Conn, req: FusionRetentionRequest) => call<FusionRetention>(c, 'PUT', '/api/v1/fusion/retention', req),
   /** `force` is the explicit "yes, what depends on it breaks": without it the server answers 409 while anything does (see RegionalOperator.usedBy). */
