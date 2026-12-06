@@ -1,0 +1,27 @@
+{
+  "about": "Which services count as running in their cluster. Read by tests/running.test.ts (the page's isRunning) and backend/internal/model/running_test.go (the server's Service.Running), so the two rules cannot drift apart. A case marked pageOnly has a count the server always knows but the page may lack.",
+  "cases": [
+    { "name": "every replica ready", "running": true,
+      "service": { "replicas": 2, "readyReplicas": 2, "nodeIds": ["n1", "n2"], "pods": [{ "name": "a", "nodeId": "n1", "phase": "Running", "ready": true }, { "name": "b", "nodeId": "n2", "phase": "Running", "ready": true }] } },
+    { "name": "scaled to zero", "running": false,
+      "service": { "replicas": 0, "readyReplicas": 0, "nodeIds": [] } },
+    { "name": "a DaemonSet whose node selector matches no node", "running": false,
+      "service": { "replicas": 0, "readyReplicas": 0, "nodeIds": [] } },
+    { "name": "wants a replica but has no pod", "running": false,
+      "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": [] } },
+    { "name": "its only pod can never be scheduled", "running": false,
+      "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": [], "pods": [{ "name": "a", "phase": "Pending", "ready": false }] } },
+    { "name": "crash-looping on a node", "running": true,
+      "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": ["n1"], "pods": [{ "name": "a", "nodeId": "n1", "phase": "Running", "ready": false, "restarts": 12 }] } },
+    { "name": "scheduled, still pulling its image", "running": true,
+      "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": ["n1"], "pods": [{ "name": "a", "nodeId": "n1", "phase": "Pending", "ready": false }] } },
+    { "name": "failing readiness on a node outside the agent's scope", "running": true,
+      "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": [], "pods": [{ "name": "a", "phase": "Running", "ready": false }] } },
+    { "name": "placed but no pod list (only the nodes are known)", "running": true,
+      "service": { "replicas": 1, "readyReplicas": 0, "nodeIds": ["n1"] } },
+    { "name": "one replica ready, one unschedulable", "running": true,
+      "service": { "replicas": 2, "readyReplicas": 1, "nodeIds": ["n1"], "pods": [{ "name": "a", "nodeId": "n1", "phase": "Running", "ready": true }, { "name": "b", "phase": "Pending", "ready": false }] } },
+    { "name": "ready count unknown", "running": true, "pageOnly": true,
+      "service": { "replicas": 1, "nodeIds": [] } }
+  ]
+}

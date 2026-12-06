@@ -7,6 +7,9 @@ import { useColumnVisibility, type ColumnDef } from '@/features/topology/lib/col
 import { originLabel } from '@/lib/present'
 import type { Application } from '@/lib/types'
 import { useTopology } from '@/store/topology'
+import { useShowNotRunning } from '@/store/running'
+import { shownServices } from '@/lib/running'
+import { NotRunningHint } from '@/components/NotRunningHint'
 import { matches, openOnClick, RowActions, ListToolbar } from './shared'
 import { PAGE_ICON } from '@/lib/pageIcons'
 
@@ -27,6 +30,10 @@ export default function ApplicationsPage() {
   const columns = useColumnVisibility('applications')
 
   const rows = applications.filter((a) => matches(q, a.name, a.description))
+  // An application's members and clusters are where it runs: a member with no running pod in its cluster is not counted
+  // (it keeps its membership), so an application does not look as if it spanned clusters it does not run in.
+  const showNotRunning = useShowNotRunning((s) => s.show)
+  const members = shownServices(services, showNotRunning)
 
   return (
     <>
@@ -43,6 +50,7 @@ export default function ApplicationsPage() {
         }
       />
       <ListToolbar q={q} onQ={setQ} placeholder="Search applications…" columns={APPLICATION_COLUMNS} state={columns} empty={applications.length === 0} />
+      {applications.length > 0 && <NotRunningHint hidden={services.filter((s) => s.applicationId).length - members.filter((s) => s.applicationId).length} className="-mt-2 mb-3" />}
 
       {applications.length === 0 ? (
         <EmptyState
@@ -65,7 +73,7 @@ export default function ApplicationsPage() {
           </thead>
           <tbody>
             {rows.map((a) => {
-              const mine = services.filter((s) => s.applicationId === a.id)
+              const mine = members.filter((s) => s.applicationId === a.id)
               const cIds = [...new Set(mine.map((s) => s.clusterId))]
               return (
                 <tr key={a.id} className="group cursor-pointer hover:bg-nb-930/60" {...openOnClick(() => setPanel({ app: a, edit: false }))}>

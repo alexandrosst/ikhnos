@@ -163,6 +163,11 @@ func (g *Guard) servicePlaces(ctx context.Context, who Caller) map[string][]serv
 		if !who.Scope.NamespaceVisible(sv.Namespace) || !who.Scope.ClusterVisible(sv.Cluster) {
 			continue
 		}
+		if sv.NotRunning {
+			// This is where the service runs: a cluster where the same workload is deployed but left with no running pod
+			// (scaled to zero, or never schedulable there) is not one of them.
+			continue
+		}
 		p := servicePlaceDoc{ID: sv.ID, Namespace: sv.Namespace, Cluster: sv.Cluster, Kind: sv.Kind}
 		seen := map[string]bool{}
 		names := []string{sv.Name, sv.Labels["app"], sv.Labels["app.kubernetes.io/name"]}

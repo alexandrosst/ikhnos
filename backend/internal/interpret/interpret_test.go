@@ -337,9 +337,14 @@ func TestInterpretK3sCluster(t *testing.T) {
 		t.Errorf("scaled to zero = %s", out.Services[0].Status)
 	}
 
-	// Two application suggestions: helm release "shop" (2 services) and namespace "default" (1).
-	if len(out.Suggestions) != 2 {
+	// One application suggestion: helm release "shop" (2 services). Namespace "default" holds only hello, which is scaled to
+	// zero: it does not run in this cluster, so it is not proposed as a member of anything, though it keeps its hint for an
+	// application someone has already accepted.
+	if len(out.Suggestions) != 1 {
 		t.Fatalf("suggestions = %+v", out.Suggestions)
+	}
+	if out.Services[0].Name != "hello" || out.Services[0].ApplicationHint == "" {
+		t.Errorf("hello should still be a service, with its grouping hint: %+v", out.Services[0])
 	}
 	var shop *model.CreateApplication
 	for _, s := range out.Suggestions {
@@ -357,6 +362,35 @@ func TestInterpretK3sCluster(t *testing.T) {
 		if s.Status != "open" || s.Kind != "application" || s.OrgID != "org" || s.AgentID != "ag-1" {
 			t.Errorf("suggestion = %+v", s)
 		}
+	}
+}
+
+// A workload that cannot run in this cluster (its only pod is never scheduled) is not proposed as a member of an
+// application, while one whose pods are on a node but crash is: that one runs here, unhealthily, and is an outage to see.
+func TestSuggestionsLeaveOutWorkloadsThatDoNotRunHere(t *testing.T) {
+	s := facts.New()
+	s.Cluster = &ikhnosv1.ClusterFacts{Uid: "u", Version: "v1.30.5"}
+	s.Nodes["n1"] = node("n1", nil)
+	shop := map[string]string{"app.kubernetes.io/part-of": "shop"}
+	s.Workloads["shop/Deployment/gpu"] = &W{Key: "shop/Deployment/gpu", Namespace: "shop", Kind: "Deployment", Name: "gpu", Replicas: 1, Labels: shop,
+		Pods: []*ikhnosv1.PodFacts{{Name: "gpu-1", Phase: "Pending"}}}
+	s.Workloads["shop/Deployment/crashy"] = &W{Key: "shop/Deployment/crashy", Namespace: "shop", Kind: "Deployment", Name: "crashy", Replicas: 1, Labels: shop,
+		NodeNames: []string{"n1"}, Pods: []*ikhnosv1.PodFacts{{Name: "crashy-1", NodeName: "n1", Phase: "Running", Restarts: 9}}}
+	out := Interpret(Input{OrgID: "org", AgentID: "ag-1", ClusterID: "cl-x", Name: "edge", State: s, Now: time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)})
+
+	ids := map[string]string{}
+	for _, sv := range out.Services {
+		ids[sv.Name] = sv.ID
+	}
+	if len(ids) != 2 {
+		t.Fatalf("both workloads should stay services: %v", ids)
+	}
+	if len(out.Suggestions) != 1 {
+		t.Fatalf("suggestions = %+v", out.Suggestions)
+	}
+	got := out.Suggestions[0].Apply.(model.CreateApplication).ServiceIDs
+	if len(got) != 1 || got[0] != ids["crashy"] {
+		t.Errorf("the suggestion should hold only crashy (%s), got %v", ids["crashy"], got)
 	}
 }
 

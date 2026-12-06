@@ -18,6 +18,9 @@ import { usePlacementSuggestions } from '@/lib/usePlacement'
 import PlacementHint from '@/features/topology/components/PlacementHint'
 import { STATUS_COLOR, TIER_COLOR, TIERS, type Cluster } from '@/lib/types'
 import { usePaths, useTopology } from '@/store/topology'
+import { useShowNotRunning } from '@/store/running'
+import { withoutNotRunning } from '@/lib/running'
+import { NotRunningHint } from '@/components/NotRunningHint'
 
 // The drawing surface is a fixed 1000x520 box; the SVG scales it to the available space.
 const W = 1000
@@ -64,11 +67,14 @@ interface Dot {
 const weightOf = (bps: number, max: number) => (bps > 0 && max > 0 ? Math.min(1, Math.log10(1 + bps) / Math.log10(1 + max)) : 0)
 type LinkHover = { c: SiteConnection; cx: number; cy: number }
 
-export default function MapView({ selection, onSelect, filter }: { selection: Selection; onSelect: (s: Selection) => void; filter: Filter }) {
+export default function MapView({ selection, onSelect, filter, hiddenNotRunning = 0 }: { selection: Selection; onSelect: (s: Selection) => void; filter: Filter; hiddenNotRunning?: number }) {
   const all = useTopology()
+  const showNotRunning = useShowNotRunning((s) => s.show)
+  // The same scope as the canvas (useTopologyScope): services with no running pods go first, then the filter, so a site
+  // is not counted as running a service that only sits there scaled to zero.
   const model = useMemo(
-    () => applyFilter(all, knownOnly(filter, all)),
-    [all.clusters, all.nodes, all.namespaces, all.services, all.devices, all.dependencies, all.applications, all.sites, all.siteLinks, all.externalEndpoints, filter], // eslint-disable-line react-hooks/exhaustive-deps
+    () => applyFilter(showNotRunning ? all : withoutNotRunning(all), knownOnly(filter, all)),
+    [all.clusters, all.nodes, all.namespaces, all.services, all.devices, all.dependencies, all.applications, all.sites, all.siteLinks, all.externalEndpoints, filter, showNotRunning], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const { sites, clusters, devices, nodes, services, dependencies, siteLinks } = model
   const measured = usePaths()
@@ -522,6 +528,7 @@ export default function MapView({ selection, onSelect, filter }: { selection: Se
           <Checkbox checked={connections} onChange={(e) => setConnections(e.target.checked)} />
           Connections between sites
         </label>
+        <NotRunningHint hidden={hiddenNotRunning} className="pointer-events-auto w-fit rounded-lg border border-nb-850 bg-nb-925/95 px-3 py-1.5" />
       </div>
 
       {/* zoom */}

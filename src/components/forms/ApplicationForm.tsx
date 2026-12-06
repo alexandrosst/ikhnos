@@ -5,6 +5,8 @@ import { Button, Input, Modal } from '@/components/ui/primitives'
 import { originLabel } from '@/lib/present'
 import { groupingAlternativesFor } from '@/lib/suggestions'
 import { uid, useRawTopology, useTopology } from '@/store/topology'
+import { useShowNotRunning } from '@/store/running'
+import { shownServices } from '@/lib/running'
 import { DEFAULT_ORG, type Application } from '@/lib/types'
 
 /**
@@ -16,6 +18,7 @@ export function ApplicationForm({ initial, onClose, edit, onDelete }: { initial:
   const regroup = useTopology((s) => s.regroupApplication)
   const suggestions = useTopology((s) => s.suggestions)
   const services = useTopology((s) => s.services)
+  const showNotRunning = useShowNotRunning((s) => s.show)
   const devices = useTopology((s) => s.devices)
   const clusters = useTopology((s) => s.clusters)
   const stored = useRawTopology((s) => (initial ? s.applications.find((a) => a.id === initial.id) : undefined))
@@ -27,7 +30,8 @@ export function ApplicationForm({ initial, onClose, edit, onDelete }: { initial:
 
   if (!editing && current) {
     const a = current
-    const mine = services.filter((s) => s.applicationId === a.id)
+    // The members it runs as: one with no running pod in its cluster stays a member but is not listed (see isRunning).
+    const mine = shownServices(services.filter((s) => s.applicationId === a.id), showNotRunning)
     const units = devices.filter((d) => d.applicationId === a.id).reduce((n, d) => n + d.count, 0)
     const where = [...new Set(mine.map((s) => clusters.find((c) => c.id === s.clusterId)?.name).filter(Boolean))].join(', ')
     return (

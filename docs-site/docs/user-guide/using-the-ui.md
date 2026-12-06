@@ -21,7 +21,7 @@ Everything you see is one model, kept live by your agents. Edit something in one
 - **Map** shows where your sites are. Moving dashes are traffic between sites, faster when it is busier.
 - **Telemetry** shows what each cluster reports.
 
-Click a service, node or cluster to focus it. Hover a line to see its protocol, throughput and latency. The **Filter** menu narrows the picture to some clusters or applications. **Options → Show → Platform** adds the telemetry path to the graph.
+Click a service, node or cluster to focus it. Hover a line to see its protocol, throughput and latency. The **Filter** menu narrows the picture to some clusters or applications. Services with no running pod in a cluster (scaled to zero, or never scheduled there) are hidden until you tick **Show services with no running pods** ([why](./namespaces-and-services.md#services-with-no-running-pods-are-hidden)). **Options → Show → Platform** adds the telemetry path to the graph.
 
 ## Agents
 

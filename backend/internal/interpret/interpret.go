@@ -455,6 +455,12 @@ region:
 			continue
 		}
 		out.Services = append(out.Services, s)
+		if !s.Running() {
+			// A workload left off in this cluster on purpose is not a member here: proposing it would make the application
+			// look as if it spanned a cluster where it does not run. It keeps its hint, so an application someone already
+			// accepted keeps it as a member, and the page simply does not draw it while it runs nowhere here.
+			continue
+		}
 
 		g := groups[appID]
 		if g == nil {

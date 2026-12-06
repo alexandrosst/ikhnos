@@ -96,3 +96,25 @@ describe('useTopologyScope', () => {
     expect(scope('hops=x', 'a').shown.services).toHaveLength(4)
   })
 })
+
+describe('useTopologyScope and the services with no running pods', () => {
+  // b is scaled to zero in c1: it goes from the canvas with its lines, unless asked for, and is counted for the hint.
+  const withIdle = {
+    ...topo,
+    services: topo.services.map((s) => (s.id === 'b' ? { ...s, replicas: 0, readyReplicas: 0, nodeIds: [] } : s)),
+    dependencies: topo.dependencies.map((d) => ({ ...d, fromKind: 'service', toKind: 'service' })),
+  } as unknown as RawState
+  const scope = (q: string, show: boolean) => renderHook(() => useTopologyScope(sp(q), withIdle, undefined, show)).result.current
+  test('hidden by default, with every line to or from it, and counted', () => {
+    const s = scope('', false)
+    expect(s.shown.services.map((x) => x.id)).toEqual(['a', 'c', 'd'])
+    expect(s.shown.dependencies.map((d) => d.id)).toEqual(['d3'])
+    expect(s.hiddenNotRunning).toBe(1)
+  })
+  test('the count follows the filter, and showing them puts them back', () => {
+    expect(scope('clusters=c2', false).hiddenNotRunning).toBe(0)
+    const s = scope('', true)
+    expect(s.shown.services).toHaveLength(4)
+    expect(s.hiddenNotRunning).toBe(0)
+  })
+})

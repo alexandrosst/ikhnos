@@ -98,9 +98,10 @@ type applicationsDoc struct {
 type serviceDoc struct {
 	fusionapi.Application
 	Applications []string `json:"applications"`
-	// RunsIn is where ikhnos knows services of this name now (by their name, or an app label telemetry uses as service.name):
-	// each namespace and cluster, with the workload's kind. Empty for a name ikhnos knows no service by (an exporter, a service
-	// outside the clusters), or when the topology cannot be read now.
+	// RunsIn is where ikhnos knows services of this name running now (by their name, or an app label telemetry uses as
+	// service.name): each namespace and cluster, with the workload's kind. A place where no pod of it runs is left out.
+	// Empty for a name ikhnos knows no service by (an exporter, a service outside the clusters), or when the topology
+	// cannot be read now.
 	RunsIn []servicePlaceDoc `json:"runsIn"`
 }
 

@@ -19,7 +19,7 @@ func topologyView(doc landscape.StateDoc) *fusionapi.TopologyView {
 	for _, s := range topo.Services {
 		v.Services = append(v.Services, fusionapi.TopoService{ID: s.ID, Name: s.Name, Namespace: s.Namespace, Cluster: s.ClusterID,
 			Kind: string(s.Kind), Image: s.Image, Status: string(s.Status), Replicas: int(s.Replicas), Ready: int(s.ReadyReplicas), Restarts: int(s.Restarts), Labels: s.Labels,
-			NodeIDs: s.NodeIDs, PodsOnNode: podsOnNode(s.Pods)})
+			NodeIDs: s.NodeIDs, PodsOnNode: podsOnNode(s.Pods), NotRunning: !s.Running()})
 	}
 	for _, n := range topo.Nodes {
 		v.Nodes = append(v.Nodes, fusionapi.TopoNode{ID: n.ID, Name: n.Name, Cluster: n.ClusterID, Role: string(n.Role), Zone: n.Zone})

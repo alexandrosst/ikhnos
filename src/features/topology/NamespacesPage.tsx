@@ -9,6 +9,9 @@ import { useColumnVisibility, type ColumnDef } from '@/features/topology/lib/col
 import { buildNamespaceRows, excludedWords, rowMatches, scopeLabel, type NamespaceRow } from '@/features/topology/lib/namespaces'
 import { TONE_CLASS } from '@/lib/provenance'
 import { useTopology } from '@/store/topology'
+import { useShowNotRunning } from '@/store/running'
+import { shownServices } from '@/lib/running'
+import { NotRunningHint } from '@/components/NotRunningHint'
 import { ListToolbar } from './shared'
 import { PAGE_ICON } from '@/lib/pageIcons'
 
@@ -29,7 +32,10 @@ export default function NamespacesPage() {
   const [clusterFilter, setClusterFilter] = useState('')
   const columns = useColumnVisibility('namespaces')
 
-  const all = useMemo(() => buildNamespaceRows({ clusters, namespaces, services, agents }), [clusters, namespaces, services, agents])
+  // Counted from the services that run, like the canvas, unless the ones with no running pod are asked for (see isRunning).
+  const showNotRunning = useShowNotRunning((s) => s.show)
+  const counted = useMemo(() => shownServices(services, showNotRunning), [services, showNotRunning])
+  const all = useMemo(() => buildNamespaceRows({ clusters, namespaces, services: counted, agents }), [clusters, namespaces, counted, agents])
   const rows = all.filter((r) => (!clusterFilter || r.clusterId === clusterFilter) && rowMatches(r, q))
   const count = all.filter((r) => r.kind === 'namespace').length
   const left = all.reduce((n, r) => n + (r.kind === 'excluded' ? r.count : 0), 0)
@@ -49,6 +55,7 @@ export default function NamespacesPage() {
           ))}
         </Select>
       </ListToolbar>
+      <NotRunningHint hidden={services.length - counted.length} className="-mt-2 mb-3" />
 
       {count === 0 && left === 0 ? (
         <EmptyState

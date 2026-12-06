@@ -55,6 +55,9 @@ import { useAutoPlaceClusters } from '@/lib/usePlacement'
 import { parseSel } from '@/lib/search'
 import { TIER_COLOR } from '@/lib/types'
 import { useServer } from '@/store/server'
+import { useShowNotRunning } from '@/store/running'
+import { notRunningCount } from '@/lib/running'
+import { NotRunningHint } from '@/components/NotRunningHint'
 import { useClusterLinks, usePaths, useTopology } from '@/store/topology'
 
 /** Marker id for the open-chevron arrowhead in a given line colour. */
@@ -198,7 +201,8 @@ function Canvas() {
 
   // What is shown: the filters, and a service's neighbourhood while one is selected (see useTopologyScope).
   const focusId = selection?.kind === 'service' ? selection.id : undefined
-  const { filter, shown, hops, nothingMatches } = useTopologyScope(sp, topology, focusId)
+  const showNotRunning = useShowNotRunning((s) => s.show)
+  const { filter, shown, hops, nothingMatches, hiddenNotRunning } = useTopologyScope(sp, topology, focusId, showNotRunning)
   const graph = useMemo(
     () =>
       buildGraph(shown, {
@@ -275,10 +279,13 @@ function Canvas() {
   // touches them, so "did `sp` itself change since last render" is exactly that distinction.
   const prevSpRef = useRef(sp)
   const prevGraphRef = useRef(graph)
+  // Showing or hiding the services with no running pods is a filter too, but it lives in this browser, not the address.
+  const prevShowRef = useRef(showNotRunning)
   useEffect(() => {
     // A toggle that leaves every box where it was (DNS & system traffic only adds or removes lines) is not a relayout: what is on the canvas stays.
-    const explicit = prevSpRef.current !== sp && !sameLayout(prevGraphRef.current.nodes, graph.nodes)
+    const explicit = (prevSpRef.current !== sp || prevShowRef.current !== showNotRunning) && !sameLayout(prevGraphRef.current.nodes, graph.nodes)
     prevSpRef.current = sp
+    prevShowRef.current = showNotRunning
     prevGraphRef.current = graph
     setNodes((prev) => applyGraphUpdate(prev, graph.nodes, highlightedIds, explicit))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -573,6 +580,7 @@ function Canvas() {
             filter={filter}
             clusters={clusters.filter((c) => !c.deletedAt)}
             applications={applications.filter((a) => !a.deletedAt)}
+            notRunning={notRunningCount(services)}
             onChange={(f) => {
               setParams({ clusters: encodeList(f.clusters), apps: encodeList(f.apps), kinds: encodeList(f.kinds) })
               setSelection(null)
@@ -669,7 +677,7 @@ function Canvas() {
             </div>
           ) : isMap ? (
             <Suspense fallback={<div className="h-full w-full p-4"><SkeletonBlock className="h-full w-full" /></div>}>
-              <MapView selection={selection} onSelect={select} filter={filter} />
+              <MapView selection={selection} onSelect={select} filter={filter} hiddenNotRunning={hiddenNotRunning} />
             </Suspense>
           ) : (
             <>
@@ -765,6 +773,11 @@ function Canvas() {
               <Controls showInteractive={false} />
               {/* Hidden while the Inspector is open: the canvas is narrower then and the map would sit on the legend. The mask is themed in index.css. */}
               <AutoMiniMap bounds={graphBounds} hidden={!!selection} className="!hidden sm:!block" pannable zoomable nodeColor={miniColor} nodeStrokeWidth={0} />
+              {hiddenNotRunning > 0 && (
+                <Panel position="top-left">
+                  <NotRunningHint hidden={hiddenNotRunning} className="topo-glass rounded-xl border border-nb-850 px-2.5 py-1.5" />
+                </Panel>
+              )}
               <Panel position="bottom-left" className="!mb-3 !ml-16 hidden sm:block">
                 {legendOpen ? (
                   <TopologyLegend

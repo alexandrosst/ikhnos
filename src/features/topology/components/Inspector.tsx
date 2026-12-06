@@ -9,7 +9,7 @@ import { LinkRow, Section, ShortList } from '@/features/topology/components/Insp
 import { OverlaySection } from '@/features/topology/components/OverlaySection'
 import PlatformPanel, { PlatformSubtitle } from '@/features/topology/components/PlatformPanel'
 import { DistroIcon, Flag, Place, ProviderIcon, WithIcon } from '@/components/ui/brand'
-import { Button, CompletenessBadge, ConnectivityStatusBadge, DetailRow, GuessDot, ICON_MD, ICON_SM, Input, IpAddress, LinkButton, Pill, Provenance as ProvenanceStrip, SectionLabel, Select, Sparkline, StatusDot, TierBadge, TunnelEvidence } from '@/components/ui/primitives'
+import { Button, Callout, CompletenessBadge, ConnectivityStatusBadge, DetailRow, GuessDot, ICON_MD, ICON_SM, Input, IpAddress, LinkButton, Pill, Provenance as ProvenanceStrip, SectionLabel, Select, Sparkline, StatusDot, TierBadge, TunnelEvidence } from '@/components/ui/primitives'
 import { clusterNets } from '@/features/topology/lib/clusterNets'
 import { completeness } from '@/lib/completeness'
 import { CONFIDENCE_TONE, dependencyProvenance, observation } from '@/lib/provenance'
@@ -19,6 +19,8 @@ import { usePlacementSuggestions } from '@/lib/usePlacement'
 import { useHistoryView } from '@/store/history'
 import { useLoad } from '@/lib/useLoad'
 import { useServer } from '@/store/server'
+import { useShowNotRunning } from '@/store/running'
+import { isRunning, notRunningText, shownServices } from '@/lib/running'
 import { useRawTopology, useTopology } from '@/store/topology'
 import { bytesPerSec, bytesTotal, isObserved, trafficSummary } from '@/lib/observed'
 import { lossBand, pathQuality, rttLabel } from '@/lib/metrics'
@@ -279,6 +281,7 @@ export default function Inspector({
   onClose: () => void
 }) {
   const { clusters, nodes, namespaces, services, devices, dependencies, applications, sites, siteLinks, externalEndpoints, agents } = useTopology()
+  const showNotRunning = useShowNotRunning((s) => s.show)
   const placement = usePlacementSuggestions().byCluster
   const inPast = useHistoryView((s) => s.at !== null)
   // On a narrow screen the details are a sheet over the canvas; "peek" shrinks it to its header so the selected thing stays in view.
@@ -357,7 +360,8 @@ export default function Inspector({
     const c = clusters.find((x) => x.id === selection.id)
     if (!c) return null
     const ns = nodes.filter((n) => n.clusterId === c.id)
-    const ws = services.filter((w) => w.clusterId === c.id)
+    // The cluster's services as the canvas and the lists show them: without the ones that have no running pod here, unless asked.
+    const ws = shownServices(services.filter((w) => w.clusterId === c.id), showNotRunning)
     const spaces = namespaces.filter((n) => n.clusterId === c.id)
     const agent = agents.find((a) => a.clusterId === c.id)
     const overlap = c.podCidr ? clusters.filter((o) => o.id !== c.id && o.podCidr === c.podCidr) : []
@@ -810,6 +814,8 @@ export default function Inspector({
     body = (
       <>
         <NeedsLook kind="service" rec={w} />
+        {/* Reached from search or a link while the canvas leaves it out: say plainly why it is not drawn. */}
+        {!isRunning(w) && <Callout tone="info" className="mb-3" data-testid="not-running">{notRunningText(w)}</Callout>}
         <Section title="Identity">
           <Row label="Cluster">
             <LinkButton onClick={() => onSelect({ kind: 'cluster', id: w.clusterId })}>{clusterName(w.clusterId)}</LinkButton>

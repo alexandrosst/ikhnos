@@ -18,6 +18,30 @@ A namespace can also opt itself out at any time, independent of whatever scope w
 
 If a service mesh (Istio or Linkerd) is detected, connections between meshed services are colored by what was actually observed in configuration: green where mutual TLS is enforced end to end, amber where it's only partial or permissive, red where a port is explicitly excluded from the proxy or mTLS is off. This is inferred entirely from configuration the agent can already see — no traffic is intercepted or decrypted to produce it.
 
+## Services with no running pods are hidden
+
+People often deploy the same workloads to several clusters and leave some of them off on purpose in some clusters: scaled to zero, or with a node selector no node of that cluster matches. Kubernetes still has the Deployment there (it shows `0/1`), but nothing of it runs. ikhnos does not draw such a workload as a service of that cluster, so a service that runs in one cluster does not look as if it ran in all of them.
+
+A service counts as **not running** in its cluster when:
+
+- it wants no replica at all (0 replicas, or a DaemonSet that matches no node), or
+- it has no ready replica **and** no pod of it is on a node: there is no pod, or its pods were never scheduled (Pending, with no node).
+
+A workload whose pods are on a node but crash, are killed for memory or fail their readiness probe **is running**, unhealthily. That is an outage, so it is always shown with its status, and every health view keeps reporting it. If ikhnos does not know a count (an older agent, say), the service is shown.
+
+What is hidden by default:
+
+- the service, and every line to or from it, in every view of the topology and on the map;
+- its row in the **Services** table, and its place in the service counts of clusters, namespaces and applications;
+- search results;
+- an application's members and clusters. The service stays a member of an application you accepted; it is just not drawn while it runs nowhere there.
+
+A short note says how many are hidden, next to the graph or the list, with **Show them**. The same choice is **Filter → Show services with no running pods (N)** on the topology and a checkbox in the Services toolbar. It is one setting for the whole page, and this browser remembers it.
+
+A hidden service still opens from a link: its details say **No pod of it runs in this cluster (0/1 ready)**.
+
+Discovery does not propose a not-running service as a member of a suggested application, and FUSION's `/services` lists in `runsIn` only the clusters where the service runs.
+
 ## How workloads are grouped into an application
 
 Nothing has to be labelled for grouping to work at all — every workload always ends up in *some* application, even if it's just its own namespace on its own. But a few labels, in order, let you say more precisely: a workload carrying `ikhnos.io/application=<name>` is grouped under that name outright, no matter what else is set on it. Failing that, an [Argo CD](https://argo-cd.readthedocs.io/) tracking annotation or instance label groups by the Argo Application name; failing that, Helm's own release metadata (set automatically by every `helm install`/`upgrade`, nothing to add yourself) groups by release name; failing that, the community-standard `app.kubernetes.io/part-of` label groups by whatever value it carries. With none of these, everything in a namespace is grouped together under the namespace's own name — a reasonable default for a namespace that is one application, less so for one that holds several.

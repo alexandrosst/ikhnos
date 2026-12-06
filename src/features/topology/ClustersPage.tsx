@@ -13,6 +13,9 @@ import { completeness } from '@/lib/completeness'
 import { useAutoPlaceClusters, usePlacementSuggestions } from '@/lib/usePlacement'
 import { useWeakValue } from '@/store/rowEvidence'
 import { useTopology } from '@/store/topology'
+import { useShowNotRunning } from '@/store/running'
+import { shownServices } from '@/lib/running'
+import { NotRunningHint } from '@/components/NotRunningHint'
 import type { Cluster } from '@/lib/types'
 import { matches, openOnClick, RowActions, ListToolbar } from './shared'
 import { PAGE_ICON } from '@/lib/pageIcons'
@@ -42,6 +45,9 @@ export default function ClustersPage() {
   const columns = useColumnVisibility('clusters', ['discovered', 'network', 'platform', 'endpoints'])
 
   const gaps = (c: Cluster) => completeness(c, nodes, services, dependencies).missing
+  // The Services count is of the services that run there, like the canvas, unless the ones with no running pod are asked for.
+  const showNotRunning = useShowNotRunning((s) => s.show)
+  const counted = shownServices(services, showNotRunning)
   const rows = clusters.filter((c) => matches(q, c.name, c.distribution, c.provider, c.region, c.tier, sites.find((x) => x.id === c.siteId)?.name))
 
   return (
@@ -59,6 +65,7 @@ export default function ClustersPage() {
         }
       />
       <ListToolbar q={q} onQ={setQ} placeholder="Search clusters…" columns={CLUSTER_COLUMNS} state={columns} empty={clusters.length === 0} />
+      {columns.isVisible('services') && <NotRunningHint hidden={services.length - counted.length} className="-mt-2 mb-3" />}
 
       {clusters.length === 0 ? (
         <EmptyState
@@ -139,7 +146,7 @@ export default function ClustersPage() {
                   </Td>
                 )}
                 {columns.isVisible('nodes') && <Td>{nodes.filter((n) => n.clusterId === c.id).length}</Td>}
-                {columns.isVisible('services') && <Td>{services.filter((w) => w.clusterId === c.id).length}</Td>}
+                {columns.isVisible('services') && <Td>{counted.filter((w) => w.clusterId === c.id).length}</Td>}
                 {columns.isVisible('discovered') && <Td><CompletenessBadge compact c={completeness(c, nodes, services, dependencies)} /></Td>}
                 {columns.isVisible('network') && (
                   <Td>

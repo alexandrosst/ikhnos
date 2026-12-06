@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { buildSearchIndex, KIND_LABEL, searchItems } from '@/lib/search'
 import { useTopology } from '@/store/topology'
+import { useShowNotRunning } from '@/store/running'
+import { shownServices } from '@/lib/running'
 import { ICON_MD } from '@/components/ui/primitives'
 
 /** Cmd-K / Ctrl-K: jump to any cluster, node, service, device, site, application or page. */
@@ -19,9 +21,12 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   // Read while rendering: by the time an effect runs, the input's autoFocus has already moved focus off the opener.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  // A service with no running pod in its cluster is not found unless those are shown (see isRunning): searching for a
+  // service should land where it runs, not on every cluster it is merely deployed to.
+  const showNotRunning = useShowNotRunning((s) => s.show)
   const index = useMemo(
-    () => buildSearchIndex({ clusters, nodes, services, devices, applications, sites, externalEndpoints }),
-    [clusters, nodes, services, devices, applications, sites, externalEndpoints],
+    () => buildSearchIndex({ clusters, nodes, services: shownServices(services, showNotRunning), devices, applications, sites, externalEndpoints }),
+    [clusters, nodes, services, showNotRunning, devices, applications, sites, externalEndpoints],
   )
   const results = useMemo(() => searchItems(index, q), [index, q])
   const at = Math.min(cursor, Math.max(0, results.length - 1))

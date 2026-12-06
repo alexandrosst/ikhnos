@@ -1,4 +1,5 @@
 import { Filter as FilterIcon, X } from 'lucide-react'
+import { NotRunningToggle } from '@/components/NotRunningHint'
 import { Checkbox, ClearableChip, ICON_SM, MenuButton, MenuPanel } from '@/components/ui/primitives'
 import { DEFAULT_KINDS, filterActive, filterChosen, filterSummary, NO_APP, SERVICE_KINDS, type Filter } from '@/features/topology/lib/filter'
 import type { Application, Cluster, ServiceKind } from '@/lib/types'
@@ -27,8 +28,12 @@ export default function FilterMenu({
   applications,
   onChange,
   disabled,
+  notRunning,
 }: {
   disabled?: boolean
+  /** How many services have no running pod (see isRunning): the menu offers to show them, with that count. Kept in this
+   *  browser rather than the address, because the Services list and search follow the same choice. */
+  notRunning?: number
   open: boolean
   onOpenChange: (open: boolean) => void
   filter: Filter
@@ -96,6 +101,12 @@ export default function FilterMenu({
               {c.hint && <span className="shrink-0 text-xs text-nb-500">{c.hint}</span>}
             </label>
           ))}
+          {notRunning !== undefined && (
+            <>
+              <div className="px-3 pb-1 pt-3 text-xs uppercase tracking-wide text-nb-500">Not running here</div>
+              <NotRunningToggle total={notRunning} className="rounded-md px-3 py-1.5 hover:bg-nb-940" />
+            </>
+          )}
         </div>
         <p className="border-t border-nb-850 px-3 py-2 text-xs text-nb-500">Nothing ticked shows everything.</p>
       </MenuPanel>

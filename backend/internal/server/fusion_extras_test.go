@@ -116,7 +116,8 @@ func anyStrings(v any) []string {
 func TestTheTopologyViewCarriesWhatTheFusedReadJoins(t *testing.T) {
 	doc := landscape.StateDoc{GeneratedAt: "2026-10-05T12:00:00Z", Topology: model.Topology{
 		Services: []model.Service{{ID: "s1", Name: "cart", Namespace: "shop", ClusterID: "cl-1", Kind: "Deployment", Replicas: 3, ReadyReplicas: 2, Restarts: 5, Labels: map[string]string{"app": "cart"},
-			NodeIDs: []string{"n1"}, Pods: []model.Pod{{Name: "cart-1", NodeID: "n1"}, {Name: "cart-2", NodeID: "n1"}, {Name: "cart-3"}}}},
+			NodeIDs: []string{"n1"}, Pods: []model.Pod{{Name: "cart-1", NodeID: "n1"}, {Name: "cart-2", NodeID: "n1"}, {Name: "cart-3"}}},
+			{ID: "s2", Name: "cart", Namespace: "shop", ClusterID: "cl-2", Kind: "Deployment", Replicas: 0}},
 		Nodes:    []model.Node{{ID: "n1", Name: "node-a", ClusterID: "cl-1", Role: "worker", Zone: "z1"}},
 		Clusters: []model.Cluster{{ID: "cl-1", Name: "athens-edge", Tier: "edge"}},
 		Dependencies: []model.Dependency{{ID: "d1", From: "s1", FromKind: "service", To: "x1", ToKind: "external", Protocol: "tcp", Port: 443, Confidence: "high", Noise: ""},
@@ -124,7 +125,10 @@ func TestTheTopologyViewCarriesWhatTheFusedReadJoins(t *testing.T) {
 		ExternalEndpoints: []model.ExternalEndpoint{{ID: "x1", Host: "198.51.100.7", Port: 443}, {ID: "x2", Host: "h", Name: "GitHub"}},
 	}}
 	v := topologyView(doc)
-	if len(v.Services) != 1 || v.Services[0].Replicas != 3 || v.Services[0].Ready != 2 || v.Services[0].Restarts != 5 || v.Services[0].Cluster != "cl-1" || v.Services[0].Labels["app"] != "cart" {
+	if len(v.Services) != 2 || v.Services[0].NotRunning || !v.Services[1].NotRunning {
+		t.Fatalf("only the copy scaled to zero is marked as not running: %+v", v.Services)
+	}
+	if v.Services[0].Replicas != 3 || v.Services[0].Ready != 2 || v.Services[0].Restarts != 5 || v.Services[0].Cluster != "cl-1" || v.Services[0].Labels["app"] != "cart" {
 		t.Fatalf("%+v", v.Services)
 	}
 	if len(v.Nodes) != 1 || v.Nodes[0].ID != "n1" || v.Nodes[0].Name != "node-a" || v.Nodes[0].Cluster != "cl-1" || v.Links[0].ID != "d1" {

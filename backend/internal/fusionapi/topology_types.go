@@ -43,6 +43,9 @@ type TopoService struct {
 	// NodeIDs are the nodes the service runs on, and PodsOnNode how many of its pods each one holds (empty below tier 2, where pods are not read).
 	NodeIDs    []string       `json:"-"`
 	PodsOnNode map[string]int `json:"-"`
+	// NotRunning is set when no pod of the workload runs in its cluster (model.Service.Running is false): scaled to zero, or
+	// left unschedulable there on purpose. Negative, so a view built without it counts every service as running.
+	NotRunning bool `json:"-"`
 }
 
 // Key is the identity telemetry knows the service by.
