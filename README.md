@@ -5,7 +5,9 @@
   </picture>
 </p>
 
-<h3 align="center">A shared view of Kubernetes across cloud and edge</h3>
+<h3 align="center">Topology and telemetry across the cloud–edge continuum</h3>
+
+<p align="center"><i>See everything, touch nothing.</i></p>
 
 <p align="center">See where services run, how clusters connect, and what they report. An agent in each cluster sends its observations to one ikhnos server.</p>
 
@@ -25,6 +27,16 @@
   <a href="https://alexandrosst.github.io/ikhnos/docs/journey/">First hour</a> ·
   <a href="https://alexandrosst.github.io/ikhnos/docs/getting-started/quickstart">Quickstart</a> ·
   <a href="https://alexandrosst.github.io/ikhnos/docs/project/status-and-limits">Status and limits</a>
+</p>
+
+<p align="center">
+  <sub>Developed at</sub><br>
+  <a href="https://www.netmode.ntua.gr/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs-site/static/img/readme/netmode-dark.svg">
+      <img alt="NETMODE, NTUA" src="docs-site/static/img/readme/netmode-light.svg" height="36">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
@@ -51,8 +63,8 @@ The default setup is for observing clusters, not changing application workloads.
 - **Topology:** services and their dependencies, cluster infrastructure, sites, and measured links between selected clusters.
 - **History:** changes to the model over time, including who made a change and why.
 - **Agent status:** check whether agents are connected and review diagnostic suggestions with commands to investigate them.
-- **Telemetry (optional):** metrics, logs, and traces collected through local or regional operators and stored by FUSION. Grafana and a token-protected API provide ways to read the data.
-- **Team access:** accounts, roles, approval steps, and an audit trail. The server also provides a JSON API for the interface.
+- **Telemetry (optional):** metrics, logs, and traces collected through local or regional operators and stored by FUSION, the optional bundled Prometheus, Loki and Tempo. Grafana and a token-protected API provide ways to read the data.
+- **Team access:** accounts, roles, approval steps, and an audit trail.
 
 These features are still being developed. The project is pre-1.0; see [what has been tested, what has not, and what is not built](https://alexandrosst.github.io/ikhnos/docs/project/status-and-limits) before relying on it.
 
@@ -82,13 +94,13 @@ Open the address printed by Vite (usually `http://localhost:5173`). This mode us
 | Use the interface or telemetry | [User guides](https://alexandrosst.github.io/ikhnos/docs/user-guide/using-the-ui) |
 | Configure or troubleshoot it | [Installation guides](https://alexandrosst.github.io/ikhnos/docs/installation/) · [Troubleshooting](https://alexandrosst.github.io/ikhnos/docs/troubleshooting/common-errors) · [Reference](https://alexandrosst.github.io/ikhnos/docs/reference/) |
 | Read or change the code | [Inside ikhnos](https://alexandrosst.github.io/ikhnos/docs/inside/) · [Developer guide](https://alexandrosst.github.io/ikhnos/docs/contributing/developer-guide) |
-| See the current scope | [Status and limits](https://alexandrosst.github.io/ikhnos/docs/project/status-and-limits) · [Roadmap](https://alexandrosst.github.io/ikhnos/docs/project/roadmap) |
+| See what comes next | [Roadmap](https://alexandrosst.github.io/ikhnos/docs/project/roadmap) |
 
 ## Project and contributions
 
-ikhnos is developed by a small research team at [NETMODE, NTUA](https://www.netmode.ntua.gr/). The code is early and the documentation will change as the project develops. Questions, issues, and contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+ikhnos is developed at the [NETMODE lab, NTUA](https://www.netmode.ntua.gr/). The code is early and the documentation will change as the project develops. Questions, issues, and contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The project is licensed under the [Apache License 2.0](LICENSE). The default setup is for observing clusters; the optional controller can manage ikhnos agent resources when configured. See the [security policy](SECURITY.md) for vulnerability reports.
+The project is licensed under the [Apache License 2.0](LICENSE). See the [security policy](SECURITY.md) for vulnerability reports.
 
 For development commands and the repository map, see the [developer guide](https://alexandrosst.github.io/ikhnos/docs/contributing/developer-guide). FUSION API examples are in [`examples/fusion`](examples/fusion); the [API reference](https://alexandrosst.github.io/ikhnos/docs/architecture/fusion-api) describes the available requests.
 
