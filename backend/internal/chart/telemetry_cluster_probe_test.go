@@ -456,3 +456,35 @@ func TestTheProberSaysWhatItDoesInItsPodTemplate(t *testing.T) {
 		})
 	}
 }
+
+// The prober and the responder run outside AppArmor (OWAMP signals its own processes, which the runtime's profile refuses on Ubuntu
+// 25.04 and later): the securityContext field from Kubernetes 1.30, the annotation before it, on every container, and the rest of
+// their restrictions kept.
+func TestTheLinkPodsRunOutsideAppArmor(t *testing.T) {
+	r := render(t, append(probeArgs("telemetry.clusterLinks.probe.capacity.enabled=true"), "--kube-version", "1.31.0")...)
+	cs := append(r.deployments["ikhnos-link-prober"].Spec.Template.Spec.Containers, r.daemonsets["ikhnos-link-responder"].Spec.Template.Spec.Containers...)
+	if len(cs) != 3 {
+		t.Fatalf("%d containers, want the prober, owampd and iperf3", len(cs))
+	}
+	for _, c := range cs {
+		if p := c.SecurityContext.AppArmorProfile; p == nil || p.Type != corev1.AppArmorProfileTypeUnconfined {
+			t.Errorf("%s: profile %+v", c.Name, p)
+		}
+		if c.SecurityContext.ReadOnlyRootFilesystem == nil || !*c.SecurityContext.ReadOnlyRootFilesystem || c.SecurityContext.Capabilities == nil {
+			t.Errorf("%s lost its other restrictions", c.Name)
+		}
+	}
+	if _, ok := r.deployments["ikhnos-link-prober"].Spec.Template.Annotations["container.apparmor.security.beta.kubernetes.io/prober"]; ok {
+		t.Error("the annotation as well as the field")
+	}
+
+	old := render(t, append(probeArgs("telemetry.clusterLinks.probe.capacity.enabled=true"), "--kube-version", "1.29.0")...)
+	ra := old.daemonsets["ikhnos-link-responder"].Spec.Template.Annotations
+	pa := old.deployments["ikhnos-link-prober"].Spec.Template.Annotations
+	if ra["container.apparmor.security.beta.kubernetes.io/owampd"] != "unconfined" || ra["container.apparmor.security.beta.kubernetes.io/iperf3"] != "unconfined" || pa["container.apparmor.security.beta.kubernetes.io/prober"] != "unconfined" {
+		t.Errorf("annotations: responder %v, prober %v", ra, pa)
+	}
+	if old.daemonsets["ikhnos-link-responder"].Spec.Template.Spec.Containers[0].SecurityContext.AppArmorProfile != nil {
+		t.Error("the field is set where the cluster does not read it")
+	}
+}

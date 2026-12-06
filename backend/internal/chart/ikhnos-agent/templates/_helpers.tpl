@@ -182,3 +182,23 @@ IfNotPresent
 {{- define "agent.healthEnabled" -}}{{- if (dig "health" "enabled" true .Values.AsMap) -}}true{{- end -}}{{- end -}}
 {{- define "agent.healthPort" -}}{{- dig "health" "port" 8082 .Values.AsMap | int -}}{{- end -}}
 
+
+{{/* The prober and the responder run outside AppArmor. OWAMP runs each test in a process of its own and signals it to start and stop,
+     and the container runtime's profile refuses signals between a container's processes on Ubuntu 25.04 and later (its containers carry
+     the stacked label "cri-containerd.apparmor.d//&unconfined", which the profile's own signal rule does not match): every test would
+     fail and those processes would keep their test ports. Both pods are already outside Pod Security "baseline" for being in the host
+     network, and keep every other restriction. agent.linkAppArmorField is the line for a container's securityContext that Kubernetes
+     1.30 and later read; agent.linkAppArmorAnnotations the annotations older clusters read instead, one per container in .containers. */}}
+{{- define "agent.linkAppArmorField" -}}
+{{- if semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version -}}
+appArmorProfile: {type: Unconfined}
+{{- end -}}
+{{- end -}}
+
+{{- define "agent.linkAppArmorAnnotations" -}}
+{{- if not (semverCompare ">=1.30-0" .root.Capabilities.KubeVersion.Version) -}}
+{{- range .containers }}
+container.apparmor.security.beta.kubernetes.io/{{ . }}: unconfined
+{{- end -}}
+{{- end -}}
+{{- end -}}

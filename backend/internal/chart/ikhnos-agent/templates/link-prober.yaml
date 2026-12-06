@@ -87,6 +87,7 @@ spec:
         {{- $capDict := dict "port" $cap.port "idle" $cap.server.idleTimeout "limit" (toString $cap.server.bitrateLimit) "auth" $cap.auth.existingSecret }}
         {{- if $auto }}{{- $_ := set $capDict "auto" (include "agent.linkIperfSecretRevision" .) }}{{- end }}
         checksum/config: {{ toJson (dict "ports" $probe.responder.testPorts "from" $probe.responder.allowFrom "capacity" (ternary $capDict (dict) $cap.enabled)) | sha256sum }}
+        {{- include "agent.linkAppArmorAnnotations" (dict "root" . "containers" (ternary (list "owampd" "iperf3") (list "owampd") $cap.enabled)) | nindent 8 }}
         {{- include "agent.meshOptOutAnnotations" . | nindent 8 }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -114,6 +115,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+            {{- with include "agent.linkAppArmorField" $ }}
+            {{- . | nindent 12 }}
+            {{- end }}
           ports:
             - {name: owamp, containerPort: {{ $probe.responder.port }}, protocol: TCP}
           readinessProbe:
@@ -150,6 +154,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+            {{- with include "agent.linkAppArmorField" $ }}
+            {{- . | nindent 12 }}
+            {{- end }}
           ports:
             - {name: iperf3, containerPort: {{ $cap.port }}, protocol: TCP}
           # No readiness probe on the port: with no pair asking this cluster to serve tests, no server runs, and that is not a fault.
@@ -185,6 +192,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+            {{- with include "agent.linkAppArmorField" $ }}
+            {{- . | nindent 12 }}
+            {{- end }}
           ports:
             - {name: iperf3, containerPort: {{ $cap.port }}, protocol: TCP}
           readinessProbe:
@@ -274,6 +284,7 @@ spec:
         checksum/link-peers-secret: {{ include "agent.linkPeersSecretRevision" . }}
         {{- /* What this prober does, for the controller to copy into the release's status (the agent cannot see its own chart's values): the Telemetry panel starts from it. */}}
         ikhnos.io/link-features: {{ ternary "probe,throughput" "probe" $cap.enabled | quote }}
+        {{- include "agent.linkAppArmorAnnotations" (dict "root" . "containers" (list "prober")) | nindent 8 }}
         {{- include "agent.meshOptOutAnnotations" . | nindent 8 }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -299,6 +310,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+            {{- with include "agent.linkAppArmorField" $ }}
+            {{- . | nindent 12 }}
+            {{- end }}
           env:
             # In the host network this is the node's address, so the metrics port is not served on every interface of the node.
             - name: POD_IP
