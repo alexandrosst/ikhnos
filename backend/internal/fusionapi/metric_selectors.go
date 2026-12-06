@@ -30,8 +30,8 @@ func (f MetricFilter) matchersIn(p placeSet) ([]string, error) {
 		m = append(m, lblName+"=~"+quote(f.NameRegex))
 	default:
 		m = append(m, lblName+`=~".+"`)
-		if f.NoBuckets {
-			m = append(m, lblName+`!~".+_bucket"`)
+		if f.NoBookkeeping {
+			m = append(m, lblName+`!~".+_bucket"`, lblName+`!="target_info"`)
 		}
 	}
 	if cm := metricNameMatcher(f.Categories); cm != "" {

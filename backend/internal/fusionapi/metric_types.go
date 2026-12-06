@@ -50,8 +50,11 @@ type MetricFilter struct {
 	// mostly one per replica, each labelled with its pod; this holds the view to the pod a span ran in, while keeping the
 	// series a service reports without a pod label.
 	PodOrNone string `json:"podOrNone,omitempty"`
-	// NoBuckets leaves out the series named *_bucket when no name or name pattern is given. Prometheus sorts a range query's
-	// series by their labels, the metric name first, before it cuts them to the limit; one histogram's buckets (one series
-	// per le, per label set) would otherwise fill the whole limit and leave every other metric out.
-	NoBuckets bool `json:"noBuckets,omitempty"`
+	// NoBookkeeping leaves out, when no name or name pattern is given, the series that are not a reading of their own:
+	// a histogram's *_bucket series and Prometheus' target_info. Prometheus sorts a range query's series by their labels,
+	// the metric name first, before it cuts them to the limit; one histogram's buckets (one series per le, per label set)
+	// would otherwise fill the whole limit and leave every other metric out. target_info is the series Prometheus' OTLP
+	// receiver writes, value 1, to hold a resource's attributes: every resource with a service name has one per sender
+	// (a pod's own metrics and the kubelet's about it are two), and each would take a place among a pod's series.
+	NoBookkeeping bool `json:"noBookkeeping,omitempty"`
 }

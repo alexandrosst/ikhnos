@@ -63,6 +63,35 @@ func TestTheDefaultMetricViewLeavesTheBucketsOut(t *testing.T) {
 	}
 }
 
+// Prometheus' target_info (value 1, the resource's attributes) is not one of a pod's readings: the default view leaves it out
+// rather than give it a place among max_series, once per sender of the pod's metrics. A metric= that names it gets it.
+func TestTheDefaultMetricViewLeavesTargetInfoOut(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, tempoTraceOf(testRes{"web", "shop", "web-0", "n1", "cl-1"}))
+	}
+	st := &promStore{}
+	for _, name := range []string{"target_info", "k8s_pod_memory_working_set_bytes"} {
+		st.series = append(st.series, lbl("__name__", name, "job", "web", "k8s_namespace_name", "shop", "k8s_pod_name", "web-0", "ikhnos_cluster_id", "cl-1"))
+	}
+	f.prom = st.handler(t)
+	opts := FuseOptions{Metrics: true}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := namesOf(got.Resources[0]); !slices.Equal(names, []string{"k8s_pod_memory_working_set_bytes"}) {
+		t.Fatalf("the default view carries %v", names)
+	}
+	opts.MetricRegex = "target_info"
+	if got, err = f.client().FuseTrace(context.Background(), AllSignals(), traceHex, opts); err != nil {
+		t.Fatal(err)
+	}
+	if names := namesOf(got.Resources[0]); !slices.Equal(names, []string{"target_info"}) {
+		t.Fatalf("metric=target_info carries %v", names)
+	}
+}
+
 // The app view of a resource is held to its pod: another replica's series of the same service are not about the pod the
 // spans ran in. A series of the service that names no pod is kept. Read at once with another resource and one by one alike.
 func TestTheAppViewIsHeldToTheResourcesPod(t *testing.T) {
