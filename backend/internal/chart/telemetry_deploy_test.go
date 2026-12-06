@@ -438,8 +438,8 @@ func TestBundledScrapeJobsOnlyWatchTheirOwnPods(t *testing.T) {
 		job := j.(map[string]any)
 		name := job["job_name"].(string)
 		sds, _ := job["kubernetes_sd_configs"].([]any)
-		if len(sds) == 0 {
-			t.Errorf("%s: no kubernetes_sd_configs (job %v): it discovers pods by whatever static target it was given", name, job)
+		if len(sds) != 1 {
+			t.Errorf("%s: kubernetes_sd_configs = %v, want exactly one (none discovers pods by whatever static target it was given)", name, sds)
 			continue
 		}
 		sd := sds[0].(map[string]any)
@@ -449,8 +449,8 @@ func TestBundledScrapeJobsOnlyWatchTheirOwnPods(t *testing.T) {
 			t.Errorf("%s: service discovery namespaces = %v, want only the release namespace", name, ns)
 		}
 		sels, _ := sd["selectors"].([]any)
-		if len(sels) == 0 {
-			t.Errorf("%s: service discovery has no selector, so it lists every pod of the namespace", name)
+		if len(sels) != 1 {
+			t.Errorf("%s: service discovery selectors = %v, want exactly one (with none it lists every pod of the namespace)", name, sels)
 			continue
 		}
 		sel := sels[0].(map[string]any)

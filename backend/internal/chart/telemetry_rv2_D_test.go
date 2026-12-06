@@ -38,8 +38,8 @@ func dcgmPod(t *testing.T, args ...string) corev1.PodSpec {
 	return ds.Spec.Template.Spec
 }
 
-// dcgm-exporter needs neither a token nor any permission. A ServiceAccount of its own (instead of the namespace's "default")
-// keeps the namespace's "default" account out of it.
+// dcgm-exporter needs neither a token nor any permission. A ServiceAccount of its own (instead of the namespace's "default", which RKE2's
+// CIS profile also locks down) is the identity an SCC or any other policy can be granted to.
 func TestDcgmHasItsOwnPermissionlessServiceAccount(t *testing.T) {
 	r := render(t, accelOn...)
 	pod := r.daemonsets["ikhnos-telemetry-dcgm"].Spec.Template.Spec
@@ -64,7 +64,7 @@ func TestDcgmHasItsOwnPermissionlessServiceAccount(t *testing.T) {
 		}
 	}
 	// and nothing is rendered when it is not bundled
-	for name, args := range map[string][]string{"off": nil, "existing": accelOperator} {
+	for name, args := range map[string][]string{"off": nil, "existing": accelOperator, "other telemetry on": {"--set", "telemetry.kubernetesState.metrics.enabled=true"}} {
 		if _, ok := render(t, append([]string{"--set", "telemetry.export.otlp.endpoint=x:4317"}, args...)...).serviceaccounts["ikhnos-agent-dcgm"]; ok {
 			t.Errorf("%s: ServiceAccount ikhnos-agent-dcgm rendered without a bundled exporter", name)
 		}

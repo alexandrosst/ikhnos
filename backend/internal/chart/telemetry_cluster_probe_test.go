@@ -240,13 +240,6 @@ func TestTheProbeIsScrapedAndPermittedThroughTheNetworkPolicies(t *testing.T) {
 	}
 }
 
-func TestThePreflightNamesTheResponderWhereHostAccessIsRefused(t *testing.T) {
-	out, err := helmTemplate(t, probeArgs("preflight.assumeEnforce=baseline")...)
-	if err == nil || !strings.Contains(out, "the link responder") {
-		t.Fatalf("a namespace that refuses host networking was not warned about the responder (err %v):\n%s", err, out)
-	}
-}
-
 func TestTheRouteTraceIntervalReachesTheProberAndCanBeSwitchedOff(t *testing.T) {
 	env := func(args ...string) map[string]string {
 		out := map[string]string{}

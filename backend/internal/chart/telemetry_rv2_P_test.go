@@ -175,34 +175,6 @@ func TestHostAccessListIsExactlyThePodsPodSecurityRefuses(t *testing.T) {
 	}
 }
 
-// dcgm-exporter has its own ServiceAccount: an SCC (or any policy) is granted to an identity, and the namespace's shared `default`
-// one - which RKE2's CIS profile also locks down - is not the thing to hand privileges to. It keeps no token and no RBAC.
-func TestDcgmHasItsOwnTokenlessServiceAccount(t *testing.T) {
-	r := render(t, withTel("--set", "telemetry.accelerators.metrics.enabled=true")...)
-	ps := podNamed(t, r, "ikhnos-telemetry-dcgm")
-	if ps.ServiceAccountName != "ikhnos-agent-dcgm" {
-		t.Fatalf("dcgm-exporter runs as %q, want ikhnos-agent-dcgm", ps.ServiceAccountName)
-	}
-	if ps.AutomountServiceAccountToken == nil || *ps.AutomountServiceAccountToken {
-		t.Errorf("dcgm-exporter must not mount a token")
-	}
-	sa, ok := r.serviceaccounts["ikhnos-agent-dcgm"]
-	if !ok || sa.AutomountServiceAccountToken == nil || *sa.AutomountServiceAccountToken {
-		t.Errorf("ServiceAccount ikhnos-agent-dcgm missing or mounting a token: %+v", sa)
-	}
-	for n, b := range r.clusterrolebindings {
-		for _, s := range b.Subjects {
-			if s.Name == "ikhnos-agent-dcgm" {
-				t.Errorf("ClusterRoleBinding %s binds dcgm-exporter's account: it needs no API access", n)
-			}
-		}
-	}
-	// and nothing is rendered for it when it is not bundled
-	if _, ok := render(t, withTel("--set", "telemetry.kubernetesState.metrics.enabled=true")...).serviceaccounts["ikhnos-agent-dcgm"]; ok {
-		t.Errorf("the dcgm ServiceAccount is rendered without dcgm-exporter")
-	}
-}
-
 // What typical admission policies check, on every container of every telemetry workload (and the agent): AKS Deployment Safeguards
 // (learn.microsoft.com/azure/aks/deployment-safeguards: resource requests, BOTH liveness and readiness probes, no `latest`
 // image tag), Kyverno/Gatekeeper's usual "require requests and limits", "disallow latest tag", "disallow privilege escalation",

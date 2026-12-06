@@ -270,28 +270,6 @@ func TestClusterConfigDefinesOnlyProcessorsAPipelineUses(t *testing.T) {
 	}
 }
 
-// Both bundled scrape jobs used an unrestricted pod role: one extra watch on every pod in the cluster each, only to
-// discard nearly all of them with a relabel rule. The API server can do the selecting (as the scrapeTargets job does).
-func TestBundledScrapeJobsOnlyDiscoverTheirOwnPods(t *testing.T) {
-	_, cfg := clusterCfg(t, "--set", "telemetry.energy.metrics.enabled=true", "--set", "telemetry.accelerators.metrics.enabled=true")
-	for job, name := range map[string]string{"kepler": "ikhnos-telemetry-kepler", "dcgm-exporter": "ikhnos-telemetry-dcgm"} {
-		j := scrapeJob(t, cfg, "prometheus/infra", job)
-		sd, _ := j["kubernetes_sd_configs"].([]any)
-		if len(sd) != 1 {
-			t.Fatalf("%s: kubernetes_sd_configs = %v", job, sd)
-		}
-		c := sd[0].(map[string]any)
-		ns, _ := c["namespaces"].(map[string]any)
-		if names, _ := ns["names"].([]any); len(names) != 1 || names[0] != "default" {
-			t.Errorf("%s discovers pods outside the release namespace: %v", job, c["namespaces"])
-		}
-		sel, _ := c["selectors"].([]any)
-		if len(sel) != 1 || !strings.HasPrefix(fmt.Sprint(sel[0].(map[string]any)["label"]), "app.kubernetes.io/name="+name) {
-			t.Errorf("%s has no server-side label selector for its own pods: %v", job, c["selectors"])
-		}
-	}
-}
-
 // telemetry.accelerators.metrics.interval was documented and never read: every scrape ran at Prometheus' default minute.
 func TestAcceleratorsIntervalIsUsedByItsScrapeJobs(t *testing.T) {
 	for _, src := range []string{"bundle-dcgm", "existing"} {
