@@ -1,0 +1,177 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"ikhnos/internal/fusionapi"
+)
+
+// The lists, as a limited caller sees them. Tempo gives a matched span only the attributes the query names, so a search that did not
+// ask for the service said nothing of which services its traces touch; a caller limited to namespaces or clusters then had a list of
+// services none of which had traces. A caller limited to many namespaces makes a search longer than Tempo parses in one query, and one
+// limited to a namespace with nothing in it must get an empty list, not an error or a warning.
+func checkLists(t *testing.T, ctx context.Context, c *fusionapi.Client, s sent, window fusionapi.TimeRange) {
+	signals := func(sc fusionapi.Scope) map[string][]fusionapi.Signal {
+		t.Helper()
+		apps, _, warnings, err := c.Applications(ctx, sc, window)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]fusionapi.Signal{}
+		for _, a := range apps {
+			out[a.Name] = a.Signals
+		}
+		if len(warnings) > 0 && len(out) == 0 {
+			t.Errorf("an empty list with warnings: %v", warnings)
+		}
+		return out
+	}
+	hasTraces := func(sigs []fusionapi.Signal) bool {
+		return slices.Contains(sigs, fusionapi.Signal(fusionapi.SignalTraces))
+	}
+
+	all := signals(fusionapi.AllSignals())
+	if !hasTraces(all["frontend"]) || !hasTraces(all["checkout"]) {
+		t.Errorf("the services and their signals: %v", all)
+	}
+	shop := fusionapi.AllSignals()
+	shop.Namespaces = []string{"shop"}
+	if got := signals(shop); !hasTraces(got["frontend"]) || got["checkout"] != nil {
+		t.Errorf("a shop-only caller's services: %v, want the frontend, with its traces, and not checkout", got)
+	}
+	cluster := fusionapi.AllSignals()
+	cluster.Clusters = []string{clusterID}
+	if got := signals(cluster); !hasTraces(got["frontend"]) || !hasTraces(got["checkout"]) {
+		t.Errorf("a caller limited to the cluster: %v, want both services with their traces", got)
+	}
+
+	// A search not filtered on a service still says which services its traces touch.
+	hits, _, err := c.SearchTraces(ctx, fusionapi.AllSignals(), fusionapi.TraceFilter{}, window, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, h := range hits {
+		if h.TraceID == s.traceID {
+			found = true
+			if !slices.Equal(h.Services, []string{"checkout", "frontend"}) {
+				t.Errorf("the trace's hit names services %v, want checkout and frontend", h.Services)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("an unfiltered search did not find the trace: %+v", hits)
+	}
+
+	many := fusionapi.AllSignals()
+	for i := range 49 {
+		many.Namespaces = append(many.Namespaces, fmt.Sprintf("a-rather-long-namespace-name-%03d", i))
+	}
+	many.Namespaces = append(many.Namespaces, "shop")
+	hits, _, err = c.SearchTraces(ctx, many, fusionapi.TraceFilter{}, window, 20)
+	if err != nil || !slices.ContainsFunc(hits, func(h fusionapi.TraceSummary) bool { return h.TraceID == s.traceID }) {
+		t.Errorf("a search over fifty namespaces: %v, %+v", err, hits)
+	}
+	if got := signals(many); !hasTraces(got["frontend"]) {
+		t.Errorf("services over fifty namespaces: %v", got)
+	}
+
+	nowhere := fusionapi.AllSignals()
+	nowhere.Namespaces = []string{"nothing-runs-here"}
+	apps, _, warnings, err := c.Applications(ctx, nowhere, window)
+	if err != nil || len(apps) != 0 || len(warnings) != 0 {
+		t.Errorf("a namespace with nothing in it: %v, %v, warnings %v", err, apps, warnings)
+	}
+}
+
+// Every query of the shipped Grafana dashboards, run against the store it names with the dashboard's variables at "everything", is one
+// the store accepts. An empty answer is fine: this telemetry has no link or cluster-state metrics.
+func checkDashboards(t *testing.T, st *stack) {
+	dashboards := renderChart(t).configs[release+"-grafana-dashboards"]
+	if len(dashboards) == 0 {
+		t.Fatal("the chart rendered no dashboards")
+	}
+	type panel struct {
+		Title      string
+		Datasource struct{ UID string } `json:"datasource"`
+		Targets    []struct {
+			Expr, Query string
+			Datasource  struct{ UID string } `json:"datasource"`
+		}
+		Panels []panel
+	}
+	var walk func([]panel, func(panel))
+	walk = func(ps []panel, f func(panel)) {
+		for _, p := range ps {
+			f(p)
+			walk(p.Panels, f)
+		}
+	}
+	builtins := regexp.MustCompile(`\$__rate_interval|\$__interval|\$__range|\$\{__range\}|\$\{__rate_interval\}|\$\{__interval\}|\$__auto`)
+	quoted := regexp.MustCompile(`\$\{\w+:doublequote\}`)
+	variables := regexp.MustCompile(`\$\{\w+(:\w+)?\}|\$\w+`)
+	traceqlMetrics := regexp.MustCompile(`\|\s*(rate|count_over_time|quantile_over_time|histogram_over_time|avg_over_time|sum_over_time|max_over_time|min_over_time)\(`)
+	now := time.Now().Unix()
+	from, to := strconv.FormatInt(now-3600, 10), strconv.FormatInt(now, 10)
+	queries := 0
+	for name, raw := range dashboards {
+		var dash struct{ Panels []panel }
+		if err := json.Unmarshal([]byte(raw), &dash); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		walk(dash.Panels, func(p panel) {
+			for _, tg := range p.Targets {
+				q := tg.Expr
+				if q == "" {
+					q = tg.Query
+				}
+				if q == "" {
+					continue
+				}
+				queries++
+				q = variables.ReplaceAllString(quoted.ReplaceAllString(builtins.ReplaceAllString(q, "5m"), `".+"`), ".+")
+				ds := tg.Datasource.UID
+				if ds == "" {
+					ds = p.Datasource.UID
+				}
+				var u string
+				switch {
+				case strings.HasSuffix(ds, "metrics"):
+					u = st.prometheus + "/api/v1/query?" + url.Values{"query": {q}}.Encode()
+				case strings.HasSuffix(ds, "logs"):
+					u = st.loki + "/loki/api/v1/query_range?" + url.Values{"query": {q}, "limit": {"1"}, "start": {from}, "end": {to}}.Encode()
+				case strings.HasSuffix(ds, "traces") && traceqlMetrics.MatchString(q):
+					u = st.tempo + "/api/metrics/query_range?" + url.Values{"q": {q}, "start": {from}, "end": {to}, "step": {"60s"}}.Encode()
+				case strings.HasSuffix(ds, "traces"):
+					u = st.tempo + "/api/search?" + url.Values{"q": {q}, "limit": {"1"}}.Encode()
+				default:
+					t.Errorf("%s: panel %q uses data source %q", name, p.Title, ds)
+					continue
+				}
+				r, err := http.Get(u)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, _ := io.ReadAll(io.LimitReader(r.Body, 2000))
+				r.Body.Close()
+				if r.StatusCode != http.StatusOK {
+					t.Errorf("%s: panel %q: %s refused\n  %s\n  %s", name, p.Title, ds, q, b)
+				}
+			}
+		})
+	}
+	t.Logf("%d dashboard queries checked", queries)
+}

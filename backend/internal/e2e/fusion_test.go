@@ -324,4 +324,6 @@ func TestFusionEndToEnd(t *testing.T) {
 	t.Run("application", func(t *testing.T) { checkApplication(t, ctx, c, s, window) })
 	t.Run("search", func(t *testing.T) { checkSearch(t, ctx, c, s, window) })
 	t.Run("traffic", func(t *testing.T) { checkTraffic(t, ctx, c, conn) })
+	t.Run("lists", func(t *testing.T) { checkLists(t, ctx, c, s, window) })
+	t.Run("dashboards", func(t *testing.T) { checkDashboards(t, st) })
 }

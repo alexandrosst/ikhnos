@@ -38,10 +38,10 @@ go test -race ./...
 
 `scripts/ci-local.sh` runs what CI runs with the tools CI uses. A plain `go test ./...` on a machine with another Helm than the one CI installs (`.github/workflows/ci.yml` names it), or without the pinned OpenTelemetry collector, gives a different answer from CI: a chart test that fails only on an older Helm, and the tests that run the real collector skipping without a word. The script reads those versions from the workflow and the chart, fetches them into `~/.cache/ikhnos-ci`, checks the collector against the workflow's checksum, and then builds, vets and tests (`backend`), or lints, builds and runs the unit and component tests (`frontend`). `RACE=1` adds the race detector, `PKGS=./internal/chart` narrows the Go packages, `E2E=1` adds the browser tests, and `IKHNOS_TEST_NEO4J` (a Neo4j like the one CI starts) makes the graph tests run. It says what it could not provide instead of letting a skip pass for a run.
 
-FUSION has one more test, which neither CI nor the script runs: it starts Prometheus, Loki, Tempo and the central gateway in Docker, from the images the FUSION chart pins and with the configuration it renders, sends them telemetry through the gateway over mTLS, and reads it back through the data API as an administrator and as limited tokens; it also runs every query of the shipped Grafana dashboards against the stores. Run it before changing an image the FUSION chart pins, or how the chart configures one (it needs Docker and Helm, and takes a minute or two):
+FUSION has an end-to-end test of its own (`backend/internal/e2e`, the "FUSION end to end" CI job): it runs the central gateway, Prometheus, Loki and Tempo from the binaries of the versions the FUSION chart pins, with the configuration the chart renders, sends them telemetry over mTLS and reads it back through the FUSION API's client, including as callers limited to namespaces and clusters, and runs every query of the shipped Grafana dashboards against the stores. It is where a change of a pinned version, or of how the chart configures a store, shows what it breaks. To run it locally, point it at those four binaries:
 
 ```sh
-cd backend && IKHNOS_FUSION_LIVE=1 go test ./internal/server -run TestFusionAgainstTheRealStores -v
+cd backend && IKHNOS_OTELCOL=... IKHNOS_PROMETHEUS=... IKHNOS_LOKI=... IKHNOS_TEMPO=... go test -tags e2e ./internal/e2e -v
 ```
 
 ## Pull requests
