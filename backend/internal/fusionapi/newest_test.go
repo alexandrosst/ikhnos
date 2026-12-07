@@ -35,7 +35,7 @@ func TestTheNewestLogLineAndTraceAreAskedForOneEach(t *testing.T) {
 	if err != nil || !ok || !got.Equal(start) {
 		t.Fatalf("trace: %v %v %v", got, ok, err)
 	}
-	if q := f.last("/api/search"); q.Get("limit") != "21" || q.Get("q") != "{ true }" {
+	if q := f.last("/api/search"); q.Get("limit") != "21" || q.Get("q") != "{ true } | select(resource.service.name) with (most_recent=true)" {
 		t.Errorf("asked Tempo for %v", q)
 	}
 }

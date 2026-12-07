@@ -11,7 +11,8 @@ import (
 
 // TraceSummary is one hit of a trace search.
 type TraceSummary struct {
-	TraceID     string    `json:"traceId"`
+	TraceID string `json:"traceId"`
+	// RootService and RootName are the service and the name of the trace's root span, absent when that span is not known (yet).
 	RootService string    `json:"rootService,omitempty"`
 	RootName    string    `json:"rootName,omitempty"`
 	Start       time.Time `json:"start"`
@@ -24,6 +25,10 @@ type TraceSummary struct {
 type tempoSearch struct {
 	Traces []tempoHit `json:"traces"`
 }
+
+// tempoNoRoot is what Tempo puts in place of the root's service while the trace's root span is not among what it has read (in a block
+// still being written, or not sent yet). It is not a service: the answer leaves the root out, which is how it says "not known".
+const tempoNoRoot = "<root span not yet received>"
 
 type tempoHit struct {
 	TraceID    string         `json:"traceID"`
@@ -72,7 +77,7 @@ func (c *Client) SearchTraces(ctx context.Context, s Scope, f TraceFilter, tr Ti
 	var hits []tempoHit
 	at := map[string]int{}
 	for _, q := range qs {
-		got, err := c.tempoHits(ctx, q, tr, limit)
+		got, err := c.tempoHits(ctx, q+selectServices, tr, limit)
 		if err != nil {
 			return nil, false, err
 		}
@@ -128,12 +133,14 @@ func (c *Client) tempoSearch(ctx context.Context, s Scope, q string, tr TimeRang
 	return summarize(s, hits, limit)
 }
 
-// tempoHits asks Tempo for the newest limit+1 traces the query finds in the range (one more: see MetricNames).
+// tempoHits asks Tempo for the newest limit+1 traces the query finds in the range (one more: see MetricNames). A caller's own TraceQL with
+// hints of its own is sent as written, and so is one too long to take the hint: Tempo then picks which traces it answers with.
 func (c *Client) tempoHits(ctx context.Context, q string, tr TimeRange, limit int) ([]tempoHit, error) {
 	var res tempoSearch
+	// The hint, not a parameter, is what makes the limit take the newest traces (mostRecentHint); else it takes an arbitrary part of the
+	// range, and "newest first" is only the order of what it took.
 	if err := c.get(ctx, storeTempo, c.Tempo, "/api/search", url.Values{
-		"q": {q}, "start": {unixSec(tr.From)}, "end": {unixSec(tr.To)}, "limit": {strconv.Itoa(limit + 1)}, "spss": {"20"},
-		"most_recent": {"true"}, // else the limit takes an arbitrary part of the range, and "newest first" is only the order of what it took
+		"q": {newestFirst(q)}, "start": {unixSec(tr.From)}, "end": {unixSec(tr.To)}, "limit": {strconv.Itoa(limit + 1)}, "spss": {"20"},
 	}, nil, &res); err != nil {
 		return nil, err
 	}
@@ -189,7 +196,7 @@ func summarize(s Scope, hits []tempoHit, limit int) ([]TraceSummary, bool, error
 		sum.Services = distinctSorted(sum.Services)
 		// The root of a trace may belong to a namespace this Scope cannot see, and Tempo does not say which; only what
 		// matched is its to know, so a limited caller is never told the root's service or name.
-		if !restricted {
+		if !restricted && t.RootSvc != tempoNoRoot {
 			sum.RootService, sum.RootName = t.RootSvc, t.RootName
 		} else if !first.IsZero() {
 			// Likewise the trace's own start and length cover spans outside the Scope; give the matched spans' extent.

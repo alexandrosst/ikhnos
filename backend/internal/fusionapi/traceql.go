@@ -1,6 +1,7 @@
 package fusionapi
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -91,6 +92,31 @@ func (f TraceFilter) traceConds(s Scope) ([]string, error) {
 // buffer is never read twice, so a longer one is asked as several (traceQLs).
 const maxTraceQL = 1024
 
+// mostRecentHint makes Tempo's search answer with the newest traces of the range. Without it Tempo stops at the first `limit` traces it
+// finds, in whichever block it reads first, so a search over the last hour can answer with traces from its first minutes while newer ones
+// keep arriving. It is a TraceQL hint (Tempo 2.5 and later), not a parameter of the search: a `most_recent` parameter is ignored.
+const mostRecentHint = " with (most_recent=true)"
+
+// selectServices has Tempo give the service of every span a search matched. Tempo returns with a matched span only the attributes the
+// query names, so without it a search that does not filter on the service says nothing of which services its traces touch (a trace's
+// serviceStats would, but they count every span of the trace, including those a limited caller may not see).
+var selectServices = " | select(resource." + attrService + ")"
+
+// maxBuiltTraceQL is how long a query built here may be, so that it is still at most maxTraceQL with selectServices and mostRecentHint
+// after it.
+var maxBuiltTraceQL = maxTraceQL - len(selectServices) - len(mostRecentHint)
+
+// hasHints says whether a TraceQL query already ends with hints of its own (`with (...)`), after which another cannot be added.
+var hasHints = regexp.MustCompile(`(?i)\bwith\s*\([^()]*\)\s*$`)
+
+// newestFirst is q asking for the newest traces (mostRecentHint), unless it carries hints of its own or would be too long for Tempo with it.
+func newestFirst(q string) string {
+	if hasHints.MatchString(q) || len(q)+len(mostRecentHint) > maxTraceQL {
+		return q
+	}
+	return q + mostRecentHint
+}
+
 // maxTraceQueries bounds how many queries one search may become. An application's places are bounded (maxFocusPlaces, and
 // MaxTokenPlaces for a caller limited to applications), so this is only reached by places with very long lists of names.
 const maxTraceQueries = 24
@@ -101,7 +127,7 @@ const maxTraceQueries = 24
 // for one query is halved into two alternatives; then as many alternatives go into each query as fit.
 func (f TraceFilter) traceQLs(s Scope) ([]string, error) {
 	q, err := f.traceQL(s)
-	if err != nil || len(q) <= maxTraceQL {
+	if err != nil || len(q) <= maxBuiltTraceQL {
 		return []string{q}, err
 	}
 	base, err := f.traceConds(s)
@@ -118,11 +144,11 @@ func (f TraceFilter) traceQLs(s Scope) ([]string, error) {
 		}
 		return traceQuery(append(slices.Clone(base), "("+traceSyntax.either(cs)+")"))
 	}
-	tooLong := badRequest("this search is too long for Tempo to read (it cannot parse a query over %d bytes): narrow it to fewer services or places", maxTraceQL)
+	tooLong := badRequest("this search is too long for Tempo to read (it cannot parse a query over %d bytes): narrow it to fewer services or places", maxBuiltTraceQL)
 	var alts []traceAlt
 	var fit func(a traceAlt) error
 	fit = func(a traceAlt) error {
-		if len(render([]traceAlt{a})) <= maxTraceQL {
+		if len(render([]traceAlt{a})) <= maxBuiltTraceQL {
 			alts = append(alts, a)
 			return nil
 		}
@@ -143,7 +169,7 @@ func (f TraceFilter) traceQLs(s Scope) ([]string, error) {
 	var out []string
 	for i := 0; i < len(alts); {
 		n := 1
-		for i+n < len(alts) && len(render(alts[i:i+n+1])) <= maxTraceQL {
+		for i+n < len(alts) && len(render(alts[i:i+n+1])) <= maxBuiltTraceQL {
 			n++
 		}
 		out = append(out, render(alts[i:i+n]))

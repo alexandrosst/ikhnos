@@ -35,7 +35,7 @@ func TestALongSearchIsAskedAsSeveralQueriesTempoCanParse(t *testing.T) {
 		t.Fatalf("%d queries, %v", len(qs), err)
 	}
 	for _, q := range qs {
-		if len(q) > maxTraceQL || !strings.HasPrefix(q, "{ status = error && ") {
+		if len(q+selectServices+mostRecentHint) > maxTraceQL || !strings.HasPrefix(q, "{ status = error && ") {
 			t.Fatalf("%d bytes, or the filter's own conditions left out: %s", len(q), q)
 		}
 	}
@@ -72,7 +72,7 @@ func TestAPlaceWithTooManyNamesForOneQueryIsHalved(t *testing.T) {
 	}
 	all := strings.Join(qs, "\n")
 	for _, q := range qs {
-		if len(q) > maxTraceQL || !strings.Contains(q, `resource.k8s.namespace.name = "shop" && resource.ikhnos.cluster.id = "c1"`) {
+		if len(q+selectServices+mostRecentHint) > maxTraceQL || !strings.Contains(q, `resource.k8s.namespace.name = "shop" && resource.ikhnos.cluster.id = "c1"`) {
 			t.Fatalf("%d bytes, or a part of the names asked outside their place: %s", len(q), q)
 		}
 	}

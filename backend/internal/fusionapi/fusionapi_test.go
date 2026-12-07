@@ -394,6 +394,11 @@ func TestTraceSearchBuildsScopedTraceQLAndHidesTheRoot(t *testing.T) {
 			t.Fatalf("TraceQL %s lacks %s", q, want)
 		}
 	}
+	// Tempo gives a matched span only the attributes the query names: the service is asked for, or a search not filtered on it would
+	// say nothing of the services its traces touch (and a limited caller's list of services would have no traces in it).
+	if !strings.HasSuffix(q, " } | select(resource.service.name) with (most_recent=true)") {
+		t.Fatalf("TraceQL %s does not select the service", q)
+	}
 	if strings.Contains(q, "traceDuration") {
 		t.Fatalf("a limited scope's threshold is on the whole trace, which reaches spans it may not see, so it can be used to measure them: %s", q)
 	}
@@ -405,7 +410,7 @@ func TestTraceSearchBuildsScopedTraceQLAndHidesTheRoot(t *testing.T) {
 		t.Fatalf("a limited scope's extent = %v %v", got[0].Start, got[0].DurationMs)
 	}
 	full, _, err := c.SearchTraces(ctx, AllSignals(), TraceFilter{}, rangeAll, 20)
-	if err != nil || full[0].RootService != "gateway" || full[0].DurationMs != 120 || f.last("/api/search").Get("q") != "{ true }" {
+	if err != nil || full[0].RootService != "gateway" || full[0].DurationMs != 120 || f.last("/api/search").Get("q") != "{ true } | select(resource.service.name) with (most_recent=true)" {
 		t.Fatalf("%+v %v %q", full, err, f.last("/api/search").Get("q"))
 	}
 	var e *Error
@@ -873,7 +878,7 @@ func TestAThresholdOnDurationIsOnTheWholeTraceOnlyForACallerWithNoLimit(t *testi
 	if _, _, err := c.SearchTraces(context.Background(), AllSignals(), TraceFilter{MinDuration: time.Second, MaxDuration: time.Minute}, rangeAll, 20); err != nil {
 		t.Fatal(err)
 	}
-	if q := f.last("/api/search").Get("q"); q != "{ traceDuration >= 1s && traceDuration <= 1m0s }" {
+	if q := f.last("/api/search").Get("q"); q != "{ traceDuration >= 1s && traceDuration <= 1m0s } | select(resource.service.name) with (most_recent=true)" {
 		t.Fatalf("no limit: %s", q)
 	}
 	if _, _, err := c.SearchTraces(context.Background(), limited, TraceFilter{MinDuration: time.Second, MaxDuration: time.Minute}, rangeAll, 20); err != nil {
@@ -1043,8 +1048,42 @@ func TestTracesAreListedNewestFirstAndTheStoreIsAskedForTheNewest(t *testing.T) 
 	if strings.Join(ids, "") != "321" {
 		t.Fatalf("order %v", ids)
 	}
-	if f.last("/api/search").Get("most_recent") != "true" {
-		t.Fatalf("the store was not asked for the newest: %v", f.last("/api/search"))
+	// Tempo takes "the newest" as a hint at the end of the query; a most_recent parameter it ignores, and then answers with whichever
+	// traces it finds first, which can be the oldest of the range.
+	if q := f.last("/api/search"); !strings.HasSuffix(q.Get("q"), " with (most_recent=true)") || q.Has("most_recent") {
+		t.Fatalf("the store was not asked for the newest: %v", q)
+	}
+}
+
+// Tempo names the root "<root span not yet received>" while it has not read the root span: that is not a service, so the root is left out.
+func TestARootNotYetReceivedIsNotAService(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"traces": []any{map[string]any{"traceID": traceHex, "rootServiceName": "<root span not yet received>", "startTimeUnixNano": "1791200000000000000"}}})
+	}
+	got, _, err := f.client().SearchTraces(context.Background(), AllSignals(), TraceFilter{}, rangeAll, 20)
+	if err != nil || len(got) != 1 || got[0].RootService != "" || got[0].RootName != "" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A caller's own TraceQL keeps the hints it has, and one too long to take the hint is sent as written (Tempo cannot read a longer one).
+func TestARawTraceSearchKeepsItsOwnHints(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"traces": []any{}}) }
+	c := f.client()
+	for q, want := range map[string]string{
+		`{ name = "GET /" }`:                              `{ name = "GET /" } with (most_recent=true)`,
+		`{ name = "GET /" } with (sample=0.1)`:            `{ name = "GET /" } with (sample=0.1)`,
+		`{ name = "GET /" } WITH ( most_recent = false )`: `{ name = "GET /" } WITH ( most_recent = false )`,
+		`{ name = "` + strings.Repeat("a", 1000) + `" }`:  `{ name = "` + strings.Repeat("a", 1000) + `" }`,
+	} {
+		if _, _, err := c.RawTraceSearch(context.Background(), AllSignals(), q, rangeAll, 20); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.last("/api/search").Get("q"); got != want {
+			t.Errorf("%.40q sent as %.80q", q, got)
+		}
 	}
 }
 
