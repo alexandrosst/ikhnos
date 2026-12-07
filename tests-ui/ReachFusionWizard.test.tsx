@@ -11,15 +11,22 @@ const setCluster = vi.fn(async (..._a: unknown[]): Promise<{ clusterId: string }
 const setExposure = vi.fn(async (..._a: unknown[]): Promise<FusionStatus> => ({}) as FusionStatus)
 
 const connFn = () => ({ url: '', org: 'o' })
+// The other clusters: their agents as the topology has them, and as the server reports them to an administrator (with diagnostics).
+let topology: { agents: unknown[]; clusters: unknown[] } = { agents: [], clusters: [] }
+let rawAgents: unknown[] = []
 vi.mock('@/store/server', () => ({
-  useServer: (selector?: (s: { conn: typeof connFn }) => unknown) => {
-    const state = { conn: connFn }
+  useServer: (selector?: (s: { conn: typeof connFn; state: { agents: unknown[] } }) => unknown) => {
+    const state = { conn: connFn, state: { agents: rawAgents } }
     return selector ? selector(state) : state
   },
 }))
+vi.mock('@/store/topology', () => ({ useTopology: () => topology }))
+const startTests = vi.fn(async (_c: unknown, _agent: string, addresses: string[]) => ({ tests: addresses.map((a) => ({ id: a, address: a, state: 'pending', created: '2026-12-07T10:00:00Z' })) }))
+const readTests = vi.fn(async (..._a: unknown[]) => ({ tests: [] as unknown[] }))
+const setAddress = vi.fn(async (..._a: unknown[]) => ({}) as RegionalOperator)
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, operatorAddressCandidates: (...a: unknown[]) => candidates(...a), setServerCluster: (...a: unknown[]) => setCluster(...a), setFusionExposure: (...a: unknown[]) => setExposure(...a) } }
+  return { ...actual, api: { ...actual.api, operatorAddressCandidates: (...a: unknown[]) => candidates(...a), setServerCluster: (...a: unknown[]) => setCluster(...a), setFusionExposure: (...a: unknown[]) => setExposure(...a), startAddressTests: (...a: unknown[]) => startTests(...(a as [unknown, string, string[]])), addressTests: (...a: unknown[]) => readTests(...a), setOperatorAddress: (...a: unknown[]) => setAddress(...a) } }
 })
 
 const op = { id: 'op-central', name: 'Central (FUSION)' } as RegionalOperator
@@ -30,6 +37,12 @@ const lb = { id: 'load-balancer|203.0.113.9:4317', address: '203.0.113.9:4317', 
 const np = { id: 'node-port|10.20.0.14:31317', address: '10.20.0.14:31317', kind: 'node-port' as const, source: 'Node n1.', node: 'n1' }
 
 beforeEach(() => {
+  topology = { agents: [], clusters: [] }
+  rawAgents = []
+  startTests.mockClear()
+  readTests.mockReset()
+  readTests.mockResolvedValue({ tests: [] })
+  setAddress.mockClear()
   candidates.mockReset()
   setCluster.mockReset()
   setCluster.mockResolvedValue({ clusterId: '' })
@@ -130,5 +143,88 @@ describe('the address step says which cluster the server runs in', () => {
     expect(await screen.findByTestId('reach-fusion-server-cluster')).toBeTruthy()
     window.dispatchEvent(new Event('focus'))
     expect(await screen.findByTestId('reach-fusion-candidate')).toBeTruthy()
+  })
+})
+
+describe('choosing the address', () => {
+  const mesh = { id: 'node-service-port|100.64.0.172:4317', address: '100.64.0.172:4317', kind: 'node-service-port' as const, source: 'Node nuc.', node: 'nuc', network: 'mesh' as const }
+  const pub = { id: 'node-service-port|147.102.13.113:4317', address: '147.102.13.113:4317', kind: 'node-service-port' as const, source: 'Node nuc.', node: 'nuc', network: 'public' as const }
+  const two: AddressCandidates = { found: true, hostClusterId: 'c-nuc', hostClusterName: 'nuc', candidates: [mesh, pub], serverCluster: { state: 'known', source: 'install', clusterId: 'c-nuc' } }
+  const agent = (id: string, clusterId: string, measure: { configured: boolean; enabled: boolean } | null) => {
+    topology.agents.push({ id, name: id, clusterId, status: 'approved', connected: true })
+    rawAgents.push({ id, diagnostics: { collectors: measure ? [{ name: 'measure', producing: true, reporting: 0, expected: 0, ...measure }] : [] } })
+  }
+
+  it('chooses nothing among several addresses: it asks, and says how to choose', async () => {
+    candidates.mockResolvedValue(two)
+    open()
+    await screen.findAllByTestId('reach-fusion-candidate')
+    expect(screen.getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+    expect(screen.getByTestId('reach-fusion-save')).toBeDisabled()
+    expect(screen.getByTestId('reach-fusion-pick-note')).toHaveTextContent('a mesh address if they are all on that mesh, a public one otherwise')
+    // No other cluster: nothing to test from, and nothing said about it.
+    expect(screen.queryByTestId('reach-fusion-test')).toBeNull()
+    await userEvent.click(screen.getAllByRole('radio')[1])
+    expect(screen.getByTestId('reach-fusion-save')).toBeEnabled()
+    expect(screen.queryByTestId('reach-fusion-pick-note')).toBeNull()
+  })
+
+  it('keeps the address recorded, and takes the only one found', async () => {
+    candidates.mockResolvedValue(two)
+    const first = render(<MemoryRouter><ReachFusionWizard operator={{ ...op, address: '147.102.13.113:4317' }} central={centralDoc({ exposed: true })} onClose={() => {}} onDone={() => {}} /></MemoryRouter>)
+    await screen.findAllByTestId('reach-fusion-candidate')
+    expect((screen.getAllByRole('radio')[1] as HTMLInputElement).checked).toBe(true)
+    first.unmount()
+    candidates.mockResolvedValue({ ...two, candidates: [pub] })
+    open()
+    await screen.findByTestId('reach-fusion-candidate')
+    expect((screen.getAllByRole('radio')[0] as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('tests the addresses from another cluster, and chooses the only one that answered from there', async () => {
+    candidates.mockResolvedValue(two)
+    topology.clusters = [{ id: 'c-nuc', name: 'nuc' }, { id: 'c-sun', name: 'sunrise' }, { id: 'c-edge', name: 'edge' }]
+    agent('a-nuc', 'c-nuc', { configured: true, enabled: true }) // the server's own cluster: not a place to test from
+    agent('a-sun', 'c-sun', { configured: true, enabled: true })
+    agent('a-edge', 'c-edge', null) // connection timing not installed
+    readTests.mockResolvedValue({ tests: [
+      { id: '1', address: '100.64.0.172:4317', state: 'unreachable', samples: 3, failed: 3, created: '2026-12-07T10:00:01Z' },
+      { id: '2', address: '147.102.13.113:4317', state: 'reachable', samples: 3, failed: 0, rttP50Ms: 12, created: '2026-12-07T10:00:01Z' },
+    ] })
+    open()
+    const bar = await screen.findByTestId('reach-fusion-test')
+    expect(bar).toHaveTextContent('Test from')
+    expect(bar).toHaveTextContent('Connection timing is off in edge')
+    expect(screen.getByRole('combobox', { name: 'Test from' })).toHaveTextContent('sunrise')
+    await userEvent.click(screen.getByTestId('reach-fusion-test-start'))
+    expect(startTests).toHaveBeenCalledWith(expect.anything(), 'a-sun', ['100.64.0.172:4317', '147.102.13.113:4317'])
+    await waitFor(() => expect(screen.getAllByTestId('reach-fusion-result').map((r) => r.getAttribute('data-state'))).toEqual(['unreachable', 'reachable']), { timeout: 5000 })
+    expect(screen.getAllByTestId('reach-fusion-result')[1]).toHaveTextContent('Reachable from sunrise (12 ms)')
+    // The one that answered from sunrise is chosen; the person can still choose the other.
+    expect((screen.getAllByRole('radio')[1] as HTMLInputElement).checked).toBe(true)
+    await userEvent.click(screen.getByTestId('reach-fusion-save'))
+    expect(setAddress).toHaveBeenCalledWith(expect.anything(), 'op-central', '147.102.13.113:4317')
+  })
+
+  it('says how to test when no other cluster can', async () => {
+    candidates.mockResolvedValue(two)
+    topology.clusters = [{ id: 'c-sun', name: 'sunrise' }]
+    agent('a-sun', 'c-sun', { configured: true, enabled: false })
+    open()
+    const bar = await screen.findByTestId('reach-fusion-test')
+    expect(bar).toHaveTextContent('Connection timing is off in sunrise')
+    expect(screen.queryByTestId('reach-fusion-test-start')).toBeNull()
+  })
+})
+
+describe('initialAddress', () => {
+  it('is the recorded one, else the only one found, else the only one reached, else nothing', async () => {
+    const { initialAddress } = await import('@/features/pipeline/lib/reachFusion')
+    const c = (address: string) => ({ id: address, address, kind: 'node-port' as const, source: '' })
+    expect(initialAddress('9.9.9.9:4317', [c('a:1'), c('b:1')], () => false)).toBe('9.9.9.9:4317')
+    expect(initialAddress(undefined, [c('a:1')], () => false)).toBe('a:1')
+    expect(initialAddress(undefined, [c('a:1'), c('b:1')], () => false)).toBe('')
+    expect(initialAddress(undefined, [c('a:1'), c('b:1')], (x) => x === 'b:1')).toBe('b:1')
+    expect(initialAddress(undefined, [c('a:1'), c('b:1')], () => true)).toBe('')
   })
 })

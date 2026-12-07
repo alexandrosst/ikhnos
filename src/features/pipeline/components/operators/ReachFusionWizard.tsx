@@ -2,11 +2,15 @@ import clsx from 'clsx'
 import { Check, CheckCircle2, ChevronRight, Globe, Network } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { CopyCommand } from '@/components/ui/CopyCommand'
-import { Button, ErrorBanner, ICON_MD, ICON_SM, InfoTip, Input, Modal, Radio, SectionLabel, Waiting, WizardSteps } from '@/components/ui/primitives'
+import { Button, ErrorBanner, ICON_MD, ICON_SM, InfoTip, Input, Modal, Radio, SectionLabel, Select, Waiting, WizardSteps } from '@/components/ui/primitives'
 import { api, ApiError, type FusionStatus } from '@/lib/api'
 import type { AddressCandidates, RegionalOperator } from '@/lib/types'
 import { candidateSub, useAddressCandidates, visibleHints } from '@/features/pipeline/lib/useAddressCandidates'
+import { useAddressTests } from '@/features/pipeline/lib/useAddressTests'
+import { initialAddress, testersOf } from '@/features/pipeline/lib/reachFusion'
+import { TestResult } from '@/features/pipeline/components/telemetry/SenderAddress'
 import { useServer } from '@/store/server'
+import { useTopology } from '@/store/topology'
 import { connectionCheckCommand, withDefaultPort } from './OperatorAddress'
 import ServerClusterCard from './ServerClusterCard'
 
@@ -116,21 +120,23 @@ function GatewayLine({ type, found }: { type?: string; found: AddressCandidates 
 }
 
 /** Where other clusters dial: one of the addresses found, or one of the person's own. Picking only fills in the choice; nothing is saved
- *  until "Use this address". Until the person picks, the recorded address (or else the first one found) is the one chosen. */
-function AddressPick({ operatorId, found, value, onChange, onRefresh }: { operatorId: string; found: AddressCandidates | null; value: string; onChange: (a: string) => void; onRefresh: () => void }) {
+ *  until "Use this address". What is chosen before the person picks is the wizard's to say (see initialAddress); with several addresses
+ *  and nothing to tell them apart, nothing is. `result` is what a test from another cluster found for an address, if one was made. */
+function AddressPick({ operatorId, found, value, onChange, onRefresh, result, before }: { operatorId: string; found: AddressCandidates | null; value: string; onChange: (a: string) => void; onRefresh: () => void; result: (address: string) => ReactNode; /** Shown above the list: the test from another cluster. */ before?: ReactNode }) {
   const [mode, setMode] = useState<'auto' | 'list' | 'other'>('auto')
   const discovered = (found?.candidates ?? []).filter((x) => x.kind !== 'recorded')
   const onList = discovered.some((x) => x.address === withDefaultPort(value))
   const otherOn = mode === 'other' || (mode === 'auto' && (discovered.length === 0 || (!onList && value !== '')))
   const sc = found?.serverCluster
   const needsCluster = !!sc && sc.state !== 'known'
-  const row = (key: string, checked: boolean, pick: () => void, main: ReactNode, sub: ReactNode, testId: string) => (
+  const row = (key: string, checked: boolean, pick: () => void, main: ReactNode, sub: ReactNode, testId: string, tested?: ReactNode) => (
     <li key={key} className="rounded-lg border border-nb-850 bg-nb-925 px-3 py-2.5 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft" data-testid={testId}>
       <label className="flex cursor-pointer items-start gap-2.5">
         <Radio name="reach-fusion-address" className="mt-0.5" checked={checked} onChange={pick} />
         <span className="min-w-0 flex-1">
           <span className="block truncate">{main}</span>
           <span className="block text-xs text-nb-500">{sub}</span>
+          {tested && <span className="mt-0.5 block text-xs">{tested}</span>}
         </span>
       </label>
     </li>
@@ -142,20 +148,30 @@ function AddressPick({ operatorId, found, value, onChange, onRefresh }: { operat
         {sc?.state === 'known' && <span className="rounded-full bg-ok/10 px-2 py-px text-[11px] font-medium normal-case tracking-normal text-ok" data-testid="reach-fusion-server-cluster-pill">Where the server runs</span>}
       </SectionLabel>
       {needsCluster && found && <ServerClusterCard found={found} operatorId={operatorId} onChanged={onRefresh} testId="reach-fusion-server-cluster" />}
+      {before}
+      {discovered.length > 1 && !otherOn && !onList && (
+        <p className="text-xs leading-relaxed text-nb-400" data-testid="reach-fusion-pick-note">
+          Pick the one every sending cluster can reach: a mesh address if they are all on that mesh, a public one otherwise. A private address works only from the same network.
+        </p>
+      )}
       <ul className="space-y-1.5">
         {discovered.map((x) =>
-          row(x.id, !otherOn && x.address === withDefaultPort(value), () => { setMode('list'); onChange(x.address) }, <span className="font-mono text-nb-100">{x.address}</span>, `${candidateSub(x)}${x.recorded ? ' · In use' : ''}`, 'reach-fusion-candidate'),
+          row(x.id, !otherOn && x.address === withDefaultPort(value), () => { setMode('list'); onChange(x.address) }, <span className="font-mono text-nb-100">{x.address}</span>, `${candidateSub(x)}${x.recorded ? ' · In use' : ''}`, 'reach-fusion-candidate', result(x.address)),
         )}
         {row('other', otherOn, () => { setMode('other'); if (onList) onChange('') }, <span className="text-nb-300">Another address</span>, 'A DNS name, your own load balancer or a mesh name, as host:port (4317 when the port is left out).', 'reach-fusion-other')}
       </ul>
       {otherOn && (
         <Input value={value} onChange={(e) => { setMode('other'); onChange(e.target.value) }} placeholder="otlp.example.com:4317" spellCheck={false} className="font-mono" aria-label="Another address" data-testid="reach-fusion-other-input" />
       )}
+      {otherOn && value && <p className="text-xs" data-testid="reach-fusion-other-result">{result(withDefaultPort(value))}</p>}
       {sc?.state === 'known' && found && <ServerClusterCard found={found} operatorId={operatorId} onChanged={onRefresh} testId="reach-fusion-server-cluster" />}
       {visibleHints(found).map((h) => <p key={h} className="text-xs leading-relaxed text-nb-500" data-testid="reach-fusion-hint">{h}</p>)}
     </section>
   )
 }
+
+/** At most this many addresses are tried at once (the server's own bound, connectivity.MaxAddressTests). */
+const MAX_TESTED = 6
 
 /**
  * Letting other clusters send to FUSION, as the connect wizard does it: open the gateway (the server changes its Service and keeps the
@@ -173,15 +189,53 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
   const [choice, setChoice] = useState<GatewayType>(central?.serviceType === 'LoadBalancer' ? 'LoadBalancer' : 'NodePort')
   const canExpose = central?.canExpose !== false
   const [byHand, setByHand] = useState(!canExpose)
-  // null until the person picks or types: the recorded address, else the first one found, is chosen meanwhile.
+  // null until the person picks or types: initialAddress is chosen meanwhile.
   const [address, setAddress] = useState<string | null>(null)
   const [saved, setSaved] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // Nothing typed or recorded yet: the first address found (the best one, as the server orders them) is chosen until the person picks.
-  const firstFound = (found?.candidates ?? []).find((x) => x.kind !== 'recorded')?.address ?? ''
-  const shown = address ?? (operator.address || firstFound)
+  // The other clusters, to try the addresses from: where the gateway answers from matters, not where this server sits.
+  const rawAgents = useServer((s) => s.state?.agents)
+  const { agents, clusters } = useTopology()
+  const serverCluster = found?.serverCluster?.clusterId || found?.hostClusterId
+  const testers = testersOf(agents, rawAgents, (id) => clusters.find((c) => c.id === id)?.name, serverCluster)
+  const [testFrom, setTestFrom] = useState('')
+  const from = testers.find((x) => x.canTest && x.agentId === testFrom) ?? testers.find((x) => x.canTest)
+  const tests = useAddressTests(step === 1 ? from?.agentId : undefined)
+  const discovered = (found?.candidates ?? []).filter((x) => x.kind !== 'recorded')
+  const reached = (a: string) => tests.tests[withDefaultPort(a)]?.state === 'reachable'
+  const shown = address ?? initialAddress(operator.address, discovered, reached)
   const chosen = withDefaultPort(shown)
+  const result = (a: string) => {
+    const t = a && from ? tests.tests[withDefaultPort(a)] : undefined
+    return t ? <TestResult test={t} from={from!.cluster} testId="reach-fusion-result" /> : null
+  }
+  const toTest = [...discovered.map((x) => x.address), ...(address && !discovered.some((x) => x.address === chosen) ? [chosen] : [])].slice(0, MAX_TESTED)
+  const off = testers.filter((x) => !x.canTest).map((x) => x.cluster)
+  const testBar = testers.length > 0 && (
+    <div className="space-y-1.5 rounded-lg border border-nb-850 bg-nb-925 px-3 py-2.5" data-testid="reach-fusion-test">
+      {from ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-nb-400">Test from</span>
+          <div className="min-w-40">
+            <Select value={from.agentId} onChange={(e) => setTestFrom(e.target.value)} aria-label="Test from" data-testid="reach-fusion-test-from">
+              {testers.filter((x) => x.canTest).map((x) => <option key={x.agentId} value={x.agentId}>{x.cluster}</option>)}
+            </Select>
+          </div>
+          <Button size="sm" onClick={() => void tests.start(toTest)} disabled={tests.busy || toTest.length === 0} data-testid="reach-fusion-test-start">
+            {tests.busy ? 'Starting…' : 'Test the addresses'}
+          </Button>
+        </div>
+      ) : null}
+      <p className="text-xs leading-relaxed text-nb-500">
+        {from
+          ? `The agent in ${from.cluster} opens a connection to each address and closes it: an address that answers from there is one that cluster can reach.`
+          : 'An agent in another cluster can try each address before you choose, with its connection timing.'}
+        {off.length > 0 && <> Connection timing is off in {off.join(', ')}: turn on <span className="text-nb-400">Round-trip times</span> in that cluster&apos;s install to test from there.</>}
+      </p>
+      {tests.error && <p className="text-xs text-bad" role="alert">{tests.error}</p>}
+    </div>
+  )
 
   const openGateway = async () => {
     const c = conn()
@@ -282,7 +336,7 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
       {step === 1 && (
         <div className="space-y-4" data-testid="reach-fusion-step-address">
           <GatewayLine type={type} found={found} />
-          <AddressPick operatorId={operator.id} found={found} value={shown} onChange={setAddress} onRefresh={() => setRefresh((n) => n + 1)} />
+          <AddressPick operatorId={operator.id} found={found} value={shown} onChange={setAddress} onRefresh={() => setRefresh((n) => n + 1)} result={result} before={testBar} />
           {chosen && (
             <p className="text-xs leading-relaxed text-nb-500" data-testid="reach-fusion-effect">
               Install commands for other clusters will use <span className="font-mono text-nb-400">{chosen}</span>. Clusters already sending keep their address until you run their command again. Nothing on the gateway changes and nothing restarts.

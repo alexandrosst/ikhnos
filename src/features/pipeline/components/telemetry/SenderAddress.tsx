@@ -15,7 +15,7 @@ import { useAddressTests, type AddressTestView } from '@/features/pipeline/lib/u
  * stable name, whatever address is dialled. Empty means the address recorded for the operator.
  */
 /** What a test found, in words about the cluster that made it. */
-function TestResult({ test, from, testId }: { test: AddressTestView; from: string; testId: string }) {
+export function TestResult({ test, from, testId }: { test: AddressTestView; from: string; testId: string }) {
   const who = from || 'this cluster'
   if (test.state === 'pending') {
     return test.timedOut ? (
