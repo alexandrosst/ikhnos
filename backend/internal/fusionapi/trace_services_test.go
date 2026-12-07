@@ -71,3 +71,18 @@ func TestAQuietServiceIsNotHiddenByABusyOneInTheSample(t *testing.T) {
 		t.Errorf("sample = %q", sample)
 	}
 }
+
+// Loki answers a label-values call that matches nothing with {"status":"success"} and no "data" (the field is omitempty): an
+// application in a place with no lines yet is an empty list, not "Loki answered with something unexpected".
+func TestLokisEmptyAnswerIsAnEmptyListOfServices(t *testing.T) {
+	f := newFake(t)
+	f.loki = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"status": "success"}) }
+	names, err := f.client().lokiServiceNames(context.Background(), `{k8s_namespace_name="shop"}`, nil, rangeAll)
+	if err != nil || len(names) != 0 {
+		t.Fatalf("names %v, err %v", names, err)
+	}
+	f.loki = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"status": "error"}) }
+	if _, err := f.client().lokiServiceNames(context.Background(), `{k8s_namespace_name="shop"}`, nil, rangeAll); err == nil || !strings.Contains(err.Error(), "unexpected") {
+		t.Fatalf("an answer that is not a success: %v", err)
+	}
+}

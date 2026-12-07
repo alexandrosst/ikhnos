@@ -131,16 +131,6 @@ func TestAnApplicationsLogServicesAreReadPlaceByPlaceAFewAtATime(t *testing.T) {
 	}
 }
 
-// A Loki that answers the label-values call with no list is a store fault, as it is for the listing of all services.
-func TestAnApplicationsLogServicesRefuseALokiAnswerWithNoList(t *testing.T) {
-	f := newFake(t)
-	f.loki = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"status": "success"}) }
-	s := Scope{Signals: Signals, Focus: []FocusPlace{{Namespace: "web", Names: []string{"api"}}}}
-	if _, _, err := f.client().logServices(context.Background(), s, rangeAll); statusOf(err) != http.StatusBadGateway {
-		t.Fatalf("an answer with no list was taken for none: %v", err)
-	}
-}
-
 // One place whose read fails fails the list at once: the other places' reads are cancelled rather than waited for, and
 // the error returned is the store's own, not the "context canceled" that cancelling them causes.
 func TestAnApplicationsLogServicesStopAtTheFirstPlaceThatFails(t *testing.T) {

@@ -277,14 +277,17 @@ func (c *Client) lokiServiceNames(ctx context.Context, sel string, clusters []st
 		sel = strings.TrimSuffix(sel, "}") + "," + cond + "}"
 	}
 	var res struct {
-		Data []string `json:"data"`
+		Status string   `json:"status"`
+		Data   []string `json:"data"`
 	}
 	if err := c.get(ctx, storeLoki, c.Loki, "/loki/api/v1/label/"+lblService+"/values", url.Values{
 		"query": {sel}, "start": {unixNano(tr.From)}, "end": {unixNano(tr.To)},
 	}, nil, &res); err != nil {
 		return nil, err
 	}
-	if res.Data == nil {
+	// Loki leaves "data" out when nothing matches ({"status":"success"}: its field is omitempty), so a missing list is an empty one
+	// when the call succeeded, and something unexpected only when it says nothing of the kind.
+	if res.Data == nil && res.Status != "success" {
 		return nil, errf(http.StatusBadGateway, "%s answered with something unexpected", storeLoki)
 	}
 	return res.Data, nil
