@@ -24,16 +24,16 @@ func TestAgentFullQueuePushesBackAndRequestsAreCutByBytes(t *testing.T) {
 			t.Errorf("%s %s sending_queue.batch = %v, want bytes, min 1, max 3 MiB", cm, name, b)
 		}
 	}
-	check("ikhnos-telemetry-host-config", "otlp")
-	check("ikhnos-telemetry-host-config", "otlphttp/logs")
-	check("ikhnos-telemetry-cluster-config", "otlp")
+	check("ikhnos-telemetry-host-config", "otlp_grpc")
+	check("ikhnos-telemetry-host-config", "otlp_http/logs")
+	check("ikhnos-telemetry-cluster-config", "otlp_grpc")
 
 	cfg := hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.queue.maxRequestBytes=1048576")...)
-	if got := sub(t, cfg, "exporters", "otlp", "sending_queue", "batch")["max_size"]; got != float64(1048576) {
+	if got := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue", "batch")["max_size"]; got != float64(1048576) {
 		t.Errorf("telemetry.export.queue.maxRequestBytes is not honoured: %v", got)
 	}
 	cfg = hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.queue.maxRequestBytes=0")...)
-	if _, ok := sub(t, cfg, "exporters", "otlp", "sending_queue")["batch"]; ok {
+	if _, ok := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue")["batch"]; ok {
 		t.Errorf("maxRequestBytes=0 must leave the cut off")
 	}
 }
@@ -47,7 +47,7 @@ func TestAgentRefusesARetryWindowTheCollectorWouldNotStartWith(t *testing.T) {
 	}
 	for _, ok := range []string{"30s", "1m", "30m", "0s"} {
 		cfg := hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.queue.retryMaxElapsedTime="+ok)...)
-		if got := sub(t, cfg, "exporters", "otlp", "retry_on_failure")["max_elapsed_time"]; got != ok {
+		if got := sub(t, cfg, "exporters", "otlp_grpc", "retry_on_failure")["max_elapsed_time"]; got != ok {
 			t.Errorf("retryMaxElapsedTime=%s rendered as %v", ok, got)
 		}
 	}

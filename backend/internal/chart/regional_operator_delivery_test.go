@@ -48,18 +48,18 @@ func TestRegionalOperatorReloadsEveryCertificateItPresentsOrServes(t *testing.T)
 			t.Errorf("receiver %s tls reload_interval = %v, want 5m", proto, got)
 		}
 	}
-	for _, name := range []string{"otlp", "otlphttp/logs"} {
+	for _, name := range []string{"otlp_grpc", "otlp_http/logs"} {
 		if got := sub(t, cfg, "exporters", name, "tls")["reload_interval"]; got != "5m" {
 			t.Errorf("exporter %s tls reload_interval = %v, want 5m", name, got)
 		}
 	}
 	// A block with no certificate of its own has nothing to reload.
-	if _, ok := sub(t, cfg, "exporters", "otlp/traces", "tls")["reload_interval"]; ok {
+	if _, ok := sub(t, cfg, "exporters", "otlp_grpc/traces", "tls")["reload_interval"]; ok {
 		t.Errorf("a CA-only exporter has no certificate to reload")
 	}
 	// And nothing is added where there is no TLS block at all.
 	plain := operatorConfig(t)
-	if tls, ok := sub(t, plain, "exporters", "otlp")["tls"].(map[string]any); ok && tls["reload_interval"] != nil {
+	if tls, ok := sub(t, plain, "exporters", "otlp_grpc")["tls"].(map[string]any); ok && tls["reload_interval"] != nil {
 		t.Errorf("reload_interval on an exporter with no certificate: %v", tls)
 	}
 }
@@ -68,7 +68,7 @@ func TestRegionalOperatorReloadsEveryCertificateItPresentsOrServes(t *testing.T)
 func TestRegionalOperatorExportersHaveABoundedQueueAndARetryWindow(t *testing.T) {
 	cfg := operatorConfig(t,
 		"--set", "export.routes.logs.endpoint=loki.example:3100", "--set", "export.routes.logs.protocol=http")
-	for _, name := range []string{"otlp", "otlphttp/logs"} {
+	for _, name := range []string{"otlp_grpc", "otlp_http/logs"} {
 		ex := sub(t, cfg, "exporters", name)
 		retry := sub(t, ex, "retry_on_failure")
 		if retry["enabled"] != true || retry["max_elapsed_time"] != "30m" {
@@ -85,24 +85,24 @@ func TestRegionalOperatorExportersHaveABoundedQueueAndARetryWindow(t *testing.T)
 		}
 	}
 	cfg = operatorConfig(t, "--set", "resources.limits.memory=3Gi", "--set", "export.queue.retryMaxElapsedTime=2h")
-	if q := sub(t, cfg, "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(3<<30/8/3) {
+	if q := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue"); q["queue_size"] != float64(3<<30/8/3) {
 		t.Errorf("the queue does not follow resources.limits.memory: %v", q)
 	}
-	if r := sub(t, cfg, "exporters", "otlp", "retry_on_failure"); r["max_elapsed_time"] != "2h" {
+	if r := sub(t, cfg, "exporters", "otlp_grpc", "retry_on_failure"); r["max_elapsed_time"] != "2h" {
 		t.Errorf("export.queue.retryMaxElapsedTime is not honoured: %v", r)
 	}
 	// On disk the bound is export.queue.size requests: a persistent queue waits forever for room for a request larger
 	// than a byte bound, and it is not held in memory.
 	cfg = operatorConfig(t, "--set", "export.queue.persistent.enabled=true", "--set", "export.queue.size=40")
-	if q := sub(t, cfg, "exporters", "otlp", "sending_queue"); q["sizer"] != nil || q["queue_size"] != float64(40) {
+	if q := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue"); q["sizer"] != nil || q["queue_size"] != float64(40) {
 		t.Errorf("export.queue.size is not honoured by the persistent queue: %v", q)
 	}
 	// The heartbeat keeps its own short window: it must not queue stale "alive" messages.
 	cfg = operatorConfig(t, hbOn...)
-	if r := sub(t, cfg, "exporters", "otlphttp/heartbeat", "retry_on_failure"); r["max_elapsed_time"] != "90s" {
+	if r := sub(t, cfg, "exporters", "otlp_http/heartbeat", "retry_on_failure"); r["max_elapsed_time"] != "90s" {
 		t.Errorf("the heartbeat's retry window changed: %v", r)
 	}
-	if q := sub(t, cfg, "exporters", "otlphttp/heartbeat", "sending_queue"); q["queue_size"] != float64(3) {
+	if q := sub(t, cfg, "exporters", "otlp_http/heartbeat", "sending_queue"); q["queue_size"] != float64(3) {
 		t.Errorf("the heartbeat's queue changed: %v", q)
 	}
 }
@@ -152,7 +152,7 @@ func TestRegionalOperatorPersistentQueueIsOptInAndUsesAnEmptyDir(t *testing.T) {
 	if !containsAny(sub(t, cfg, "service")["extensions"].([]any), "file_storage/queue") {
 		t.Errorf("service.extensions lacks file_storage/queue: %v", sub(t, cfg, "service")["extensions"])
 	}
-	for _, name := range []string{"otlp", "otlphttp/logs"} {
+	for _, name := range []string{"otlp_grpc", "otlp_http/logs"} {
 		if got := sub(t, cfg, "exporters", name, "sending_queue")["storage"]; got != "file_storage/queue" {
 			t.Errorf("%s queue storage = %v", name, got)
 		}
@@ -239,7 +239,7 @@ func TestRegionalOperatorHeartbeatCASecretIsMountedAndUsed(t *testing.T) {
 	if !found {
 		t.Errorf("heartbeat CA Secret is not mounted: %+v", pod.Volumes)
 	}
-	if got := sub(t, operatorConfig(t, args...), "exporters", "otlphttp/heartbeat", "tls")["ca_file"]; got != "/heartbeat-ca/root.pem" {
+	if got := sub(t, operatorConfig(t, args...), "exporters", "otlp_http/heartbeat", "tls")["ca_file"]; got != "/heartbeat-ca/root.pem" {
 		t.Errorf("heartbeat ca_file = %v", got)
 	}
 }

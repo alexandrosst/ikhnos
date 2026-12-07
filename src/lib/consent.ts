@@ -95,7 +95,7 @@ export type ExportState = W.ExportState
  *  attempts failed: reached 0 with failures means the counters cannot be read at all, which says nothing about the data itself. */
 export type AgentExportHealth = W.ExportHealthDoc
 
-/** One exporter's state for one signal type. `exporter` is its id in the collector config (otlp, otlphttp/logs, zipkin/traces); `sent` and
+/** One exporter's state for one signal type. `exporter` is its id in the collector config (otlp_grpc, otlp_http/logs, zipkin/traces); `sent` and
  *  `failed` are summed over the collector pods since each started, so they can go down when a pod restarts. */
 export type AgentExportRoute = W.ExportRouteHealthDoc
 

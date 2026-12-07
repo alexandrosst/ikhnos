@@ -80,8 +80,8 @@ probabilistic_sampler:
      port, 200 once the collector's pipelines have started.
      It says the PROCESS is up and nothing about whether it can deliver. That is not a choice made here: in the
      pinned collector (0.160.0) check_collector_pipeline is accepted and ignored, and the component-status mode
-     (use_v2 with the extension.healthcheck.useComponentStatus feature gate) stays StatusOK while the otlp and
-     otlphttp exporters fail for every reason (destination down, wrong CA, bad token, 415): they never report a
+     (use_v2 with the extension.healthcheck.useComponentStatus feature gate) stays StatusOK while the otlp_grpc and
+     otlp_http exporters fail for every reason (destination down, wrong CA, bad token, 415): they never report a
      status. Measured, so neither is wired - a probe that claims to know and does not is worse than one that does not
      claim. Delivery is visible in the self metrics (selfMetrics, on by default): otelcol_exporter_queue_size above 0
      and otelcol_exporter_send_failed_* / enqueue_failed_* increasing. */}}
@@ -145,7 +145,7 @@ bearertokenauth:
 {{/* The collector exporter type a protocol is spoken by. Before routes existed this chart rendered the gRPC
      exporter whatever export.otlp.protocol said, so protocol=http pointed a gRPC client at an HTTP endpoint. */}}
 {{- define "operator.exporterType" -}}
-{{- if eq . "http" -}}otlphttp{{- else -}}otlp{{- end -}}
+{{- if eq . "http" -}}otlp_http{{- else -}}otlp_grpc{{- end -}}
 {{- end -}}
 
 {{/* Non-empty when signal type .m (.root is the chart context) has a destination of its own. */}}
@@ -166,7 +166,7 @@ bearertokenauth:
 {{- include "operator.exporterType" .Values.export.otlp.protocol -}}
 {{- end -}}
 
-{{/* The exporter signal type .m is sent through: its route's, named "<type>/<signal>" (otlphttp/metrics), or the
+{{/* The exporter signal type .m is sent through: its route's, named "<type>/<signal>" (otlp_http/metrics), or the
      default's. */}}
 {{- define "operator.exporterFor" -}}
 {{- if include "operator.hasRoute" . -}}
@@ -440,12 +440,12 @@ batch:
 {{- end -}}
 
 {{/* Heartbeat (opt-in, see values.yaml's heartbeat block): ONE extra, self-contained metrics pipeline,
-     httpcheck/heartbeat -> filter/heartbeat -> otlphttp/heartbeat, that is fed by nothing but the
+     http_check/heartbeat -> filter/heartbeat -> otlp_http/heartbeat, that is fed by nothing but the
      collector probing its own health_check endpoint. It shares no receiver, processor or exporter with the
      relaying pipelines, so it cannot carry anything they carry and cannot change what they do. All of these
      defines are only ever included when heartbeat.enabled. */}}
 {{- define "operator.heartbeatReceiverYAML" -}}
-httpcheck/heartbeat:
+http_check/heartbeat:
   collection_interval: "{{ .Values.heartbeat.intervalSeconds | default 60 | int }}s"
   targets:
     - endpoint: "http://127.0.0.1:{{ include "operator.healthPort" . }}/"
@@ -463,7 +463,7 @@ filter/heartbeat:
 {{- end -}}
 
 {{- define "operator.heartbeatExporterYAML" -}}
-otlphttp/heartbeat:
+otlp_http/heartbeat:
   metrics_endpoint: {{ .Values.heartbeat.url | quote }}
   encoding: proto
   timeout: 10s

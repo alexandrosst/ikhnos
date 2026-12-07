@@ -195,7 +195,7 @@ spec:
         - name: log-extra-{{ $i }}
           hostPath: {path: {{ $p | quote }}, type: Directory}
         {{- end }}
-        # Where filelog/containers keeps its read positions (file_storage/logs), so a restarted collector carries on
+        # Where file_log/containers keeps its read positions (file_storage/logs), so a restarted collector carries on
         # where it stopped. A few hundred bytes per log file; it survives a container restart, not a replaced pod.
         - name: log-checkpoints
           emptyDir: {sizeLimit: 64Mi}

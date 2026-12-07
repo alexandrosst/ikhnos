@@ -1,9 +1,9 @@
 {{- if include "agent.telemetryHostEnabled" . }}
 {{- $hMetrics := list }}
-{{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $hMetrics = append $hMetrics "hostmetrics" }}{{ end }}
+{{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $hMetrics = append $hMetrics "host_metrics" }}{{ end }}
 {{- if or .Values.telemetry.resourceUsage.metrics.enabled .Values.telemetry.nodeRuntime.metrics.enabled }}{{ $hMetrics = append $hMetrics "kubelet_stats" }}{{ end }}
 {{- $hLogs := list }}
-{{- if .Values.telemetry.systemLogs.logs.enabled }}{{ $hLogs = append $hLogs "filelog/containers" }}{{ if has .Values.telemetry.systemLogs.logs.journaling (list "journald" "host") }}{{ $hLogs = append $hLogs "journald" }}{{ end }}{{ end }}
+{{- if .Values.telemetry.systemLogs.logs.enabled }}{{ $hLogs = append $hLogs "file_log/containers" }}{{ if has .Values.telemetry.systemLogs.logs.journaling (list "journald" "host") }}{{ $hLogs = append $hLogs "journald" }}{{ end }}{{ end }}
 {{/* What kubelet_stats asks the kubelet for follows the signal that wants it: resourceUsage is the per-container, per-pod
      and node CPU/memory/filesystem/network series; nodeRuntime is the pods and the volumes they mount, plus the node
      they run on (the front end's wording is "pod and volume metrics follow the scope, node stats stay"). With only
@@ -13,7 +13,7 @@
 {{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $metricGroups = append $metricGroups "container" }}{{ end }}
 {{- $metricGroups = concat $metricGroups (list "pod" "node") }}
 {{- if .Values.telemetry.nodeRuntime.metrics.enabled }}{{ $metricGroups = append $metricGroups "volume" }}{{ end }}
-{{- $hProcessors := concat (list "memory_limiter" "k8sattributes" "resource/node") (include "agent.telemetryAfterK8sAttrs" . | fromJsonArray) }}
+{{- $hProcessors := concat (list "memory_limiter" "k8s_attributes" "resource/node") (include "agent.telemetryAfterK8sAttrs" . | fromJsonArray) }}
 {{- if .Values.telemetry.processors.resourceDetection.enabled }}{{ $hProcessors = append $hProcessors "resourcedetection" }}{{ end }}
 {{- if .Values.telemetry.processors.redaction.enabled }}{{ $hProcessors = append $hProcessors "redaction" }}{{ end }}
 {{- range .Values.telemetry.processors.extraProcessorNames }}{{ $hProcessors = append $hProcessors . }}{{ end }}
@@ -23,7 +23,7 @@
      right after k8sattributes, which is what puts the workload name on a pod's metrics. */}}
 {{- $infraConditions := include "agent.telemetryInfraScopeConditions" . | fromJsonArray }}
 {{- $hMetricsProcessors := $hProcessors }}
-{{- if $infraConditions }}{{ $hMetricsProcessors = concat (list "memory_limiter" "k8sattributes" "filter/scope_infra") (slice $hProcessors 2) }}{{ end }}
+{{- if $infraConditions }}{{ $hMetricsProcessors = concat (list "memory_limiter" "k8s_attributes" "filter/scope_infra") (slice $hProcessors 2) }}{{ end }}
 {{- /* ikhnos.source (which extractor produced the record) is set after the person's own processors, right before the tail. */ -}}
 {{- $hMetricsProcessors = concat (slice $hMetricsProcessors 0 (sub (len $hMetricsProcessors) (len $hTail))) (list "transform/ikhnos_source_metrics") $hTail }}
 {{/* System logs and telemetry.scope. Container logs are the one signal here that is really application output, so
@@ -42,7 +42,7 @@
 {{- $podLogExclude := list (printf "%s/%s_ikhnos-*/*/*.log" $podLogsDir .Release.Namespace) }}
 {{- range $logExclude }}{{ $podLogExclude = append $podLogExclude (printf "%s/%s_*/*/*.log" $podLogsDir .) }}{{ end }}
 {{- $hLogsProcessors := $hProcessors }}
-{{- if $logConditions }}{{ $hLogsProcessors = concat (list "memory_limiter" "k8sattributes" "filter/scope_system_logs") (slice $hProcessors 2) }}{{ end }}
+{{- if $logConditions }}{{ $hLogsProcessors = concat (list "memory_limiter" "k8s_attributes" "filter/scope_system_logs") (slice $hProcessors 2) }}{{ end }}
 {{- $hLogsProcessors = concat (slice $hLogsProcessors 0 (sub (len $hLogsProcessors) (len $hTail))) (list "transform/ikhnos_source_logs") $hTail }}
 {{- $hExtensions := include "agent.telemetryExtensionNames" . | fromJsonArray }}
 {{- if .Values.telemetry.systemLogs.logs.enabled }}{{ $hExtensions = append $hExtensions "file_storage/logs" }}{{ end }}
@@ -56,7 +56,7 @@ data:
   otel-collector-config.yaml: |
     receivers:
       {{- if .Values.telemetry.resourceUsage.metrics.enabled }}
-      hostmetrics:
+      host_metrics:
         collection_interval: {{ .Values.telemetry.resourceUsage.metrics.interval }}
         root_path: /hostfs
         scrapers:
@@ -120,7 +120,7 @@ data:
         {{- end }}
       {{- end }}
       {{- if .Values.telemetry.systemLogs.logs.enabled }}
-      filelog/containers:
+      file_log/containers:
         # Kubelet owns this path (telemetry.systemLogs.logs.podLogsDir, /var/log/pods unless its podLogsDir setting moved
         # it) on every distribution this chart supports (k3s, kubeadm, kind, minikube; the managed
         # EKS, GKE and AKS clusters with ordinary nodes): unlike a node's own OS logs, where a distribution actually does control the location,
@@ -178,7 +178,7 @@ data:
     processors:
       {{- include "agent.telemetryMemoryLimiterYAML" . | nindent 6 }}
       # Most receivers here already carry their own pod/namespace/node identity without this processor's
-      # help: kubelet_stats sets it itself from the kubelet API, and filelog/containers' "container" operator
+      # help: kubelet_stats sets it itself from the kubelet API, and file_log/containers' "container" operator
       # (below) sets k8s.pod.name/k8s.namespace.name/k8s.pod.uid/k8s.container.name as resource attributes
       # straight from the /var/log/pods/<namespace>_<pod>_<uid>/<container>/ path - neither needs enrichment
       # to have basic identity. hostmetrics has no pod identity at all (it's node-level by nature; resource/
@@ -186,7 +186,7 @@ data:
       # the k8s.pod.uid every one of those already sets, is the extra metadata standard OpenTelemetry
       # backends expect alongside it - k8s.deployment.name, and node name for anything that only had a raw
       # UID before.
-      k8sattributes:
+      k8s_attributes:
         auth_type: serviceAccount
         passthrough: false
         # Only this node's pods: every record this collector sees comes from its own node, and without the
@@ -270,7 +270,7 @@ data:
       {{- include "agent.telemetryOpampExtensionYAML" . | nindent 6 }}
       {{- include "agent.telemetryQueueExtensionYAML" . | nindent 6 }}
       {{- if .Values.telemetry.systemLogs.logs.enabled }}
-      # Where filelog/containers remembers how far it has read each log file. The root filesystem is read-only, so
+      # Where file_log/containers remembers how far it has read each log file. The root filesystem is read-only, so
       # it is the emptyDir telemetry.yaml mounts here: it survives a container restart, not a replaced pod.
       file_storage/logs:
         directory: /var/lib/otelcol/checkpoints

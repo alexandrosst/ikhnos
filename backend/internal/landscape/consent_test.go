@@ -165,7 +165,7 @@ func TestExportHealthRelaysTheAgentsStatesAndBoundsThem(t *testing.T) {
 	h := &ikhnosv1.ExportHealth{
 		ScrapedAt: timestamppb.New(at), PodsReached: 3, PodsFailed: 1, LastError: "read 10.0.0.2:8888: connection reset",
 		Routes: []*ikhnosv1.ExportRouteHealth{
-			{Exporter: "otlphttp/logs", Signal: "logs", State: ikhnosv1.ExportRouteHealth_FAILING, Sent: 5, Failed: 9, LastSentAt: timestamppb.New(at.Add(-time.Hour)), LastFailedAt: timestamppb.New(at)},
+			{Exporter: "otlp_http/logs", Signal: "logs", State: ikhnosv1.ExportRouteHealth_FAILING, Sent: 5, Failed: 9, LastSentAt: timestamppb.New(at.Add(-time.Hour)), LastFailedAt: timestamppb.New(at)},
 			{Exporter: "zipkin/traces", Signal: "traces", State: ikhnosv1.ExportRouteHealth_State(99)},
 		},
 	}
@@ -175,7 +175,7 @@ func TestExportHealthRelaysTheAgentsStatesAndBoundsThem(t *testing.T) {
 		t.Fatalf("ExportHealth = %+v", got)
 	}
 	r := got.Routes[0]
-	if r.Exporter != "otlphttp/logs" || r.Signal != "logs" || r.State != "failing" || r.Sent != 5 || r.Failed != 9 || r.LastSentAt != "2026-10-06T11:00:00Z" || r.LastFailedAt != "2026-10-06T12:00:00Z" {
+	if r.Exporter != "otlp_http/logs" || r.Signal != "logs" || r.State != "failing" || r.Sent != 5 || r.Failed != 9 || r.LastSentAt != "2026-10-06T11:00:00Z" || r.LastFailedAt != "2026-10-06T12:00:00Z" {
 		t.Errorf("route = %+v", r)
 	}
 	// A state this server does not know claims nothing, rather than something the agent never said.
@@ -918,7 +918,7 @@ func TestExportHealthRelaysWhereTheSourcesGoSilentOrFail(t *testing.T) {
 		many = append(many, &ikhnosv1.SourceHealth{Receiver: "r"})
 	}
 	many[0] = &ikhnosv1.SourceHealth{Receiver: "kubelet_stats", Signals: []string{"resourceUsage", "nodeRuntime"}, State: ikhnosv1.SourceHealth_FAILING, Accepted: 9, Failed: 3, LastAcceptedAt: timestamppb.New(at.Add(-time.Hour)), LastFailedAt: timestamppb.New(at)}
-	many[1] = &ikhnosv1.SourceHealth{Receiver: "hostmetrics", State: ikhnosv1.SourceHealth_State(99)}
+	many[1] = &ikhnosv1.SourceHealth{Receiver: "host_metrics", State: ikhnosv1.SourceHealth_State(99)}
 	v.NoteDiagnostics(&ikhnosv1.Diagnostics{AgentVersion: "1", ExportHealth: &ikhnosv1.ExportHealth{Sources: many}}, false, at)
 	got := v.diagDoc().ExportHealth
 	if got == nil || len(got.Sources) != maxSourcesReported {

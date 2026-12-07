@@ -74,27 +74,27 @@ var fusionRoutes = []string{
 
 func TestOperatorRoutesSendEachSignalWhereItIsPointed(t *testing.T) {
 	c := operatorCollectorConfig(t, fusionRoutes...)
-	for sig, want := range map[string]string{"metrics": "otlphttp/metrics", "logs": "otlphttp/logs", "traces": "otlp/traces"} {
+	for sig, want := range map[string]string{"metrics": "otlp_http/metrics", "logs": "otlp_http/logs", "traces": "otlp_grpc/traces"} {
 		if got := c.pipelines[sig]; len(got) != 1 || got[0] != want {
 			t.Errorf("%s pipeline exports to %v, want [%s]", sig, got, want)
 		}
 	}
 	// HTTP destinations get a scheme (tls.insecure picks http) and the collector appends /v1/<signal> itself, so
 	// the endpoint stops at the store's OTLP base path.
-	if got := c.exporters["otlphttp/metrics"]["endpoint"]; got != "http://f-fusion-prometheus.obs.svc:9090/api/v1/otlp" {
+	if got := c.exporters["otlp_http/metrics"]["endpoint"]; got != "http://f-fusion-prometheus.obs.svc:9090/api/v1/otlp" {
 		t.Errorf("metrics endpoint = %v", got)
 	}
-	if got := c.exporters["otlphttp/logs"]["endpoint"]; got != "http://f-fusion-loki.obs.svc:3100/otlp" {
+	if got := c.exporters["otlp_http/logs"]["endpoint"]; got != "http://f-fusion-loki.obs.svc:3100/otlp" {
 		t.Errorf("logs endpoint = %v", got)
 	}
-	if got := c.exporters["otlp/traces"]["endpoint"]; got != "f-fusion-tempo.obs.svc:4317" {
+	if got := c.exporters["otlp_grpc/traces"]["endpoint"]; got != "f-fusion-tempo.obs.svc:4317" {
 		t.Errorf("traces endpoint = %v", got)
 	}
-	if tls, _ := c.exporters["otlp/traces"]["tls"].(map[string]any); tls["insecure"] != true {
+	if tls, _ := c.exporters["otlp_grpc/traces"]["tls"].(map[string]any); tls["insecure"] != true {
 		t.Errorf("traces tls = %v, want insecure (in-cluster)", tls)
 	}
 	// With a route for every type nothing uses the default, so it is not rendered at all.
-	for _, name := range []string{"otlp", "otlphttp"} {
+	for _, name := range []string{"otlp_grpc", "otlp_http"} {
 		if _, ok := c.exporters[name]; ok {
 			t.Errorf("the default exporter %q is rendered though every signal has its own route", name)
 		}
@@ -103,15 +103,15 @@ func TestOperatorRoutesSendEachSignalWhereItIsPointed(t *testing.T) {
 
 func TestOperatorDefaultDestinationStillServesWhatHasNoRoute(t *testing.T) {
 	c := operatorCollectorConfig(t, "--set", "export.routes.traces.endpoint=tempo:4317")
-	if got := c.pipelines["traces"]; len(got) != 1 || got[0] != "otlp/traces" {
+	if got := c.pipelines["traces"]; len(got) != 1 || got[0] != "otlp_grpc/traces" {
 		t.Errorf("traces exports to %v", got)
 	}
 	for _, sig := range []string{"metrics", "logs"} {
-		if got := c.pipelines[sig]; len(got) != 1 || got[0] != "otlp" {
-			t.Errorf("%s exports to %v, want the default [otlp]", sig, got)
+		if got := c.pipelines[sig]; len(got) != 1 || got[0] != "otlp_grpc" {
+			t.Errorf("%s exports to %v, want the default [otlp_grpc]", sig, got)
 		}
 	}
-	if _, ok := c.exporters["otlp"]; !ok {
+	if _, ok := c.exporters["otlp_grpc"]; !ok {
 		t.Error("the default exporter is missing though two signals use it")
 	}
 }
@@ -120,21 +120,21 @@ func TestOperatorDefaultDestinationStillServesWhatHasNoRoute(t *testing.T) {
 func TestOperatorDefaultProtocolHTTPIsHonoured(t *testing.T) {
 	c := operatorCollectorConfig(t, "--set", "export.otlp.protocol=http", "--set", "export.otlp.endpoint=backend.example:4318", "--set", "export.otlp.tls.insecure=true")
 	for _, sig := range []string{"metrics", "logs", "traces"} {
-		if got := c.pipelines[sig]; len(got) != 1 || got[0] != "otlphttp" {
+		if got := c.pipelines[sig]; len(got) != 1 || got[0] != "otlp_http" {
 			t.Errorf("%s exports to %v, want [otlphttp]", sig, got)
 		}
 	}
-	if got := c.exporters["otlphttp"]["endpoint"]; got != "http://backend.example:4318" {
+	if got := c.exporters["otlp_http"]["endpoint"]; got != "http://backend.example:4318" {
 		t.Errorf("endpoint = %v, want a scheme added from tls.insecure", got)
 	}
 	// Secure by default: no insecure toggle means https.
 	c = operatorCollectorConfig(t, "--set", "export.otlp.protocol=http", "--set", "export.otlp.endpoint=backend.example:4318")
-	if got := c.exporters["otlphttp"]["endpoint"]; got != "https://backend.example:4318" {
+	if got := c.exporters["otlp_http"]["endpoint"]; got != "https://backend.example:4318" {
 		t.Errorf("endpoint = %v, want https unless told otherwise", got)
 	}
 	// A scheme the user wrote is kept, not doubled.
 	c = operatorCollectorConfig(t, "--set", "export.otlp.protocol=http", "--set", "export.otlp.endpoint=https://backend.example/otlp")
-	if got := c.exporters["otlphttp"]["endpoint"]; got != "https://backend.example/otlp" {
+	if got := c.exporters["otlp_http"]["endpoint"]; got != "https://backend.example/otlp" {
 		t.Errorf("endpoint = %v", got)
 	}
 }
@@ -168,12 +168,12 @@ func TestOperatorEachRouteHasItsOwnCredential(t *testing.T) {
 		t.Error("the default destination is unused, so its credential must not be injected")
 	}
 	c := operatorCollectorConfig(t, args...)
-	headers, _ := c.exporters["otlphttp/metrics"]["headers"].(map[string]any)
+	headers, _ := c.exporters["otlp_http/metrics"]["headers"].(map[string]any)
 	if headers["X-Token"] != "${env:IKHNOS_OPERATOR_EXPORT_AUTH_METRICS}" {
 		t.Errorf("metrics headers = %v", headers)
 	}
 	// The value itself never reaches the config, only a reference to the variable.
-	if _, ok := c.exporters["otlphttp/logs"]["headers"]; ok {
+	if _, ok := c.exporters["otlp_http/logs"]["headers"]; ok {
 		t.Error("logs got a header without a credential")
 	}
 }
@@ -207,7 +207,7 @@ func TestOperatorExportMTLSMountsClientCertificate(t *testing.T) {
 	c := operatorCollectorConfig(t,
 		"--set", "export.otlp.endpoint=central.obs.svc:4317",
 		"--set", "export.otlp.tls.mtls.enabled=true", "--set", "export.otlp.tls.mtls.secretName=to-central")
-	tls, _ := c.exporters["otlp"]["tls"].(map[string]any)
+	tls, _ := c.exporters["otlp_grpc"]["tls"].(map[string]any)
 	if tls["cert_file"] != "/export-mtls/tls.crt" || tls["key_file"] != "/export-mtls/tls.key" || tls["ca_file"] != "/export-mtls/ca.crt" {
 		t.Errorf("exporter tls = %v, want the mounted client certificate", tls)
 	}
@@ -226,11 +226,11 @@ func TestOperatorExportMTLSWorksPerRouteOverHTTP(t *testing.T) {
 		"--set", "export.routes.metrics.tls.mtls.enabled=true", "--set", "export.routes.metrics.tls.mtls.secretName=m",
 		// A client certificate with TLS off is refused at render time (it would never be used): this route is TLS here.
 		"--set", "export.routes.metrics.tls.insecure=false")...)
-	tls, _ := c.exporters["otlphttp/metrics"]["tls"].(map[string]any)
+	tls, _ := c.exporters["otlp_http/metrics"]["tls"].(map[string]any)
 	if tls["cert_file"] != "/export-mtls-metrics/tls.crt" {
 		t.Errorf("metrics route tls = %v", tls)
 	}
-	if tls, ok := c.exporters["otlphttp/logs"]["tls"]; ok {
+	if tls, ok := c.exporters["otlp_http/logs"]["tls"]; ok {
 		t.Errorf("the logs route has no client certificate but renders tls %v", tls)
 	}
 }

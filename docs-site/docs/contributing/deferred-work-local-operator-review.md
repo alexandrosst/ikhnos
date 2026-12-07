@@ -35,10 +35,6 @@ printed commands that were deliberately not changed. Merge into `deferred-work.m
 
 ## Found while running the charts on a real cluster (k3s)
 
-- **Collector component aliases.** `hostmetrics`, `filelog`, `k8sattributes`, `k8sobjects` and the `otlp` exporter are
-  deprecated aliases in collector 0.160 (a warning at start-up). They work, and the chart pins 0.160.0, but a future
-  collector release will remove them; moving to `host_metrics`, `file_log`, `k8s_attributes`, `k8s_objects`, `otlp_grpc`
-  needs a decision about older `collectorImage` overrides.
 - **Pod Security** is now checked at install (`preflight.podSecurity`, see round two below); the telemetry wizard in the
   UI still does not mention it before the command is generated.
 - **Kepler needs perf/eBPF.** Handled in round two: a node pre-flight holds the pod with a reason instead of crash-looping.

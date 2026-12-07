@@ -7,7 +7,7 @@
 {{- if .Values.telemetry.kubernetesState.metrics.enabled }}{{ $cMetricsInfra = append $cMetricsInfra "k8s_cluster" }}{{ end }}
 {{- if or .Values.telemetry.energy.metrics.enabled .Values.telemetry.accelerators.metrics.enabled .Values.telemetry.clusterLinks.metrics.enabled }}{{ $cMetricsInfra = append $cMetricsInfra "prometheus/infra" }}{{ end }}
 {{- $cLogsInfra := list }}
-{{- if .Values.telemetry.kubernetesEvents.logs.enabled }}{{ $cLogsInfra = append $cLogsInfra "k8sobjects" }}{{ end }}
+{{- if .Values.telemetry.kubernetesEvents.logs.enabled }}{{ $cLogsInfra = append $cLogsInfra "k8s_objects" }}{{ end }}
 
 {{/* App pipelines: whatever applications push over OTLP or expose for this collector to scrape - the data
      telemetry.scope's namespace filtering (and any per-kind override below) applies to. What applications push (metrics/app)
@@ -148,7 +148,7 @@
 {{- $nodeLabelJobs := list }}
 {{- if .Values.telemetry.energy.metrics.enabled }}{{ $nodeJobs = append $nodeJobs $enJob }}{{ if eq $enJob "kepler" }}{{ $nodeLabelJobs = append $nodeLabelJobs $enJob }}{{ end }}{{ end }}
 {{- if $acc.enabled }}{{ $nodeJobs = append $nodeJobs $accJob }}{{ if $dcgmPods }}{{ $nodeLabelJobs = append $nodeLabelJobs $accJob }}{{ end }}{{ end }}
-{{- $procInfra := list "memory_limiter" "k8sattributes" }}
+{{- $procInfra := list "memory_limiter" "k8s_attributes" }}
 {{- if $nodeJobs }}{{ $procInfra = append $procInfra "transform/node_series" }}{{ end }}
 {{- if $accConditions }}{{ $procInfra = append $procInfra "filter/scope_accelerators" }}{{ end }}
 {{- if $enConditions }}{{ $procInfra = append $procInfra "filter/scope_energy" }}{{ end }}
@@ -156,10 +156,10 @@
 {{- $procInfra = concat $procInfra $afterK8s $infraMid $extraNames (list "transform/ikhnos_source_infra") $tail }}
 
 {{- /* transform/otlp_identity: first in every pipeline fed by the OTLP receiver, ahead of k8sattributes - see its definition. */ -}}
-{{- $procScrape := list "memory_limiter" "k8sattributes" }}
+{{- $procScrape := list "memory_limiter" "k8s_attributes" }}
 {{- if $amConditions }}{{ $procScrape = append $procScrape $amProcessor }}{{ end }}
 {{- $procScrape = concat $procScrape $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_scrape") $tail }}
-{{- $procApp := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
+{{- $procApp := list "memory_limiter" "transform/otlp_identity" "k8s_attributes" }}
 {{- if $amConditions }}{{ $procApp = append $procApp $amProcessor }}{{ end }}
 {{- $procApp = concat $procApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_app") $tail }}
 
@@ -170,14 +170,14 @@
        left out, and a pod's events carry the pod alone). */ -}}
 {{- $procLogsInfra := list "memory_limiter" "transform/k8s_events" }}
 {{- if $infraEventConditions }}{{ $procLogsInfra = append $procLogsInfra "filter/scope_infra_events" }}{{ end }}
-{{- if include "agent.telemetryShareWatches" . }}{{ $procLogsInfra = append $procLogsInfra "k8sattributes" }}{{ end }}
+{{- if include "agent.telemetryShareWatches" . }}{{ $procLogsInfra = append $procLogsInfra "k8s_attributes" }}{{ end }}
 {{- $procLogsInfra = concat $procLogsInfra $afterK8s $infraMid $extraNames (list "transform/ikhnos_source_logs_infra") $tail }}
 
-{{- $procLogsApp := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
+{{- $procLogsApp := list "memory_limiter" "transform/otlp_identity" "k8s_attributes" }}
 {{- if $alConditions }}{{ $procLogsApp = append $procLogsApp $alProcessor }}{{ end }}
 {{- $procLogsApp = concat $procLogsApp $afterK8s $commonMid $extraNames (list "transform/ikhnos_source_logs_app") $tail }}
 
-{{- $procTraces := list "memory_limiter" "transform/otlp_identity" "k8sattributes" }}
+{{- $procTraces := list "memory_limiter" "transform/otlp_identity" "k8s_attributes" }}
 {{- if $trConditions }}{{ $procTraces = append $procTraces $trProcessor }}{{ end }}
 {{- $procTraces = concat $procTraces $afterK8s $commonMid }}
 {{- if lt (int .Values.telemetry.processors.tracesSampling.percentage) 100 }}{{ $procTraces = append $procTraces "probabilistic_sampler" }}{{ end }}
@@ -214,7 +214,7 @@ data:
         allocatable_types_to_report: [cpu, memory]
       {{- end }}
       {{- if .Values.telemetry.kubernetesEvents.logs.enabled }}
-      k8sobjects:
+      k8s_objects:
         auth_type: serviceAccount
         objects:
           - name: events
@@ -416,7 +416,7 @@ data:
       # rest (workload names, node). What arrives over OTLP has gone through transform/otlp_identity first, which deletes
       # whatever Kubernetes identity the sender wrote, so those records reach the last rule: the pod the connection
       # comes from (unless telemetry.receiver.trustSenderIdentity keeps the sender's own, see there).
-      k8sattributes:
+      k8s_attributes:
         auth_type: serviceAccount
         passthrough: false
         # Started before anything is let through. Without it the processor is "ready" at once with an empty pod cache, so

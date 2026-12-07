@@ -15,10 +15,10 @@ func TestTelemetryExportProtocolZipkinRendersTheZipkinExporter(t *testing.T) {
 			"--set", "telemetry.traces.traces.enabled=true")
 		cfg := otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data)
 		exporters, _ := cfg["exporters"].(map[string]any)
-		if _, ok := exporters["otlp"]; ok {
+		if _, ok := exporters["otlp_grpc"]; ok {
 			t.Errorf("%s: an otlp exporter rendered alongside protocol=zipkin", endpoint)
 		}
-		if _, ok := exporters["otlphttp"]; ok {
+		if _, ok := exporters["otlp_http"]; ok {
 			t.Errorf("%s: an otlphttp exporter rendered alongside protocol=zipkin", endpoint)
 		}
 		z, ok := exporters["zipkin"].(map[string]any)

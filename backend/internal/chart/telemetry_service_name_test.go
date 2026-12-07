@@ -41,7 +41,7 @@ func TestEveryPipelineThatFindsThePodNamesItsServiceFromTheWorkload(t *testing.T
 		pl, procs := pipelinesOf(t, r, cm)
 		seen := 0
 		for name, list := range pl {
-			k := slices.Index(list, "k8sattributes")
+			k := slices.Index(list, "k8s_attributes")
 			if k < 0 {
 				continue
 			}

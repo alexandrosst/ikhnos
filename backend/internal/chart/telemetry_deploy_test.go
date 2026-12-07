@@ -134,19 +134,19 @@ func TestSingleSignalIntentsDeployOnlyTheirOwnExtractors(t *testing.T) {
 	cases := map[string]want{
 		"resourceUsage": {
 			set: []string{"telemetry.resourceUsage.metrics.enabled=true"}, objects: hostObjs, rules: kubelet,
-			hostPaths: map[string][]string{hp: {"/proc"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"hostmetrics", "kubelet_stats"}}},
+			hostPaths: map[string][]string{hp: {"/proc"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"host_metrics", "kubelet_stats"}}},
 		"nodeRuntime": {
 			set: []string{"telemetry.nodeRuntime.metrics.enabled=true"}, objects: hostObjs, rules: kubelet,
 			ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"kubelet_stats"}}},
 		"systemLogs": {
 			set: []string{"telemetry.systemLogs.logs.enabled=true"}, objects: hostObjs, rules: podsOnly,
-			hostPaths: map[string][]string{hp: {"/var/log/pods"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"filelog/containers"}}},
+			hostPaths: map[string][]string{hp: {"/var/log/pods"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"file_log/containers"}}},
 		"kubernetesState": {
 			set: []string{"telemetry.kubernetesState.metrics.enabled=true"}, objects: clusterObjs, rules: append([]string{":pods:get,list,watch"}, clusterStateRules...),
 			ports: map[string][]int32{cp: {13133}}, receivers: map[string][]string{cluster: {"k8s_cluster"}}},
 		"kubernetesEvents": {
 			set: []string{"telemetry.kubernetesEvents.logs.enabled=true"}, objects: clusterObjs, rules: []string{":events:get,list,watch", ":pods:get,list,watch"},
-			ports: map[string][]int32{cp: {13133}}, receivers: map[string][]string{cluster: {"k8sobjects"}}},
+			ports: map[string][]int32{cp: {13133}}, receivers: map[string][]string{cluster: {"k8s_objects"}}},
 		"energy (bundled Kepler)": {
 			set: []string{"telemetry.energy.metrics.enabled=true"}, objects: withKepler, rules: podsOnly,
 			hostPaths: map[string][]string{"DaemonSet/ikhnos-telemetry-kepler": {"/proc", "/sys"}},

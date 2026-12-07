@@ -215,7 +215,7 @@ func TestKubeletSettingsThatContradictEachOtherAreRefused(t *testing.T) {
 // the lines at 19,000/s with the destination down, at ten times the CPU - unless the receiver retries. filelog has used no
 // inotify since fsnotify left pkg/stanza's dependencies, so the poll interval is the only knob.
 func TestContainerLogsPollGentlyAndPauseInsteadOfDroppingWhenTheDownstreamRefuses(t *testing.T) {
-	fl := sub(t, hostConfig(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true")...), "receivers", "filelog/containers")
+	fl := sub(t, hostConfig(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true")...), "receivers", "file_log/containers")
 	if fl["poll_interval"] != "1s" {
 		t.Errorf("poll_interval = %v, want 1s", fl["poll_interval"])
 	}
@@ -231,7 +231,7 @@ func TestContainerLogsPollGentlyAndPauseInsteadOfDroppingWhenTheDownstreamRefuse
 func TestContainerLogDirectoryAndSymlinkTargetsAreMountedAndRead(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true", "--set", "telemetry.systemLogs.logs.podLogsDir=/data/kubelet-pods/",
 		"--set", "telemetry.systemLogs.logs.extraHostPaths[0]=/var/lib/docker/containers", "--set", "telemetry.scope.namespaces[0]=shop")...)
-	fl := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "filelog/containers")
+	fl := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "file_log/containers")
 	if got := stringsOf(t, fl["include"]); len(got) != 1 || got[0] != "/data/kubelet-pods/shop_*/*/*.log" {
 		t.Errorf("include = %v, want the namespace glob under podLogsDir", got)
 	}
@@ -460,7 +460,7 @@ func testCAPEM(t *testing.T) []byte {
 // collector that is not root would log a permission error per mount per interval.
 func TestHostmetricsFilesystemExclusionsCoverEveryRuntimesStateAndRelocatedKubelets(t *testing.T) {
 	cfg := hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.resourceUsage.metrics.hostFilesystem=true")...)
-	fs := sub(t, cfg, "receivers", "hostmetrics", "scrapers", "filesystem", "exclude_mount_points")
+	fs := sub(t, cfg, "receivers", "host_metrics", "scrapers", "filesystem", "exclude_mount_points")
 	var res []*regexp.Regexp
 	for _, p := range stringsOf(t, fs["mount_points"]) {
 		re, err := regexp.Compile(p)

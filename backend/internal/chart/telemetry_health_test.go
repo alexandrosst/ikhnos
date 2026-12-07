@@ -286,7 +286,7 @@ func TestSourceHealthInTheRealCollector(t *testing.T) {
 	}
 	dir := t.TempDir()
 	cfg["exporters"] = map[string]any{"file": map[string]any{"path": filepath.Join(dir, "out.json")}, "prometheus/source_health": cfg["exporters"].(map[string]any)["prometheus/source_health"]}
-	delete(cfg["processors"].(map[string]any), "k8sattributes")
+	delete(cfg["processors"].(map[string]any), "k8s_attributes")
 	pipes := cfg["service"].(map[string]any)["pipelines"].(map[string]any)
 	for name, p := range pipes {
 		pm := p.(map[string]any)

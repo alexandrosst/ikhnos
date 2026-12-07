@@ -58,7 +58,7 @@ func TestWholeNodeExporterSeriesCarryNoNamespaceOrPod(t *testing.T) {
 		}
 		pipes, _ := cfg["service"].(map[string]any)["pipelines"].(map[string]any)
 		pipe, _ := pipes["metrics/infra"].(map[string]any)["processors"].([]any)
-		if slices.Index(pipe, any("transform/node_series")) != 2 || pipe[1] != "k8sattributes" {
+		if slices.Index(pipe, any("transform/node_series")) != 2 || pipe[1] != "k8s_attributes" {
 			t.Errorf("%s: transform/node_series does not directly follow k8sattributes: %v", name, pipe)
 		}
 	}

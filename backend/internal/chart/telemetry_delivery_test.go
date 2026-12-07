@@ -68,14 +68,14 @@ func TestAgentExportersReloadTheirClientCertificate(t *testing.T) {
 	r := render(t, both...)
 	for _, cm := range []string{"ikhnos-telemetry-host-config", "ikhnos-telemetry-cluster-config"} {
 		ex := sub(t, otelConfig(t, r.configmaps[cm].Data), "exporters")
-		if got := sub(t, ex, "otlp", "tls")["reload_interval"]; got != "5m" {
+		if got := sub(t, ex, "otlp_grpc", "tls")["reload_interval"]; got != "5m" {
 			t.Errorf("%s: grpc exporter reload_interval = %v, want 5m", cm, got)
 		}
-		if got := sub(t, ex, "otlphttp/metrics", "tls")["reload_interval"]; got != "5m" {
+		if got := sub(t, ex, "otlp_http/metrics", "tls")["reload_interval"]; got != "5m" {
 			t.Errorf("%s: http exporter reload_interval = %v, want 5m", cm, got)
 		}
 	}
-	plain := sub(t, hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")...), "exporters", "otlp")
+	plain := sub(t, hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")...), "exporters", "otlp_grpc")
 	if tls, _ := plain["tls"].(map[string]any); tls["reload_interval"] != nil {
 		t.Errorf("reload_interval with no certificate: %v", tls)
 	}
@@ -103,17 +103,17 @@ func TestAgentExportersHaveABoundedQueueAndARetryWindow(t *testing.T) {
 		}
 	}
 	// Host: 512Mi, metrics and logs. Cluster: 1Gi, metrics, logs and traces (the zipkin route is one of the three).
-	check(r, "ikhnos-telemetry-host-config", "otlp", 512<<20/8/2, "30m")
-	check(r, "ikhnos-telemetry-cluster-config", "otlp", float64(int64(1<<30)/8/3), "30m")
+	check(r, "ikhnos-telemetry-host-config", "otlp_grpc", 512<<20/8/2, "30m")
+	check(r, "ikhnos-telemetry-cluster-config", "otlp_grpc", float64(int64(1<<30)/8/3), "30m")
 	check(r, "ikhnos-telemetry-cluster-config", "zipkin/traces", float64(int64(1<<30)/8/3), "30m")
 
 	// It follows the limit, never under 16 MiB, and without a limit it is 64 MiB.
 	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.hostCollector.resources.limits.memory=4Gi", "--set", "telemetry.export.queue.retryMaxElapsedTime=10m")...)
-	check(r, "ikhnos-telemetry-host-config", "otlp", 4<<30/8, "10m")
+	check(r, "ikhnos-telemetry-host-config", "otlp_grpc", 4<<30/8, "10m")
 	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.hostCollector.resources.limits.memory=64Mi")...)
-	check(r, "ikhnos-telemetry-host-config", "otlp", 16<<20, "30m")
+	check(r, "ikhnos-telemetry-host-config", "otlp_grpc", 16<<20, "30m")
 	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set-json", `telemetry.hostCollector.resources={"requests":{"memory":"64Mi"}}`, "--set-json", `telemetry.resources={"requests":{"memory":"64Mi"}}`)...)
-	check(r, "ikhnos-telemetry-host-config", "otlp", 64<<20, "30m")
+	check(r, "ikhnos-telemetry-host-config", "otlp_grpc", 64<<20, "30m")
 
 	// Full queues stay under memory_limiter's refusal point (60%) with room to spare, at the default limits.
 	for _, c := range []struct {
@@ -127,7 +127,7 @@ func TestAgentExportersHaveABoundedQueueAndARetryWindow(t *testing.T) {
 	}
 
 	r = render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.queue.persistent.enabled=true", "--set", "telemetry.export.queue.size=64")...)
-	q := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp", "sending_queue")
+	q := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp_grpc", "sending_queue")
 	if q["sizer"] != nil || q["queue_size"] != float64(64) || q["storage"] != "file_storage/queue" || q["block_on_overflow"] != true {
 		t.Errorf("persistent sending_queue = %v, want 64 requests on file_storage/queue", q)
 	}
@@ -177,7 +177,7 @@ func TestAgentPersistentQueueIsOptInAndUsesAnEmptyDirOnBothCollectors(t *testing
 		if ext := stringsOf(t, sub(t, cfg, "service")["extensions"]); indexOf(ext, "file_storage/queue") < 0 || indexOf(ext, "opamp") < 0 {
 			t.Errorf("%s: service.extensions = %v, want opamp and file_storage/queue", cm, ext)
 		}
-		if got := sub(t, cfg, "exporters", "otlp", "sending_queue")["storage"]; got != "file_storage/queue" {
+		if got := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue")["storage"]; got != "file_storage/queue" {
 			t.Errorf("%s: queue storage = %v", cm, got)
 		}
 	}
@@ -255,7 +255,7 @@ func TestAgentKubeletStatsUsesTheHostIPAndVerifiesByDefault(t *testing.T) {
 // sees records from anywhere.
 func TestAgentHostK8sAttributesIsFilteredToItsNode(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.kubernetesState.metrics.enabled=true")...)
-	host := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "processors", "k8sattributes")
+	host := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "processors", "k8s_attributes")
 	if f := sub(t, host, "filter"); f["node_from_env_var"] != "NODE_NAME" {
 		t.Errorf("host k8sattributes filter = %v, want node_from_env_var NODE_NAME", f)
 	}
@@ -263,7 +263,7 @@ func TestAgentHostK8sAttributesIsFilteredToItsNode(t *testing.T) {
 	if nn == nil || nn.ValueFrom == nil || nn.ValueFrom.FieldRef == nil || nn.ValueFrom.FieldRef.FieldPath != "spec.nodeName" {
 		t.Errorf("the filter reads NODE_NAME, which must come from spec.nodeName, got %+v", nn)
 	}
-	cluster := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data), "processors", "k8sattributes")
+	cluster := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data), "processors", "k8s_attributes")
 	if _, ok := cluster["filter"]; ok {
 		t.Errorf("the cluster collector must see every node's pods, got a filter: %v", cluster["filter"])
 	}
@@ -278,8 +278,8 @@ func TestAgentSystemLogsDefaultToNoJournalAndNeverReadTheirOwnPods(t *testing.T)
 		t.Errorf("journald is on by default; the collector image has no journalctl and runs unprivileged")
 	}
 	logs := sub(t, cfg, "service", "pipelines", "logs")
-	if got := stringsOf(t, logs["receivers"]); len(got) != 1 || got[0] != "filelog/containers" {
-		t.Errorf("logs receivers = %v, want only filelog/containers", got)
+	if got := stringsOf(t, logs["receivers"]); len(got) != 1 || got[0] != "file_log/containers" {
+		t.Errorf("logs receivers = %v, want only file_log/containers", got)
 	}
 	pod := r.daemonsets["ikhnos-telemetry-host"].Spec.Template.Spec
 	for _, v := range pod.Volumes {
@@ -287,7 +287,7 @@ func TestAgentSystemLogsDefaultToNoJournalAndNeverReadTheirOwnPods(t *testing.T)
 			t.Errorf("the journal is mounted by default")
 		}
 	}
-	fl := sub(t, rec, "filelog/containers")
+	fl := sub(t, rec, "file_log/containers")
 	if inc := stringsOf(t, fl["include"]); len(inc) != 1 || inc[0] != "/var/log/pods/*/*/*.log" {
 		t.Errorf("include = %v", inc)
 	}
@@ -297,7 +297,7 @@ func TestAgentSystemLogsDefaultToNoJournalAndNeverReadTheirOwnPods(t *testing.T)
 	}
 	// The debug exporter writes to the collector's own log: with it on, reading that log back would be a feedback loop.
 	dbg := render(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true", "--set", "telemetry.debug.verbosity=basic")...)
-	dfl := sub(t, otelConfig(t, dbg.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "filelog/containers")
+	dfl := sub(t, otelConfig(t, dbg.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "file_log/containers")
 	if exc := stringsOf(t, dfl["exclude"]); indexOf(exc, "/var/log/pods/default_ikhnos-*/*/*.log") < 0 {
 		t.Errorf("with the debug exporter on, the collectors' own logs are read back: exclude = %v", exc)
 	}
@@ -322,7 +322,7 @@ func TestAgentSystemLogsDefaultToNoJournalAndNeverReadTheirOwnPods(t *testing.T)
 func TestAgentSystemLogsFollowTheScope(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true", "--set-json", `telemetry.scope.exclude=["kube-system","monitoring"]`)...)
 	cfg := otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data)
-	fl := sub(t, cfg, "receivers", "filelog/containers")
+	fl := sub(t, cfg, "receivers", "file_log/containers")
 	exc := stringsOf(t, fl["exclude"])
 	for _, want := range []string{"/var/log/pods/default_ikhnos-*/*/*.log", "/var/log/pods/kube-system_*/*/*.log", "/var/log/pods/monitoring_*/*/*.log"} {
 		if indexOf(exc, want) < 0 {
@@ -334,14 +334,14 @@ func TestAgentSystemLogsFollowTheScope(t *testing.T) {
 		t.Errorf("filter conditions = %v, want a drop of the excluded namespaces", conds)
 	}
 	procs := stringsOf(t, sub(t, cfg, "service", "pipelines", "logs")["processors"])
-	if i := indexOf(procs, "filter/scope_system_logs"); i < 0 || procs[i-1] != "k8sattributes" {
+	if i := indexOf(procs, "filter/scope_system_logs"); i < 0 || procs[i-1] != "k8s_attributes" {
 		t.Errorf("the scope filter belongs on the logs pipeline right after k8sattributes: %v", procs)
 	}
 
 	// A namespace allow-list becomes include globs; excluded ones still win.
 	r = render(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true", "--set-json", `telemetry.scope.namespaces=["shop","payments"]`, "--set-json", `telemetry.scope.exclude=["payments"]`)...)
 	cfg = otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data)
-	fl = sub(t, cfg, "receivers", "filelog/containers")
+	fl = sub(t, cfg, "receivers", "file_log/containers")
 	inc := stringsOf(t, fl["include"])
 	if len(inc) != 2 || inc[0] != "/var/log/pods/shop_*/*/*.log" || inc[1] != "/var/log/pods/payments_*/*/*.log" {
 		t.Errorf("include = %v, want one glob per kept namespace", inc)
@@ -357,7 +357,7 @@ func TestAgentSystemLogsFollowTheScope(t *testing.T) {
 	// telemetry.scope.infra wins for the namespaces to keep and adds to the ones to drop.
 	r = render(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true", "--set-json", `telemetry.scope.namespaces=["shop"]`,
 		"--set-json", `telemetry.scope.infra.namespaces=["ops"]`, "--set-json", `telemetry.scope.exclude=["a"]`, "--set-json", `telemetry.scope.infra.exclude=["b"]`)...)
-	fl = sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "filelog/containers")
+	fl = sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "receivers", "file_log/containers")
 	if inc := stringsOf(t, fl["include"]); len(inc) != 1 || inc[0] != "/var/log/pods/ops_*/*/*.log" {
 		t.Errorf("include = %v, want the infra namespaces", inc)
 	}
@@ -394,7 +394,7 @@ func TestAgentScrapedMetricsHaveTheirOwnPipelineAndTheReceiversPodIdentity(t *te
 		t.Errorf("metrics/scrape receivers = %v, want the scrape alone", r)
 	}
 	procs := stringsOf(t, sp["processors"])
-	ki, fi := indexOf(procs, "k8sattributes"), indexOf(procs, "filter/scope")
+	ki, fi := indexOf(procs, "k8s_attributes"), indexOf(procs, "filter/scope")
 	if procs[0] != "memory_limiter" || ki != 1 || fi < ki {
 		t.Errorf("metrics/scrape processors = %v, want memory_limiter, k8sattributes ... filter/scope", procs)
 	}
@@ -402,7 +402,7 @@ func TestAgentScrapedMetricsHaveTheirOwnPipelineAndTheReceiversPodIdentity(t *te
 		t.Errorf("metrics/app receivers = %v, want OTLP alone", r)
 	}
 	// k8sattributes' first association rule is the pod uid, which the receiver put on the resource.
-	assoc := fmt.Sprint(sub(t, cfg, "processors", "k8sattributes")["pod_association"])
+	assoc := fmt.Sprint(sub(t, cfg, "processors", "k8s_attributes")["pod_association"])
 	if !strings.Contains(assoc, "k8s.pod.uid") {
 		t.Errorf("k8sattributes does not associate on k8s.pod.uid: %s", assoc)
 	}
@@ -468,10 +468,10 @@ func TestAgentSchemaChecksTheDeliveryValues(t *testing.T) {
 // not a render error. The same in the regional operator.
 func TestQueueBoundWithoutALimitDoesNotFailTheRender(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.hostCollector.resources.requests.cpu=20m", "--set", "telemetry.hostCollector.resources.limits=null")...)
-	if q := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(64<<20) {
+	if q := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp_grpc", "sending_queue"); q["queue_size"] != float64(64<<20) {
 		t.Errorf("host sending_queue with no limit = %v, want 64 MiB", q)
 	}
-	if q := sub(t, operatorConfig(t, "--set", "resources.limits=null"), "exporters", "otlp", "sending_queue"); q["queue_size"] != float64(64<<20) {
+	if q := sub(t, operatorConfig(t, "--set", "resources.limits=null"), "exporters", "otlp_grpc", "sending_queue"); q["queue_size"] != float64(64<<20) {
 		t.Errorf("operator sending_queue with no limit = %v, want 64 MiB", q)
 	}
 }

@@ -4,7 +4,7 @@ import type { AgentDiagnostics, AgentExportHealth, AgentExportRoute } from '../s
 import { droppedRecently, exportReach, exportRows, queueShare } from '../src/lib/exportHealth'
 
 const route = (over: Partial<AgentExportRoute>): AgentExportRoute => ({
-  exporter: 'otlp',
+  exporter: 'otlp_grpc',
   signal: 'metrics',
   state: 'exporting',
   sent: 10,
@@ -41,14 +41,14 @@ test('exportRows: each signal type reads its own route', () => {
     ['resourceUsage', 'systemLogs', 'traces'],
     health([
       route({
-        exporter: 'otlphttp/metrics',
+        exporter: 'otlp_http/metrics',
         signal: 'metrics',
         state: 'exporting',
         sent: 5,
         lastSentAt: '2026-10-06T12:00:00Z',
       }),
       route({
-        exporter: 'otlphttp/logs',
+        exporter: 'otlp_http/logs',
         signal: 'logs',
         state: 'failing',
         failed: 9,
@@ -64,8 +64,8 @@ test('exportRows: each signal type reads its own route', () => {
   assert.deepEqual(
     rows.map((r) => [r.modality, r.state, r.exporters]),
     [
-      ['metrics', 'exporting', ['otlphttp/metrics']],
-      ['logs', 'failing', ['otlphttp/logs']],
+      ['metrics', 'exporting', ['otlp_http/metrics']],
+      ['logs', 'failing', ['otlp_http/logs']],
       ['traces', 'silent', ['zipkin/traces']],
     ],
   )
@@ -76,13 +76,13 @@ test('exportRows: several exporters for one signal type show the worst state and
     ['resourceUsage'],
     health([
       route({
-        exporter: 'otlp',
+        exporter: 'otlp_grpc',
         state: 'exporting',
         sent: 4,
         lastSentAt: '2026-10-06T12:00:00Z',
       }),
       route({
-        exporter: 'otlphttp/x',
+        exporter: 'otlp_http/x',
         state: 'failing',
         sent: 1,
         failed: 2,
@@ -102,7 +102,7 @@ test('exportRows: several exporters for one signal type show the worst state and
       s: 'failing',
       n: 5,
       f: 2,
-      e: ['otlp', 'otlphttp/x'],
+      e: ['otlp_grpc', 'otlp_http/x'],
       t: '2026-10-06T12:05:00Z',
     },
   )

@@ -484,7 +484,7 @@ func TestDcgmScrapeTransformAndScopeFilterInTheRealCollector(t *testing.T) {
 				"__meta_kubernetes_pod_label_app_kubernetes_io_name": "ikhnos-telemetry-dcgm", "__meta_kubernetes_pod_label_app_kubernetes_io_instance": "ct"}}}
 		}
 		cfg["exporters"] = map[string]any{"file": map[string]any{"path": out}}
-		delete(cfg["processors"].(map[string]any), "k8sattributes")
+		delete(cfg["processors"].(map[string]any), "k8s_attributes")
 		// The pipeline that serves the agent only the scrape's own up is another test's (telemetry_health_test.go).
 		delete(cfg["service"].(map[string]any)["pipelines"].(map[string]any), "metrics/source_health")
 		for _, p := range cfg["service"].(map[string]any)["pipelines"].(map[string]any) {
@@ -492,7 +492,7 @@ func TestDcgmScrapeTransformAndScopeFilterInTheRealCollector(t *testing.T) {
 			pm["exporters"] = []any{"file"}
 			var keep []any
 			for _, x := range pm["processors"].([]any) {
-				if s := x.(string); s != "k8sattributes" && !strings.HasPrefix(s, "resource/") {
+				if s := x.(string); s != "k8s_attributes" && !strings.HasPrefix(s, "resource/") {
 					keep = append(keep, x)
 				}
 			}

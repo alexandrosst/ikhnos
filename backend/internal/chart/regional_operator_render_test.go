@@ -156,7 +156,7 @@ func TestRegionalOperatorReceiverAndExporterRender(t *testing.T) {
 		t.Fatalf("no otlp receiver: %+v", cfg)
 	}
 	exporters, _ := cfg["exporters"].(map[string]any)
-	otlp, ok := exporters["otlp"].(map[string]any)
+	otlp, ok := exporters["otlp_grpc"].(map[string]any)
 	if !ok || otlp["endpoint"] != "collector.example:4317" {
 		t.Fatalf("exporters.otlp = %+v", exporters)
 	}

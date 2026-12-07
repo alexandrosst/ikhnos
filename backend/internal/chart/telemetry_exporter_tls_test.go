@@ -16,22 +16,22 @@ func TestAgentHTTPExporterKeepsSchemeAndServerName(t *testing.T) {
 		"--set", "telemetry.export.routes.logs.endpoint=logs.example:4318", "--set", "telemetry.export.routes.logs.protocol=http",
 		"--set", "telemetry.export.routes.logs.tls.serverName=logs.internal", "--set", "telemetry.systemLogs.logs.enabled=true")
 	ex := sub(t, otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data), "exporters")
-	if got := sub(t, ex, "otlphttp")["endpoint"]; got != "https://collector.example:4318" {
+	if got := sub(t, ex, "otlp_http")["endpoint"]; got != "https://collector.example:4318" {
 		t.Errorf("endpoint with a scheme = %v, want it unchanged", got)
 	}
-	if got := sub(t, ex, "otlphttp", "tls")["server_name_override"]; got != "collector.internal" {
+	if got := sub(t, ex, "otlp_http", "tls")["server_name_override"]; got != "collector.internal" {
 		t.Errorf("http exporter server_name_override = %v, want collector.internal", got)
 	}
 	// A bare host:port still gets the scheme tls.insecure picks.
-	if got := sub(t, ex, "otlphttp/logs")["endpoint"]; got != "https://logs.example:4318" {
+	if got := sub(t, ex, "otlp_http/logs")["endpoint"]; got != "https://logs.example:4318" {
 		t.Errorf("route endpoint without a scheme = %v, want https://logs.example:4318", got)
 	}
-	if got := sub(t, ex, "otlphttp/logs", "tls")["server_name_override"]; got != "logs.internal" {
+	if got := sub(t, ex, "otlp_http/logs", "tls")["server_name_override"]; got != "logs.internal" {
 		t.Errorf("route server_name_override = %v, want logs.internal", got)
 	}
 	// With no server name and no certificate there is still no tls block to set.
 	plain := render(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.export.otlp.protocol=http", "--set", "telemetry.export.otlp.endpoint=x:4318")...)
-	if o := sub(t, otelConfig(t, plain.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlphttp"); o["tls"] != nil {
+	if o := sub(t, otelConfig(t, plain.configmaps["ikhnos-telemetry-host-config"].Data), "exporters", "otlp_http"); o["tls"] != nil {
 		t.Errorf("an http exporter with nothing to say about TLS has a tls block: %v", o["tls"])
 	}
 }
@@ -45,10 +45,10 @@ func TestAgentCASecretIsMountedOnBothCollectorsAndTrusted(t *testing.T) {
 		"--set", "telemetry.export.routes.logs.endpoint=logs.example:4317", "--set", "telemetry.export.routes.logs.tls.caSecretName=logs-ca")
 	for _, cm := range []string{"ikhnos-telemetry-host-config", "ikhnos-telemetry-cluster-config"} {
 		ex := sub(t, otelConfig(t, r.configmaps[cm].Data), "exporters")
-		if got := sub(t, ex, "otlphttp", "tls")["ca_file"]; got != "/export-ca/ca.crt" {
+		if got := sub(t, ex, "otlp_http", "tls")["ca_file"]; got != "/export-ca/ca.crt" {
 			t.Errorf("%s: default ca_file = %v, want /export-ca/ca.crt", cm, got)
 		}
-		if got := sub(t, ex, "otlp/logs", "tls")["ca_file"]; got != "/export-ca-logs/ca.crt" {
+		if got := sub(t, ex, "otlp_grpc/logs", "tls")["ca_file"]; got != "/export-ca-logs/ca.crt" {
 			t.Errorf("%s: logs route ca_file = %v, want /export-ca-logs/ca.crt", cm, got)
 		}
 	}

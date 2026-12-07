@@ -19,7 +19,7 @@ func TestRegionalOperatorFullQueuePushesBackOnItsSenders(t *testing.T) {
 	cfg := operatorConfig(t,
 		"--set", "export.routes.logs.endpoint=loki.example:3100", "--set", "export.routes.logs.protocol=http",
 		"--set", "export.queue.persistent.enabled=true")
-	for _, name := range []string{"otlp", "otlphttp/logs"} {
+	for _, name := range []string{"otlp_grpc", "otlp_http/logs"} {
 		q := sub(t, cfg, "exporters", name, "sending_queue")
 		if q["block_on_overflow"] != true {
 			t.Errorf("%s sending_queue = %v: a full queue must block, not drop", name, q)
@@ -34,26 +34,26 @@ func TestRegionalOperatorCutsEveryRequestToAByteSize(t *testing.T) {
 	cfg := operatorConfig(t,
 		"--set", "export.routes.logs.endpoint=loki.example:3100", "--set", "export.routes.logs.protocol=http",
 		"--set", "export.queue.persistent.enabled=true")
-	for _, name := range []string{"otlp", "otlphttp/logs"} {
+	for _, name := range []string{"otlp_grpc", "otlp_http/logs"} {
 		b := sub(t, cfg, "exporters", name, "sending_queue", "batch")
 		if b["sizer"] != "bytes" || b["max_size"] != float64(3145728) || b["min_size"] != float64(1) || b["flush_timeout"] != "1s" {
 			t.Errorf("%s sending_queue.batch = %v, want bytes, min 1, max 3 MiB", name, b)
 		}
 	}
 	cfg = operatorConfig(t, "--set", "export.queue.maxRequestBytes=1048576")
-	if got := sub(t, cfg, "exporters", "otlp", "sending_queue", "batch")["max_size"]; got != float64(1048576) {
+	if got := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue", "batch")["max_size"]; got != float64(1048576) {
 		t.Errorf("export.queue.maxRequestBytes is not honoured: %v", got)
 	}
 	cfg = operatorConfig(t, "--set", "export.queue.maxRequestBytes=0")
-	if _, ok := sub(t, cfg, "exporters", "otlp", "sending_queue")["batch"]; ok {
+	if _, ok := sub(t, cfg, "exporters", "otlp_grpc", "sending_queue")["batch"]; ok {
 		t.Errorf("maxRequestBytes=0 must leave the cut off")
 	}
 	// The heartbeat is not a relay: it keeps its own tiny queue.
 	cfg = operatorConfig(t, hbOn...)
-	if _, ok := sub(t, cfg, "exporters", "otlphttp/heartbeat", "sending_queue")["batch"]; ok {
+	if _, ok := sub(t, cfg, "exporters", "otlp_http/heartbeat", "sending_queue")["batch"]; ok {
 		t.Errorf("the heartbeat's queue must not be cut")
 	}
-	if _, ok := sub(t, cfg, "exporters", "otlphttp/heartbeat", "sending_queue")["block_on_overflow"]; ok {
+	if _, ok := sub(t, cfg, "exporters", "otlp_http/heartbeat", "sending_queue")["block_on_overflow"]; ok {
 		t.Errorf("a stale heartbeat must be dropped, not waited for")
 	}
 }
@@ -69,7 +69,7 @@ func TestRegionalOperatorRefusesARetryWindowTheCollectorWouldNotStartWith(t *tes
 	}
 	for _, ok := range []string{"30s", "31s", "1m", "30m", "2h", "0s", "0m", "30000ms"} {
 		cfg := operatorConfig(t, "--set", "export.queue.retryMaxElapsedTime="+ok)
-		if got := sub(t, cfg, "exporters", "otlp", "retry_on_failure")["max_elapsed_time"]; got != ok {
+		if got := sub(t, cfg, "exporters", "otlp_grpc", "retry_on_failure")["max_elapsed_time"]; got != ok {
 			t.Errorf("retryMaxElapsedTime=%s rendered as %v", ok, got)
 		}
 	}

@@ -178,7 +178,7 @@ func TestAgentRv2XDNSConfigReachesBothPods(t *testing.T) {
 
 func TestAgentRv2XTimeoutAndKeepaliveOnTheExporters(t *testing.T) {
 	// Not set: the collector's own defaults, nothing rendered.
-	def := sub(t, hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")...), "exporters", "otlp")
+	def := sub(t, hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")...), "exporters", "otlp_grpc")
 	if _, ok := def["timeout"]; ok {
 		t.Errorf("timeout rendered by default: %v", def)
 	}
@@ -189,7 +189,7 @@ func TestAgentRv2XTimeoutAndKeepaliveOnTheExporters(t *testing.T) {
 		"--set", "telemetry.export.keepalive.time=30s", "--set", "telemetry.export.routes.logs.endpoint=https://logs.example:4318",
 		"--set", "telemetry.export.routes.logs.protocol=http", "--set", "telemetry.systemLogs.logs.enabled=true"}
 	ex := sub(t, hostConfig(t, withTel(set...)...), "exporters")
-	g := sub(t, ex, "otlp")
+	g := sub(t, ex, "otlp_grpc")
 	if g["timeout"] != "30s" {
 		t.Errorf("grpc timeout = %v", g["timeout"])
 	}
@@ -198,7 +198,7 @@ func TestAgentRv2XTimeoutAndKeepaliveOnTheExporters(t *testing.T) {
 		t.Errorf("grpc keepalive = %v, want time 30s, timeout 10s, permit_without_stream", ka)
 	}
 	// The HTTP exporter has a timeout but no gRPC keepalive: the collector would refuse the unknown key.
-	h := sub(t, ex, "otlphttp/logs")
+	h := sub(t, ex, "otlp_http/logs")
 	if h["timeout"] != "30s" {
 		t.Errorf("http timeout = %v", h["timeout"])
 	}
@@ -212,7 +212,7 @@ func TestAgentRv2XFullUrlAndSignalSuffixRoutes(t *testing.T) {
 	traces := []string{"--set", "telemetry.traces.traces.enabled=true", "--set", "telemetry.export.routes.traces.protocol=http"}
 	// fullUrl: posted as written, for a path that is not <base>/v1/traces (Splunk Observability).
 	ex := sub(t, clusterConfig(t, withTel(append(traces, "--set", "telemetry.export.routes.traces.endpoint=https://ingest.us1.signalfx.com/v2/trace/otlp",
-		"--set", "telemetry.export.routes.traces.fullUrl=true")...)...), "exporters", "otlphttp/traces")
+		"--set", "telemetry.export.routes.traces.fullUrl=true")...)...), "exporters", "otlp_http/traces")
 	if ex["traces_endpoint"] != "https://ingest.us1.signalfx.com/v2/trace/otlp" {
 		t.Errorf("fullUrl route = %v", ex)
 	}
@@ -220,12 +220,12 @@ func TestAgentRv2XFullUrlAndSignalSuffixRoutes(t *testing.T) {
 		t.Errorf("fullUrl route also has a base endpoint: %v", ex)
 	}
 	// An endpoint that ends in its own signal's path is read as the whole URL without fullUrl.
-	ex = sub(t, clusterConfig(t, withTel(append(traces, "--set", "telemetry.export.routes.traces.endpoint=https://tempo.example/otlp/v1/traces")...)...), "exporters", "otlphttp/traces")
+	ex = sub(t, clusterConfig(t, withTel(append(traces, "--set", "telemetry.export.routes.traces.endpoint=https://tempo.example/otlp/v1/traces")...)...), "exporters", "otlp_http/traces")
 	if ex["traces_endpoint"] != "https://tempo.example/otlp/v1/traces" {
 		t.Errorf("route ending in /v1/traces = %v", ex)
 	}
 	// A base URL still gets the collector's own suffix.
-	ex = sub(t, clusterConfig(t, withTel(append(traces, "--set", "telemetry.export.routes.traces.endpoint=https://tempo.example/otlp")...)...), "exporters", "otlphttp/traces")
+	ex = sub(t, clusterConfig(t, withTel(append(traces, "--set", "telemetry.export.routes.traces.endpoint=https://tempo.example/otlp")...)...), "exporters", "otlp_http/traces")
 	if ex["endpoint"] != "https://tempo.example/otlp" || ex["traces_endpoint"] != nil {
 		t.Errorf("route with a base URL = %v", ex)
 	}
@@ -389,21 +389,21 @@ func TestOperatorRv2XTimeoutKeepaliveAndFullUrl(t *testing.T) {
 	c := operatorCollectorConfig(t, "--set", "export.timeout=30s", "--set", "export.keepalive.time=30s",
 		"--set", "export.routes.traces.endpoint=https://ingest.us1.signalfx.com/v2/trace/otlp", "--set", "export.routes.traces.protocol=http", "--set", "export.routes.traces.fullUrl=true",
 		"--set", "export.routes.logs.endpoint=https://loki.example/otlp/v1/logs", "--set", "export.routes.logs.protocol=http")
-	g := c.exporters["otlp"]
+	g := c.exporters["otlp_grpc"]
 	if g["timeout"] != "30s" {
 		t.Errorf("grpc timeout = %v", g["timeout"])
 	}
 	if ka, _ := g["keepalive"].(map[string]any); ka["time"] != "30s" || ka["timeout"] != "10s" || ka["permit_without_stream"] != true {
 		t.Errorf("grpc keepalive = %v", g["keepalive"])
 	}
-	tr := c.exporters["otlphttp/traces"]
+	tr := c.exporters["otlp_http/traces"]
 	if tr["traces_endpoint"] != "https://ingest.us1.signalfx.com/v2/trace/otlp" || tr["endpoint"] != nil || tr["timeout"] != "30s" || tr["keepalive"] != nil {
 		t.Errorf("fullUrl route = %v", tr)
 	}
-	if lg := c.exporters["otlphttp/logs"]; lg["logs_endpoint"] != "https://loki.example/otlp/v1/logs" || lg["endpoint"] != nil {
+	if lg := c.exporters["otlp_http/logs"]; lg["logs_endpoint"] != "https://loki.example/otlp/v1/logs" || lg["endpoint"] != nil {
 		t.Errorf("route ending in /v1/logs = %v", lg)
 	}
-	if def := operatorCollectorConfig(t).exporters["otlp"]; def["timeout"] != nil || def["keepalive"] != nil {
+	if def := operatorCollectorConfig(t).exporters["otlp_grpc"]; def["timeout"] != nil || def["keepalive"] != nil {
 		t.Errorf("timeout or keepalive rendered by default: %v", def)
 	}
 }

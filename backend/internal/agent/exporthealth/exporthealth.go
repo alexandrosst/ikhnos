@@ -685,12 +685,12 @@ const sourcePrefix = "source:"
 // about both. The Prometheus scrapes (Kepler, DCGM, the cluster links) are not here: they share one receiver, and a scrape that fails still
 // puts out its own up=0 point, so the counters of the receiver cannot tell a dead target from a live one.
 var SourceReceivers = map[string][]string{
-	"hostmetrics":        {"resourceUsage"},
-	"kubelet_stats":      {"resourceUsage", "nodeRuntime"},
-	"k8s_cluster":        {"kubernetesState"},
-	"k8sobjects":         {"kubernetesEvents"},
-	"filelog/containers": {"systemLogs"},
-	"journald":           {"systemLogs"},
+	"host_metrics":        {"resourceUsage"},
+	"kubelet_stats":       {"resourceUsage", "nodeRuntime"},
+	"k8s_cluster":         {"kubernetesState"},
+	"k8s_objects":         {"kubernetesEvents"},
+	"file_log/containers": {"systemLogs"},
+	"journald":            {"systemLogs"},
 }
 
 // dataType is the signal type a counter name ends in: spans, metric_points or log_records.

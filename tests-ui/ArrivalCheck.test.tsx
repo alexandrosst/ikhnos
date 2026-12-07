@@ -17,8 +17,8 @@ describe('ArrivalCheck: Check that data arrives', () => {
       podsReached: 3,
       podsFailed: 0,
       routes: [
-        { exporter: 'otlphttp/metrics', signal: 'metrics', state: 'exporting', sent: 120, failed: 0, lastSentAt: '2026-10-06T12:08:00Z' },
-        { exporter: 'otlphttp/logs', signal: 'logs', state: 'failing', sent: 0, failed: 12, lastFailedAt: '2026-10-06T12:09:30Z' },
+        { exporter: 'otlp_http/metrics', signal: 'metrics', state: 'exporting', sent: 120, failed: 0, lastSentAt: '2026-10-06T12:08:00Z' },
+        { exporter: 'otlp_http/logs', signal: 'logs', state: 'failing', sent: 0, failed: 12, lastFailedAt: '2026-10-06T12:09:30Z' },
       ],
     }
     show(diag(h, { installed: ['resourceUsage', 'systemLogs', 'traces'] }), ['resourceUsage', 'systemLogs', 'traces'])

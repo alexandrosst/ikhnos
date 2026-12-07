@@ -371,8 +371,8 @@ func TestTheReceiversThatReadTheClusterTellWhereASourceGoesSilentOrFails(t *test
 	ctx := context.Background()
 	body := func(kubelet, kubeletErr, host, hostErr, events int) string {
 		return receiverLine("kubelet_stats", "accepted_metric_points", kubelet) + scraperErrors("kubelet_stats", "node", kubeletErr) +
-			receiverLine("hostmetrics", "accepted_metric_points", host) + scraperErrors("hostmetrics", "process", hostErr) +
-			receiverLine("k8sobjects", "accepted_log_records", events) +
+			receiverLine("host_metrics", "accepted_metric_points", host) + scraperErrors("host_metrics", "process", hostErr) +
+			receiverLine("k8s_objects", "accepted_log_records", events) +
 			receiverLine("prometheus/infra", "accepted_metric_points", 5) + counter("otlp", "metrics", 1, 0)
 	}
 
@@ -396,7 +396,7 @@ func TestTheReceiversThatReadTheClusterTellWhereASourceGoesSilentOrFails(t *test
 	f.set("10.0.0.1:8888", body(160, 0, 900, 0, 9))
 	m.Scrape(ctx)
 	h = m.Report()
-	for _, r := range []string{"kubelet_stats", "hostmetrics", "k8sobjects"} {
+	for _, r := range []string{"kubelet_stats", "host_metrics", "k8s_objects"} {
 		if s := sourceOf(t, h, r); s.State != ikhnosv1.SourceHealth_RECEIVING || s.LastAcceptedAt == nil {
 			t.Fatalf("%s after growth: %+v", r, s)
 		}
@@ -411,10 +411,10 @@ func TestTheReceiversThatReadTheClusterTellWhereASourceGoesSilentOrFails(t *test
 	if s := sourceOf(t, h, "kubelet_stats"); s.State != ikhnosv1.SourceHealth_FAILING || s.Failed != 12 || s.LastFailedAt == nil {
 		t.Fatalf("kubelet failing: %+v", s)
 	}
-	if s := sourceOf(t, h, "hostmetrics"); s.State != ikhnosv1.SourceHealth_DEGRADED {
+	if s := sourceOf(t, h, "host_metrics"); s.State != ikhnosv1.SourceHealth_DEGRADED {
 		t.Fatalf("host degraded: %+v", s)
 	}
-	if s := sourceOf(t, h, "k8sobjects"); s.State != ikhnosv1.SourceHealth_RECEIVING {
+	if s := sourceOf(t, h, "k8s_objects"); s.State != ikhnosv1.SourceHealth_RECEIVING {
 		t.Fatalf("events within the window: %+v", s)
 	}
 
@@ -424,7 +424,7 @@ func TestTheReceiversThatReadTheClusterTellWhereASourceGoesSilentOrFails(t *test
 		m.Scrape(ctx)
 	}
 	h = m.Report()
-	if s := sourceOf(t, h, "k8sobjects"); s.State != ikhnosv1.SourceHealth_SILENT {
+	if s := sourceOf(t, h, "k8s_objects"); s.State != ikhnosv1.SourceHealth_SILENT {
 		t.Fatalf("events after four quiet minutes: %+v", s)
 	}
 	if s := sourceOf(t, h, "kubelet_stats"); s.State != ikhnosv1.SourceHealth_SILENT {

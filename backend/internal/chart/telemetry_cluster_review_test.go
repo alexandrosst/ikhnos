@@ -326,7 +326,7 @@ func TestScopeFilterRunsBeforeRedactionInEveryAppPipeline(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s has no scope filter: %v", name, procs)
 		}
-		if f != idx["k8sattributes"]+1 {
+		if f != idx["k8s_attributes"]+1 {
 			t.Errorf("%s: the scope filter must directly follow k8sattributes, got %v", name, procs)
 		}
 		if f > idx["redaction"] {

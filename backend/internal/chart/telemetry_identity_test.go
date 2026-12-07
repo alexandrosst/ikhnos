@@ -54,7 +54,7 @@ func otlpRun(t *testing.T, raw string, pipelines []string, bodies map[string]str
 	cfg["receivers"] = map[string]any{"otlp": map[string]any{"protocols": map[string]any{"http": map[string]any{"endpoint": "127.0.0.1:" + port}}}}
 	cfg["exporters"] = map[string]any{"file": map[string]any{"path": out}}
 	cfg["extensions"] = map[string]any{}
-	delete(cfg["processors"].(map[string]any), "k8sattributes")
+	delete(cfg["processors"].(map[string]any), "k8s_attributes")
 	svc := cfg["service"].(map[string]any)
 	svc["extensions"] = []any{}
 	svc["telemetry"] = map[string]any{"metrics": map[string]any{"level": "none"}}
@@ -67,7 +67,7 @@ func otlpRun(t *testing.T, raw string, pipelines []string, bodies map[string]str
 		}
 		var procs []any
 		for _, x := range p["processors"].([]any) {
-			if x != "k8sattributes" {
+			if x != "k8s_attributes" {
 				procs = append(procs, x)
 			}
 		}
@@ -197,7 +197,7 @@ func TestAnOTLPSenderCannotChooseItsNamespaceOrProvenance(t *testing.T) {
 	r := render(t, args...)
 	pl, _ := pipelinesOf(t, r, "ikhnos-telemetry-cluster-config")
 	for _, name := range []string{"metrics/app", "logs/app", "traces"} {
-		if i, k := slices.Index(pl[name], "transform/otlp_identity"), slices.Index(pl[name], "k8sattributes"); i != 1 || k != 2 {
+		if i, k := slices.Index(pl[name], "transform/otlp_identity"), slices.Index(pl[name], "k8s_attributes"); i != 1 || k != 2 {
 			t.Errorf("%s: transform/otlp_identity must come right after memory_limiter and before k8sattributes: %v", name, pl[name])
 		}
 	}

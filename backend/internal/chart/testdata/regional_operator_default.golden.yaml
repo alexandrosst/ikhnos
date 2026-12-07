@@ -74,7 +74,7 @@ data:
       
 
     exporters:
-      otlp:
+      otlp_grpc:
         endpoint: "collector.example:4317"
         tls:
           insecure: false
@@ -109,15 +109,15 @@ data:
         metrics:
           receivers: [otlp]
           processors: ["memory_limiter","redaction","resource/operator","batch"]
-          exporters: [otlp]
+          exporters: [otlp_grpc]
         logs:
           receivers: [otlp]
           processors: ["memory_limiter","redaction","resource/operator","batch"]
-          exporters: [otlp]
+          exporters: [otlp_grpc]
         traces:
           receivers: [otlp]
           processors: ["memory_limiter","redaction","resource/operator","batch"]
-          exporters: [otlp]
+          exporters: [otlp_grpc]
 ---
 # Source: ikhnos-regional-operator/templates/service.yaml
 # So a source cluster's own telemetry.export.otlp.endpoint can point at this operator without knowing its
@@ -168,7 +168,7 @@ spec:
         
       annotations:
         linkerd.io/inject: disabled
-        checksum/config: 4fd2dd23c62de1e471753362de6e86d4a94e14a25bb175d58badaf8d34c121ea
+        checksum/config: 6744033b008b315e1e1b89c0c4b43d20e18b113a0097571a3703b109f603ca51
     spec:
       serviceAccountName: op-regional-operator
       automountServiceAccountToken: false

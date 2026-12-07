@@ -155,7 +155,7 @@ func TestRegionalOperatorReceiverIsTLS13Only(t *testing.T) {
 	}
 	// An exporter dials somebody else's server: it keeps the library default.
 	cfg = operatorConfig(t, "--set", "export.otlp.tls.mtls.enabled=true", "--set", "export.otlp.tls.mtls.secretName=c")
-	if _, ok := sub(t, cfg, "exporters", "otlp", "tls")["min_version"]; ok {
+	if _, ok := sub(t, cfg, "exporters", "otlp_grpc", "tls")["min_version"]; ok {
 		t.Error("an exporter pins min_version")
 	}
 }

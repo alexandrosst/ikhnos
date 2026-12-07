@@ -8,7 +8,7 @@ func TestRegionalOperatorHTTPExporterKeepsSchemeAndServerName(t *testing.T) {
 	r := operatorRender(t, "--set", "export.otlp.protocol=http", "--set", "export.otlp.endpoint=https://collector.example:4318",
 		"--set", "export.otlp.tls.serverName=collector.internal")
 	exp := otelConfig(t, r.configmaps["op-regional-operator-config"].Data)["exporters"].(map[string]any)
-	o, ok := exp["otlphttp"].(map[string]any)
+	o, ok := exp["otlp_http"].(map[string]any)
 	if !ok {
 		t.Fatalf("no otlphttp exporter: %+v", exp)
 	}
@@ -23,7 +23,7 @@ func TestRegionalOperatorHTTPExporterKeepsSchemeAndServerName(t *testing.T) {
 	r = operatorRender(t, "--set", "export.routes.logs.protocol=http", "--set", "export.routes.logs.endpoint=http://logs.example:4318",
 		"--set", "export.routes.logs.tls.serverName=logs.internal")
 	exp = otelConfig(t, r.configmaps["op-regional-operator-config"].Data)["exporters"].(map[string]any)
-	l, _ := exp["otlphttp/logs"].(map[string]any)
+	l, _ := exp["otlp_http/logs"].(map[string]any)
 	if l["endpoint"] != "http://logs.example:4318" {
 		t.Errorf("route endpoint = %v", l["endpoint"])
 	}
@@ -42,8 +42,8 @@ func TestRegionalOperatorCASecretIsMountedAndTrusted(t *testing.T) {
 			"--set", "export.routes.traces.endpoint=traces.example:4317", "--set", "export.routes.traces.tls.caSecretName=traces-ca")
 		cfg := otelConfig(t, r.configmaps["op-regional-operator-config"].Data)
 		exp := cfg["exporters"].(map[string]any)
-		def := map[string]string{"grpc": "otlp", "http": "otlphttp"}[proto]
-		for name, want := range map[string]string{def: "/export-ca/ca.crt", "otlp/traces": "/export-ca-traces/ca.crt"} {
+		def := map[string]string{"grpc": "otlp_grpc", "http": "otlp_http"}[proto]
+		for name, want := range map[string]string{def: "/export-ca/ca.crt", "otlp_grpc/traces": "/export-ca-traces/ca.crt"} {
 			e, _ := exp[name].(map[string]any)
 			if tls, _ := e["tls"].(map[string]any); tls["ca_file"] != want {
 				t.Errorf("%s: exporter %s tls = %+v, want ca_file %s", proto, name, tls, want)

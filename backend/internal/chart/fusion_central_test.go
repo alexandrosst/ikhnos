@@ -45,7 +45,7 @@ func TestFusionCentralGatewayRequiresAClientCertificateAndFeedsEachStore(t *test
 	for name, want := range map[string]string{
 		"otlp_http/metrics": "http://f-fusion-prometheus.observability.svc:9090/api/v1/otlp",
 		"otlp_http/logs":    "http://f-fusion-loki.observability.svc:3100/otlp",
-		"otlp_grpc/traces":      "f-fusion-tempo.observability.svc:4317",
+		"otlp_grpc/traces":  "f-fusion-tempo.observability.svc:4317",
 	} {
 		if got := ex[name].(map[string]any)["endpoint"]; got != want {
 			t.Errorf("%s endpoint = %v, want %s", name, got, want)

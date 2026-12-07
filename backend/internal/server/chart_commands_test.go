@@ -427,7 +427,7 @@ func TestPrintedAgentCommandsRenderTheDeclaredExporters(t *testing.T) {
 		doc := a.command(t, map[string]any{"agentId": a.agent(t), "name": "one", "destination": opDest(opA.ID)})
 		want := map[string]wantExport{}
 		for _, s := range []string{"metrics", "logs", "traces"} {
-			want[s] = mtls(opA, inCluster(opA), "otlp")
+			want[s] = mtls(opA, inCluster(opA), "otlp_grpc")
 		}
 		assertAgentExports(t, want, "--set telemetry.export.otlp.endpoint=placeholder:4317", doc["installFragment"].(string))
 	})
@@ -439,7 +439,7 @@ func TestPrintedAgentCommandsRenderTheDeclaredExporters(t *testing.T) {
 		doc := a.command(t, map[string]any{"agentId": a.agent(t), "name": "addr", "destination": opDest(opB.ID)})
 		want := map[string]wantExport{}
 		for _, s := range []string{"metrics", "logs", "traces"} {
-			want[s] = mtls(opB, "203.0.113.9:4317", "otlp")
+			want[s] = mtls(opB, "203.0.113.9:4317", "otlp_grpc")
 		}
 		assertAgentExports(t, want, "--set telemetry.export.otlp.endpoint=placeholder:4317", doc["installFragment"].(string))
 	})
@@ -450,9 +450,9 @@ func TestPrintedAgentCommandsRenderTheDeclaredExporters(t *testing.T) {
 			"routes": map[string]any{"metrics": opDest(opA.ID), "logs": opDest(opB.ID), "traces": opDest(opA.ID)},
 		})
 		want := map[string]wantExport{
-			"metrics": mtls(opA, inCluster(opA), "otlp/metrics"),
-			"logs":    mtls(opB, "203.0.113.9:4317", "otlp/logs"),
-			"traces":  mtls(opA, inCluster(opA), "otlp/traces"),
+			"metrics": mtls(opA, inCluster(opA), "otlp_grpc/metrics"),
+			"logs":    mtls(opB, "203.0.113.9:4317", "otlp_grpc/logs"),
+			"traces":  mtls(opA, inCluster(opA), "otlp_grpc/traces"),
 		}
 		placeholders := "--set telemetry.export.otlp.endpoint=placeholder:4317 --set telemetry.export.routes.metrics.endpoint=p:1 --set telemetry.export.routes.logs.endpoint=p:1 --set telemetry.export.routes.traces.endpoint=p:1"
 		assertAgentExports(t, want, placeholders, doc["installFragment"].(string))
@@ -468,9 +468,9 @@ func TestPrintedAgentCommandsRenderTheDeclaredExporters(t *testing.T) {
 			"routes": map[string]any{"logs": map[string]any{"kind": "external", "endpoint": "logs.example:4317"}},
 		})
 		want := map[string]wantExport{
-			"metrics": mtls(opA, inCluster(opA), "otlp"),
-			"logs":    {endpoint: "logs.example:4317", name: "otlp/logs"},
-			"traces":  mtls(opA, inCluster(opA), "otlp"),
+			"metrics": mtls(opA, inCluster(opA), "otlp_grpc"),
+			"logs":    {endpoint: "logs.example:4317", name: "otlp_grpc/logs"},
+			"traces":  mtls(opA, inCluster(opA), "otlp_grpc"),
 		}
 		// The browser states the external route itself; the default operator and the cleared routes are the server's.
 		assertAgentExports(t, want, "--set telemetry.export.otlp.endpoint=placeholder:4317 --set telemetry.export.routes.logs.endpoint=logs.example:4317 --set telemetry.export.routes.logs.protocol=grpc --set telemetry.export.routes.logs.tls.insecure=false --set telemetry.export.routes.logs.tls.caSecretName= --set telemetry.export.routes.logs.auth.secretName=", doc["installFragment"].(string))
@@ -500,7 +500,7 @@ func TestPrintedExternalIntentCommandIsAcceptedByTheChart(t *testing.T) {
 	r := agentRender(t, staleNothing, "--set telemetry.export.otlp.endpoint=collector.example:4317", doc["installFragment"].(string))
 	want := map[string]wantExport{}
 	for _, s := range []string{"metrics", "logs", "traces"} {
-		want[s] = wantExport{endpoint: "collector.example:4317", name: "otlp"}
+		want[s] = wantExport{endpoint: "collector.example:4317", name: "otlp_grpc"}
 	}
 	everyPipelineExports(t, r, want)
 }
@@ -522,8 +522,8 @@ func TestPrintedAgentCommandsForTheCentralOperator(t *testing.T) {
 		name, address string
 		want          wantExport
 	}{
-		{"in-cluster", "", wantExport{endpoint: f.CentralHost() + ":4317", mtlsSecret: operatorsapi.ClientTLSSecretName(central), name: "otlp"}},
-		{"public", "203.0.113.7:30317", wantExport{endpoint: "203.0.113.7:30317", serverName: operators.OperatorServerName(central), mtlsSecret: operatorsapi.ClientTLSSecretName(central), name: "otlp"}},
+		{"in-cluster", "", wantExport{endpoint: f.CentralHost() + ":4317", mtlsSecret: operatorsapi.ClientTLSSecretName(central), name: "otlp_grpc"}},
+		{"public", "203.0.113.7:30317", wantExport{endpoint: "203.0.113.7:30317", serverName: operators.OperatorServerName(central), mtlsSecret: operatorsapi.ClientTLSSecretName(central), name: "otlp_grpc"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f.SetPublicAddress(c.address)
@@ -607,9 +607,9 @@ func TestPrintedOperatorInstallsRenderTheDeclaredReceiverAndExporter(t *testing.
 					if tls == nil || tls["client_ca_file"] == nil || recv["auth"] != nil {
 						t.Errorf("an mTLS-only operator must receive over TLS with a required client certificate and no token: %v", recv)
 					}
-					want := wantExport{endpoint: "backend.example:4317", name: "otlp"}
+					want := wantExport{endpoint: "backend.example:4317", name: "otlp_grpc"}
 					if d := body["destination"].(map[string]any); d["kind"] == "operator" {
-						want = wantExport{endpoint: f.CentralEndpoint(), mtlsSecret: operatorsapi.ClientTLSSecretName(central), name: "otlp"}
+						want = wantExport{endpoint: f.CentralEndpoint(), mtlsSecret: operatorsapi.ClientTLSSecretName(central), name: "otlp_grpc"}
 						if pub.address != "" {
 							want.serverName = operators.OperatorServerName(central)
 						}
@@ -630,7 +630,7 @@ func TestPrintedOperatorInstallsRenderTheDeclaredReceiverAndExporter(t *testing.
 						}
 					}
 					if body["heartbeat"] == true {
-						exp := asMap(asMap(cfg["exporters"])["otlphttp/heartbeat"])
+						exp := asMap(asMap(cfg["exporters"])["otlp_http/heartbeat"])
 						if exp == nil || !strings.HasSuffix(fmt.Sprint(exp["metrics_endpoint"]), OperatorHeartbeatPath) {
 							t.Errorf("the heartbeat does not report to this server: %v", exp)
 						}
@@ -655,7 +655,7 @@ func TestPrintedSourceRemindersRenderTheOperatorAsDestination(t *testing.T) {
 			continue
 		}
 		n++
-		want := wantExport{endpoint: operators.OperatorInClusterEndpoint(op), serverName: operators.OperatorServerName(op), mtlsSecret: operatorsapi.ClientTLSSecretName(op), name: "otlp"}
+		want := wantExport{endpoint: operators.OperatorInClusterEndpoint(op), serverName: operators.OperatorServerName(op), mtlsSecret: operatorsapi.ClientTLSSecretName(op), name: "otlp_grpc"}
 		everyPipelineExports(t, agentRender(t, staleDefaultAndRoutes, s), map[string]wantExport{"metrics": want, "logs": want, "traces": want})
 	}
 	if n != 2 {

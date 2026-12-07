@@ -410,27 +410,27 @@ func TestRV2CEventsPipelineIsLeanAndDeliversEachEventOnce(t *testing.T) {
 	_, cfg := clusterCfg(t, "--set", "telemetry.kubernetesEvents.logs.enabled=true", "--set", "telemetry.clusterCollector.shareWatches=false")
 	procs := rv2CList(rv2CMap(rv2CMap(rv2CMap(cfg["service"])["pipelines"])["logs/infra"])["processors"])
 	for _, p := range procs {
-		if p == "k8sattributes" {
+		if p == "k8s_attributes" {
 			t.Errorf("unshared, logs/infra holds a pod cache of its own: %v", procs)
 		}
 	}
 	_, shared := clusterCfg(t, "--set", "telemetry.kubernetesEvents.logs.enabled=true")
 	sp := rv2CList(rv2CMap(rv2CMap(rv2CMap(shared["service"])["pipelines"])["logs/infra"])["processors"])
-	ev, k8s := slices.Index(sp, any("transform/k8s_events")), slices.Index(sp, any("k8sattributes"))
+	ev, k8s := slices.Index(sp, any("transform/k8s_events")), slices.Index(sp, any("k8s_attributes"))
 	if ev < 0 || k8s < ev {
 		t.Errorf("shared, logs/infra must name the event's object before k8sattributes looks it up: %v", sp)
 	}
 	if len(procs) < 2 || procs[0] != "memory_limiter" || procs[len(procs)-1] != "batch" {
 		t.Errorf("logs/infra processors = %v, want memory_limiter first and batch last", procs)
 	}
-	objs := rv2CList(rv2CMap(rv2CMap(cfg["receivers"])["k8sobjects"])["objects"])
+	objs := rv2CList(rv2CMap(rv2CMap(cfg["receivers"])["k8s_objects"])["objects"])
 	o := rv2CMap(objs[0])
 	if !reflect.DeepEqual(o["exclude_watch_type"], []any{"DELETED"}) || o["mode"] != "watch" {
 		t.Errorf("events object = %v", o)
 	}
 	// The app pipelines keep it.
 	_, cfg = clusterCfg(t, "--set", "telemetry.applicationLogs.logs.enabled=true")
-	if procs := rv2CList(rv2CMap(rv2CMap(rv2CMap(cfg["service"])["pipelines"])["logs/app"])["processors"]); len(procs) < 3 || procs[2] != "k8sattributes" {
+	if procs := rv2CList(rv2CMap(rv2CMap(rv2CMap(cfg["service"])["pipelines"])["logs/app"])["processors"]); len(procs) < 3 || procs[2] != "k8s_attributes" {
 		t.Errorf("logs/app processors = %v", procs)
 	}
 	// The same extension twice made the list invalid in a collector that checks.
@@ -449,7 +449,7 @@ func TestRV2CEventsPipelineIsLeanAndDeliversEachEventOnce(t *testing.T) {
 // data says about itself first, the connection last.
 func TestRV2CK8sAttributesWaitsForPodsAndAssociatesInOrder(t *testing.T) {
 	_, cfg := clusterCfg(t, "--set", "telemetry.applicationMetrics.metrics.enabled=true")
-	ka := rv2CMap(rv2CMap(cfg["processors"])["k8sattributes"])
+	ka := rv2CMap(rv2CMap(cfg["processors"])["k8s_attributes"])
 	if ka["wait_for_metadata"] != true || ka["wait_for_metadata_timeout"] != "4m" || ka["watch_sync_period"] != "0s" {
 		t.Errorf("k8sattributes = %v", ka)
 	}

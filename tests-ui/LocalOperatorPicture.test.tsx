@@ -144,7 +144,7 @@ describe('a source that is not being read', () => {
 
   test('the worst of the receivers that serve one signal is the signal\'s', () => {
     const h: AgentExportHealth = { ...healthy, receivers: [], sources: [
-      { receiver: 'hostmetrics', signals: ['resourceUsage'], state: 'receiving', accepted: 9, failed: 0 },
+      { receiver: 'host_metrics', signals: ['resourceUsage'], state: 'receiving', accepted: 9, failed: 0 },
       { receiver: 'kubelet_stats', signals: ['resourceUsage', 'nodeRuntime'], state: 'failing', accepted: 9, failed: 3, lastFailedAt: AT },
     ] }
     const p = operatorPicture({ installed: ['resourceUsage', 'nodeRuntime'], diagnostics: diag(h, ['resourceUsage', 'nodeRuntime']), now: NOW, cluster: 'c' })

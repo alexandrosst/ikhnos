@@ -74,7 +74,7 @@ func TestHostCollectorIsRootOnlyWhenItReadsContainerLogs(t *testing.T) {
 // error for each of them at every interval.
 func TestHostmetricsFilesystemExclusionsMatchMountPointsAsTheHostSeesThem(t *testing.T) {
 	cfg := hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.resourceUsage.metrics.hostFilesystem=true")...)
-	fs := sub(t, cfg, "receivers", "hostmetrics", "scrapers", "filesystem", "exclude_mount_points")
+	fs := sub(t, cfg, "receivers", "host_metrics", "scrapers", "filesystem", "exclude_mount_points")
 	if fs["match_type"] != "regexp" {
 		t.Fatalf("match_type = %v", fs["match_type"])
 	}
@@ -129,7 +129,7 @@ func TestHostmetricsHasNoNetworkScraperThatWouldReadThePodsOwnInterfaces(t *test
 		t.Skip("hostNetwork: the pod's interfaces are the node's")
 	}
 	cfg := otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data)
-	scrapers := sub(t, cfg, "receivers", "hostmetrics", "scrapers")
+	scrapers := sub(t, cfg, "receivers", "host_metrics", "scrapers")
 	if _, ok := scrapers["network"]; ok {
 		t.Errorf("hostmetrics' network scraper reports this pod's interfaces, not the node's: %v", scrapers)
 	}
@@ -150,9 +150,9 @@ func TestHostmetricsHasNoNetworkScraperThatWouldReadThePodsOwnInterfaces(t *test
 func TestHostContainerLogsKeepTheirReadPositionAcrossARestart(t *testing.T) {
 	r := render(t, withTel("--set", "telemetry.systemLogs.logs.enabled=true")...)
 	cfg := otelConfig(t, r.configmaps["ikhnos-telemetry-host-config"].Data)
-	fl := sub(t, cfg, "receivers", "filelog/containers")
+	fl := sub(t, cfg, "receivers", "file_log/containers")
 	if fl["storage"] != "file_storage/logs" {
-		t.Fatalf("filelog/containers storage = %v, want file_storage/logs", fl["storage"])
+		t.Fatalf("file_log/containers storage = %v, want file_storage/logs", fl["storage"])
 	}
 	ext := sub(t, cfg, "extensions", "file_storage/logs")
 	dir, _ := ext["directory"].(string)
@@ -264,7 +264,7 @@ func TestVolumeSeriesNameTheirClaimWhereTheKubeletAllowsIt(t *testing.T) {
 // series a second identity in Prometheus and lets a workload scope drop them. The timeout is inside the startup probe.
 func TestHostCollectorWaitsForItsPodsBeforeAttributing(t *testing.T) {
 	args := withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")
-	ka := sub(t, hostConfig(t, args...), "processors", "k8sattributes")
+	ka := sub(t, hostConfig(t, args...), "processors", "k8s_attributes")
 	if ka["wait_for_metadata"] != true || ka["wait_for_metadata_timeout"] != "1m" {
 		t.Errorf("host k8sattributes = %v, want wait_for_metadata with a 1m timeout", ka)
 	}

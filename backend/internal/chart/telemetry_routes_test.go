@@ -58,14 +58,14 @@ func TestTelemetryRoutesSendEachSignalTypeToItsOwnExporter(t *testing.T) {
 	cluster := otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data)
 	for name, cfg := range map[string]map[string]any{"host": host, "cluster": cluster} {
 		exporters, _ := cfg["exporters"].(map[string]any)
-		for _, absent := range []string{"otlp", "otlphttp", "zipkin"} {
+		for _, absent := range []string{"otlp_grpc", "otlp_http", "zipkin"} {
 			if _, ok := exporters[absent]; ok {
 				t.Errorf("%s: default exporter %q rendered though every signal has a route", name, absent)
 			}
 		}
 		want := map[string]string{
-			"otlphttp/metrics": "http://prometheus.obs.svc:9090/api/v1/otlp",
-			"otlphttp/logs":    "http://loki.obs.svc:3100/otlp",
+			"otlp_http/metrics": "http://prometheus.obs.svc:9090/api/v1/otlp",
+			"otlp_http/logs":    "http://loki.obs.svc:3100/otlp",
 		}
 		// The per-node collector carries no traces, so it gets no traces route (nor its credential).
 		if name == "cluster" {
@@ -123,14 +123,14 @@ func TestTelemetryRouteForOneTypeLeavesTheRestOnTheDefault(t *testing.T) {
 	r := render(t, args...)
 	cluster := otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data)
 	exporters, _ := cluster["exporters"].(map[string]any)
-	if _, ok := exporters["otlp"]; !ok {
+	if _, ok := exporters["otlp_grpc"]; !ok {
 		t.Fatalf("the default otlp exporter is missing: %+v", exporters)
 	}
 	if _, ok := exporters["zipkin/traces"]; !ok {
 		t.Fatalf("the traces route is missing: %+v", exporters)
 	}
 	for pipeline, exp := range pipelineExporters(t, cluster) {
-		want := "otlp"
+		want := "otlp_grpc"
 		if pipeline == "traces" {
 			want = "zipkin/traces"
 		}
@@ -156,15 +156,15 @@ func TestTelemetryRoutesKeepCredentialsAndCertificatesSeparate(t *testing.T) {
 
 	cluster := otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data)
 	exporters, _ := cluster["exporters"].(map[string]any)
-	metrics, _ := exporters["otlphttp/metrics"].(map[string]any)
+	metrics, _ := exporters["otlp_http/metrics"].(map[string]any)
 	if h, _ := metrics["headers"].(map[string]any); h["X-Prom"] != "${env:IKHNOS_TELEMETRY_AUTH_METRICS}" {
 		t.Errorf("metrics headers = %+v", metrics["headers"])
 	}
-	logs, _ := exporters["otlp/logs"].(map[string]any)
+	logs, _ := exporters["otlp_grpc/logs"].(map[string]any)
 	if tls, _ := logs["tls"].(map[string]any); tls["cert_file"] != "/export-mtls-logs/tls.crt" || tls["ca_file"] != "/export-mtls-logs/ca.crt" {
 		t.Errorf("logs tls = %+v", logs["tls"])
 	}
-	traces, _ := exporters["otlp/traces"].(map[string]any)
+	traces, _ := exporters["otlp_grpc/traces"].(map[string]any)
 	if h, _ := traces["headers"].(map[string]any); h["Authorization"] != "${env:IKHNOS_TELEMETRY_AUTH_TRACES}" {
 		t.Errorf("traces headers = %+v", traces["headers"])
 	}

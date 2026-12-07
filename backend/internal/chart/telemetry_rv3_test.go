@@ -38,7 +38,7 @@ func TestResourceUsageMountsOnlyProcUnlessTheNodeFilesystemIsAsked(t *testing.T)
 	// the filesystem scraper is only configured when its mount exists
 	scrapers := func(args ...string) map[string]any {
 		cfg := hostConfig(t, withTel(args...)...)
-		return cfg["receivers"].(map[string]any)["hostmetrics"].(map[string]any)["scrapers"].(map[string]any)
+		return cfg["receivers"].(map[string]any)["host_metrics"].(map[string]any)["scrapers"].(map[string]any)
 	}
 	if sc := scrapers(usage...); sc["cpu"] == nil || sc["memory"] == nil || sc["filesystem"] != nil {
 		t.Errorf("default scrapers = %v, want cpu and memory only", sc)

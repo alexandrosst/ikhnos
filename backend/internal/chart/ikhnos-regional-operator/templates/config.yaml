@@ -139,7 +139,7 @@ data:
         {{- if .Values.heartbeat.enabled }}
         # The heartbeat: its own receiver, processor and exporter, shared with no other pipeline above.
         metrics/heartbeat:
-          receivers: [httpcheck/heartbeat]
+          receivers: [http_check/heartbeat]
           processors: [filter/heartbeat]
-          exporters: [otlphttp/heartbeat]
+          exporters: [otlp_http/heartbeat]
         {{- end }}

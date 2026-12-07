@@ -83,7 +83,7 @@ func TestRegionalOperatorHeartbeatAddsOneSelfContainedPipeline(t *testing.T) {
 	}
 
 	// The probe: the collector's own health_check endpoint, on the configured health port, on loopback.
-	hc := sub(cfgOn, "receivers", "httpcheck/heartbeat")
+	hc := sub(cfgOn, "receivers", "http_check/heartbeat")
 	if hc["collection_interval"] != "30s" {
 		t.Fatalf("collection_interval = %v, want 30s", hc["collection_interval"])
 	}
@@ -100,7 +100,7 @@ func TestRegionalOperatorHeartbeatAddsOneSelfContainedPipeline(t *testing.T) {
 	}
 
 	// The exporter: its own, to the heartbeat URL, with the bearer header from the env var.
-	exp := sub(cfgOn, "exporters", "otlphttp/heartbeat")
+	exp := sub(cfgOn, "exporters", "otlp_http/heartbeat")
 	if exp["metrics_endpoint"] != "https://ikhnos.example.com/api/v1/operator-heartbeat" {
 		t.Fatalf("metrics_endpoint = %v", exp["metrics_endpoint"])
 	}
@@ -119,10 +119,10 @@ func TestRegionalOperatorHeartbeatAddsOneSelfContainedPipeline(t *testing.T) {
 	// The pipeline is fed by nothing but the probe, and drains to nothing but the heartbeat exporter.
 	pipes := sub(cfgOn, "service", "pipelines")
 	hb := pipes["metrics/heartbeat"].(map[string]any)
-	if got := toStrings(hb["receivers"]); !reflect.DeepEqual(got, []string{"httpcheck/heartbeat"}) {
+	if got := toStrings(hb["receivers"]); !reflect.DeepEqual(got, []string{"http_check/heartbeat"}) {
 		t.Fatalf("heartbeat pipeline receivers = %v - it must carry only the health probe", got)
 	}
-	if got := toStrings(hb["exporters"]); !reflect.DeepEqual(got, []string{"otlphttp/heartbeat"}) {
+	if got := toStrings(hb["exporters"]); !reflect.DeepEqual(got, []string{"otlp_http/heartbeat"}) {
 		t.Fatalf("heartbeat pipeline exporters = %v", got)
 	}
 	if got := toStrings(hb["processors"]); !reflect.DeepEqual(got, []string{"filter/heartbeat"}) {
@@ -138,7 +138,7 @@ func TestRegionalOperatorHeartbeatAddsOneSelfContainedPipeline(t *testing.T) {
 			continue
 		}
 		pm := p.(map[string]any)
-		for _, bad := range []string{"httpcheck/heartbeat", "otlphttp/heartbeat", "filter/heartbeat"} {
+		for _, bad := range []string{"http_check/heartbeat", "otlp_http/heartbeat", "filter/heartbeat"} {
 			for _, k := range []string{"receivers", "processors", "exporters"} {
 				for _, got := range toStrings(pm[k]) {
 					if got == bad {
@@ -156,7 +156,7 @@ func TestRegionalOperatorHeartbeatAddsOneSelfContainedPipeline(t *testing.T) {
 			t.Fatalf("enabling the heartbeat changed the %s pipeline: %v -> %v", name, sub(cfgOff, "service", "pipelines")[name], pipes[name])
 		}
 	}
-	if !reflect.DeepEqual(sub(cfgOff, "exporters", "otlp"), sub(cfgOn, "exporters", "otlp")) {
+	if !reflect.DeepEqual(sub(cfgOff, "exporters", "otlp_grpc"), sub(cfgOn, "exporters", "otlp_grpc")) {
 		t.Fatal("enabling the heartbeat changed the relay exporter")
 	}
 	if !reflect.DeepEqual(sub(cfgOff, "receivers", "otlp"), sub(cfgOn, "receivers", "otlp")) {
@@ -212,7 +212,7 @@ func toJSON(t *testing.T, v any) string {
 func TestRegionalOperatorHeartbeatVerifiesTheServerWithAnOptionalPrivateCA(t *testing.T) {
 	r := operatorRender(t, append([]string{"--set", "heartbeat.tls.caSecretName=ca-bundle", "--set", "heartbeat.tls.caSecretKey=root.pem"}, hbOn...)...)
 	cfg := otelConfig(t, r.configmaps["op-regional-operator-config"].Data)
-	exp := cfg["exporters"].(map[string]any)["otlphttp/heartbeat"].(map[string]any)
+	exp := cfg["exporters"].(map[string]any)["otlp_http/heartbeat"].(map[string]any)
 	tls, _ := exp["tls"].(map[string]any)
 	if tls["ca_file"] != "/heartbeat-ca/root.pem" || len(tls) != 1 {
 		t.Fatalf("heartbeat tls = %v, want only ca_file=/heartbeat-ca/root.pem", exp["tls"])

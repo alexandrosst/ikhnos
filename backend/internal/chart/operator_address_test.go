@@ -33,13 +33,13 @@ func TestOperatorExporterCanVerifyAStableServerName(t *testing.T) {
 	c := operatorCollectorConfig(t, "--set", "export.otlp.endpoint=203.0.113.7:4317",
 		"--set", "export.otlp.tls.mtls.enabled=true", "--set", "export.otlp.tls.mtls.secretName=x",
 		"--set", "export.otlp.tls.serverName=op-1.ikhnos-system.svc")
-	tls, _ := c.exporters["otlp"]["tls"].(map[string]any)
+	tls, _ := c.exporters["otlp_grpc"]["tls"].(map[string]any)
 	if tls["server_name_override"] != "op-1.ikhnos-system.svc" || tls["ca_file"] == nil {
 		t.Fatalf("exporter tls = %v", tls)
 	}
 	// Left alone it is not rendered, so nothing that already works changes.
 	c = operatorCollectorConfig(t, "--set", "export.otlp.endpoint=c:4317")
-	if tls, _ := c.exporters["otlp"]["tls"].(map[string]any); tls["server_name_override"] != nil {
+	if tls, _ := c.exporters["otlp_grpc"]["tls"].(map[string]any); tls["server_name_override"] != nil {
 		t.Fatalf("a server name rendered by default: %v", tls)
 	}
 }
@@ -52,7 +52,7 @@ func TestAgentExportersCanVerifyAStableServerName(t *testing.T) {
 	r := render(t, args...)
 	cluster := otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data)
 	exporters, _ := cluster["exporters"].(map[string]any)
-	for _, name := range []string{"otlp", "otlp/traces"} {
+	for _, name := range []string{"otlp_grpc", "otlp_grpc/traces"} {
 		e, _ := exporters[name].(map[string]any)
 		tls, _ := e["tls"].(map[string]any)
 		if tls["server_name_override"] != "op-1.ikhnos-system.svc" {
@@ -62,7 +62,7 @@ func TestAgentExportersCanVerifyAStableServerName(t *testing.T) {
 	// And not by default.
 	pr := render(t, append(append([]string{}, allSignals...), "--set-string", "telemetry.export.otlp.endpoint=c:4317")...)
 	plain := otelConfig(t, pr.configmaps["ikhnos-telemetry-cluster-config"].Data)
-	pe, _ := plain["exporters"].(map[string]any)["otlp"].(map[string]any)
+	pe, _ := plain["exporters"].(map[string]any)["otlp_grpc"].(map[string]any)
 	if tls, _ := pe["tls"].(map[string]any); tls["server_name_override"] != nil {
 		t.Fatalf("a server name rendered by default: %v", tls)
 	}

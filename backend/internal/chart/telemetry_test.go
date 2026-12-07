@@ -335,7 +335,7 @@ func TestTelemetryProcessorOrderMatchesSpec(t *testing.T) {
 	// transform/service_name after the filter, for the same reason, and before anything a person adds. transform/otlp_identity
 	// ahead of k8sattributes, which would otherwise keep the identity a sender wrote. No resourcedetection, though it is on:
 	// it describes the collector's environment, not an application's.
-	want := []any{"memory_limiter", "transform/otlp_identity", "k8sattributes", "filter/scope", "transform/service_name", "redaction", "probabilistic_sampler", "transform/ikhnos_source_traces", "resource/ikhnos", "batch"}
+	want := []any{"memory_limiter", "transform/otlp_identity", "k8s_attributes", "filter/scope", "transform/service_name", "redaction", "probabilistic_sampler", "transform/ikhnos_source_traces", "resource/ikhnos", "batch"}
 	if len(got) != len(want) {
 		t.Fatalf("traces processors = %v, want %v", got, want)
 	}
@@ -889,7 +889,7 @@ func TestTelemetryExporterMTLSWiresCertAndKey(t *testing.T) {
 	for _, cm := range []string{"ikhnos-telemetry-host-config", "ikhnos-telemetry-cluster-config"} {
 		cfg := otelConfig(t, r.configmaps[cm].Data)
 		exporters, _ := cfg["exporters"].(map[string]any)
-		otlp, _ := exporters["otlp"].(map[string]any)
+		otlp, _ := exporters["otlp_grpc"].(map[string]any)
 		tls, _ := otlp["tls"].(map[string]any)
 		if tls["cert_file"] != "/export-mtls/tls.crt" || tls["key_file"] != "/export-mtls/tls.key" || tls["ca_file"] != "/export-mtls/ca.crt" {
 			t.Fatalf("%s exporter tls = %+v", cm, tls)
@@ -943,7 +943,7 @@ func TestTelemetryExporterMTLSRequiresSecretName(t *testing.T) {
 // Before this test existed, telemetry.export.otlp.protocol was read by nothing in the templates at all -
 // every destination rendered under the gRPC-only "otlp" exporter regardless of what was asked for, so an
 // httpOnly destination (Grafana Cloud, Datadog - see exportPresets.ts) silently got a pipeline that could
-// never actually reach it. This locks in the fix: protocol=http renders "otlphttp" instead, with a full
+// never actually reach it. This locks in the fix: protocol=http renders "otlp_http" instead, with a full
 // scheme-qualified endpoint (confighttp has no separate plaintext toggle - the URL scheme IS that choice),
 // and every pipeline's own exporters: [...] reference follows the same name, not a literal "otlp".
 func TestTelemetryExportProtocolHTTPUsesOtlphttpExporter(t *testing.T) {
@@ -953,10 +953,10 @@ func TestTelemetryExportProtocolHTTPUsesOtlphttpExporter(t *testing.T) {
 	for _, cm := range []string{"ikhnos-telemetry-host-config", "ikhnos-telemetry-cluster-config"} {
 		cfg := otelConfig(t, r.configmaps[cm].Data)
 		exporters, _ := cfg["exporters"].(map[string]any)
-		if _, ok := exporters["otlp"]; ok {
+		if _, ok := exporters["otlp_grpc"]; ok {
 			t.Errorf("%s: a gRPC-only otlp exporter rendered alongside protocol=http", cm)
 		}
-		otlphttp, ok := exporters["otlphttp"].(map[string]any)
+		otlphttp, ok := exporters["otlp_http"].(map[string]any)
 		if !ok {
 			t.Fatalf("%s: no otlphttp exporter rendered: %+v", cm, exporters)
 		}
@@ -974,7 +974,7 @@ func TestTelemetryExportProtocolHTTPUsesOtlphttpExporter(t *testing.T) {
 		for name, raw := range pipelines {
 			p, _ := raw.(map[string]any)
 			exp, _ := p["exporters"].([]any)
-			if len(exp) != 1 || exp[0] != "otlphttp" {
+			if len(exp) != 1 || exp[0] != "otlp_http" {
 				t.Errorf("%s pipeline %q: exporters = %v, want exactly [otlphttp]", cm, name, exp)
 			}
 		}
@@ -985,19 +985,19 @@ func TestTelemetryExportProtocolHTTPUsesOtlphttpExporter(t *testing.T) {
 		"--set", "telemetry.export.otlp.tls.insecure=true", "--set", "telemetry.resourceUsage.metrics.enabled=true")
 	cfg := otelConfig(t, ri.configmaps["ikhnos-telemetry-host-config"].Data)
 	exporters, _ := cfg["exporters"].(map[string]any)
-	otlphttp, _ := exporters["otlphttp"].(map[string]any)
+	otlphttp, _ := exporters["otlp_http"].(map[string]any)
 	if otlphttp["endpoint"] != "http://collector.local:4318" {
 		t.Errorf("insecure otlphttp endpoint = %v, want http:// scheme", otlphttp["endpoint"])
 	}
 
-	// grpc (the default) is unaffected: still the plain "otlp" exporter, referenced by the same name.
+	// grpc (the default) is unaffected: still the plain "otlp_grpc" exporter, referenced by the same name.
 	rg := render(t, "--set", "telemetry.export.otlp.endpoint=x:4317", "--set", "telemetry.resourceUsage.metrics.enabled=true")
 	cfgG := otelConfig(t, rg.configmaps["ikhnos-telemetry-host-config"].Data)
 	expG, _ := cfgG["exporters"].(map[string]any)
-	if _, ok := expG["otlp"]; !ok {
-		t.Fatalf("default protocol dropped the plain otlp exporter: %+v", expG)
+	if _, ok := expG["otlp_grpc"]; !ok {
+		t.Fatalf("default protocol dropped the plain otlp_grpc exporter: %+v", expG)
 	}
-	if _, ok := expG["otlphttp"]; ok {
+	if _, ok := expG["otlp_http"]; ok {
 		t.Error("default protocol should not render an otlphttp exporter")
 	}
 }
@@ -1359,7 +1359,7 @@ func TestTelemetryWorkloadNamesAreExtracted(t *testing.T) {
 	meta := func(r rendered) []any {
 		cfg := otelConfig(t, r.configmaps["ikhnos-telemetry-cluster-config"].Data)
 		procs, _ := cfg["processors"].(map[string]any)
-		k, _ := procs["k8sattributes"].(map[string]any)
+		k, _ := procs["k8s_attributes"].(map[string]any)
 		ex, _ := k["extract"].(map[string]any)
 		m, _ := ex["metadata"].([]any)
 		return m
@@ -1378,7 +1378,7 @@ func TestTelemetryWorkloadNamesAreExtracted(t *testing.T) {
 	// The host collector's k8sattributes is what labels the kubelet's pod metrics and the container logs.
 	h := hostConfig(t, withTel("--set", "telemetry.resourceUsage.metrics.enabled=true")...)
 	hp, _ := h["processors"].(map[string]any)
-	hk, _ := hp["k8sattributes"].(map[string]any)
+	hk, _ := hp["k8s_attributes"].(map[string]any)
 	hx, _ := hk["extract"].(map[string]any)
 	hm, _ := hx["metadata"].([]any)
 	for _, want := range workloads {
@@ -1476,7 +1476,7 @@ func TestTelemetryInfraScopeNarrowsOnlyRecordsThatCarryANamespace(t *testing.T) 
 	}
 	hpipes := host["service"].(map[string]any)["pipelines"].(map[string]any)
 	metricsProcs := hpipes["metrics"].(map[string]any)["processors"].([]any)
-	if len(metricsProcs) < 3 || metricsProcs[0] != "memory_limiter" || metricsProcs[1] != "k8sattributes" || metricsProcs[2] != "filter/scope_infra" {
+	if len(metricsProcs) < 3 || metricsProcs[0] != "memory_limiter" || metricsProcs[1] != "k8s_attributes" || metricsProcs[2] != "filter/scope_infra" {
 		t.Errorf("the filter goes right after k8sattributes, got %v", metricsProcs)
 	}
 	if containsAny(hpipes["logs"].(map[string]any)["processors"].([]any), "filter/scope_infra") {

@@ -899,14 +899,15 @@ telemetry:
 {{- join "," $t -}}
 {{- end -}}
 
-{{/* "otlp" (configgrpc), "otlphttp" (confighttp) or "zipkin" for a protocol value. */}}
+{{/* "otlp_grpc" (configgrpc), "otlp_http" (confighttp) or "zipkin" for a protocol value: the exporters' own names. The
+     collector still takes "otlp" and "otlphttp" for the first two, as deprecated aliases. */}}
 {{- define "agent.telemetryExporterType" -}}
-{{- if eq . "http" -}}otlphttp{{- else if eq . "zipkin" -}}zipkin{{- else -}}otlp{{- end -}}
+{{- if eq . "http" -}}otlp_http{{- else if eq . "zipkin" -}}zipkin{{- else -}}otlp_grpc{{- end -}}
 {{- end -}}
 
 {{/* The default destination's exporter name - whichever telemetry.export.otlp.protocol asks for. Every
      exporters:/pipelines: reference uses the name from here or from agent.telemetryExporterFor instead of a
-     literal "otlp", so the two stay in sync - see the bug this fixed: protocol=http rendered an httpOnly
+     literal "otlp_grpc", so the two stay in sync - see the bug this fixed: protocol=http rendered an httpOnly
      destination (Grafana Cloud, Datadog) under the gRPC-only exporter, which those backends simply do not
      speak. */}}
 {{- define "agent.telemetryExporterName" -}}
@@ -914,7 +915,7 @@ telemetry:
 {{- end -}}
 
 {{/* The exporter signal type .m (with .root the chart context) is sent through: its own route's, named
-     "<type>/<signal>" (otlphttp/metrics), or the default destination's. */}}
+     "<type>/<signal>" (otlp_http/metrics), or the default destination's. */}}
 {{- define "agent.telemetryExporterFor" -}}
 {{- if include "agent.telemetryHasRoute" . -}}
 {{- $r := get .root.Values.telemetry.export.routes .m -}}
@@ -1000,7 +1001,7 @@ ca_file: {{ $c.tls.caFile | quote }}
     {{- end }}
 {{- else if or $trust $c.tls.serverName }}
   {{/* The http and zipkin exporters have no insecure toggle: the endpoint's scheme IS that choice, and the
-       collector appends /v1/<signal> to an otlphttp endpoint itself. */}}
+       collector appends /v1/<signal> to an otlp_http endpoint itself. */}}
   tls:
     {{- if $trust }}
     {{- $trust | nindent 4 }}

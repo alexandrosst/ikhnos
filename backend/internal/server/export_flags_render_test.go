@@ -138,9 +138,9 @@ func TestExportFlagsTakeEffectInTheRenderedExporter(t *testing.T) {
 	for _, tc := range cases {
 		// The default exporter, and one route (logs).
 		for _, route := range []bool{false, true} {
-			prefix, exporter, dir, cm := "telemetry.export.otlp", "otlp", "/export-mtls", "ikhnos-telemetry-host-config"
+			prefix, exporter, dir, cm := "telemetry.export.otlp", "otlp_grpc", "/export-mtls", "ikhnos-telemetry-host-config"
 			if route {
-				prefix, exporter, dir = "telemetry.export.routes.logs", "otlp/logs", "/export-mtls-logs"
+				prefix, exporter, dir = "telemetry.export.routes.logs", "otlp_grpc/logs", "/export-mtls-logs"
 			}
 			name := tc.name
 			if route {
@@ -182,7 +182,7 @@ func TestExportFlagsWithoutAClientCertificateSwitchTheCertificateOff(t *testing.
 	op := store.Operator{ID: "op-abc123", ReceiverAuth: store.ReceiverAuthBearer}
 	extra := append(staleDestination("telemetry.export.otlp"), "--set", "telemetry.export.otlp.auth.secretName=my-token")
 	extra = append(extra, flagWords(t, install.Flags(operatorsapi.ExportBlock("telemetry.export.otlp", op, operators.OperatorInClusterEndpoint(op), false)))...)
-	ex := mustMap(t, agentExporters(t, "ikhnos-telemetry-host-config", extra)["otlp"], "exporter otlp")
+	ex := mustMap(t, agentExporters(t, "ikhnos-telemetry-host-config", extra)["otlp_grpc"], "exporter otlp_grpc")
 	tls := mustMap(t, ex["tls"], "tls")
 	if tls["cert_file"] != nil || tls["key_file"] != nil || tls["insecure"] != false {
 		t.Errorf("tls = %v: the client certificate of the earlier destination is still on", tls)
