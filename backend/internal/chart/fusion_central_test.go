@@ -43,16 +43,16 @@ func TestFusionCentralGatewayRequiresAClientCertificateAndFeedsEachStore(t *test
 	}
 	ex := cfg["exporters"].(map[string]any)
 	for name, want := range map[string]string{
-		"otlphttp/metrics": "http://f-fusion-prometheus.observability.svc:9090/api/v1/otlp",
-		"otlphttp/logs":    "http://f-fusion-loki.observability.svc:3100/otlp",
-		"otlp/traces":      "f-fusion-tempo.observability.svc:4317",
+		"otlp_http/metrics": "http://f-fusion-prometheus.observability.svc:9090/api/v1/otlp",
+		"otlp_http/logs":    "http://f-fusion-loki.observability.svc:3100/otlp",
+		"otlp_grpc/traces":      "f-fusion-tempo.observability.svc:4317",
 	} {
 		if got := ex[name].(map[string]any)["endpoint"]; got != want {
 			t.Errorf("%s endpoint = %v, want %s", name, got, want)
 		}
 	}
 	pipes := cfg["service"].(map[string]any)["pipelines"].(map[string]any)
-	for sig, exp := range map[string]string{"metrics": "otlphttp/metrics", "logs": "otlphttp/logs", "traces": "otlp/traces"} {
+	for sig, exp := range map[string]string{"metrics": "otlp_http/metrics", "logs": "otlp_http/logs", "traces": "otlp_grpc/traces"} {
 		got := pipes[sig].(map[string]any)["exporters"].([]any)
 		if len(got) != 1 || got[0] != exp {
 			t.Errorf("%s pipeline exports to %v, want [%s]", sig, got, exp)

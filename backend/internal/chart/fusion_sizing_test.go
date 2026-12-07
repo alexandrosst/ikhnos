@@ -157,7 +157,7 @@ func TestFusionCentralBatchSizesAreExplicitAndChecked(t *testing.T) {
 
 func TestFusionCentralExportersHoldDataWhileAStoreIsDown(t *testing.T) {
 	cfg := centralConfig(t)
-	for _, name := range []string{"otlphttp/metrics", "otlphttp/logs", "otlp/traces"} {
+	for _, name := range []string{"otlp_http/metrics", "otlp_http/logs", "otlp_grpc/traces"} {
 		ex := sub(t, cfg, "exporters", name)
 		if rt := sub(t, ex, "retry_on_failure"); rt["enabled"] != true || rt["max_elapsed_time"] != "30m" {
 			t.Errorf("%s retry_on_failure = %v", name, rt)
@@ -167,10 +167,10 @@ func TestFusionCentralExportersHoldDataWhileAStoreIsDown(t *testing.T) {
 		}
 	}
 	cfg = centralConfig(t, "--set", "central.queue.size=32", "--set", "central.queue.retryMaxElapsedTime=1h")
-	if q := sub(t, cfg, "exporters", "otlp/traces", "sending_queue"); q["queue_size"] != float64(32<<20) {
+	if q := sub(t, cfg, "exporters", "otlp_grpc/traces", "sending_queue"); q["queue_size"] != float64(32<<20) {
 		t.Errorf("central.queue.size not honoured: %v", q)
 	}
-	if rt := sub(t, cfg, "exporters", "otlphttp/logs", "retry_on_failure"); rt["max_elapsed_time"] != "1h" {
+	if rt := sub(t, cfg, "exporters", "otlp_http/logs", "retry_on_failure"); rt["max_elapsed_time"] != "1h" {
 		t.Errorf("central.queue.retryMaxElapsedTime not honoured: %v", rt)
 	}
 }
@@ -215,7 +215,7 @@ func TestFusionCentralPersistentQueueIsOptInAndUsesAnEmptyDir(t *testing.T) {
 	if ext := stringsOf(t, sub(t, cfg, "service")["extensions"]); indexOf(ext, "file_storage/queue") < 0 || indexOf(ext, "health_check") < 0 {
 		t.Errorf("extensions = %v", ext)
 	}
-	for _, name := range []string{"otlphttp/metrics", "otlphttp/logs", "otlp/traces"} {
+	for _, name := range []string{"otlp_http/metrics", "otlp_http/logs", "otlp_grpc/traces"} {
 		if got := sub(t, cfg, "exporters", name, "sending_queue")["storage"]; got != "file_storage/queue" {
 			t.Errorf("%s queue storage = %v", name, got)
 		}
@@ -272,7 +272,7 @@ func TestFusionCentralOneStalledStoreCannotTripTheMemoryLimiter(t *testing.T) {
 	cfg := centralConfig(t)
 	lim := sub(t, cfg, "processors", "memory_limiter")
 	soft := float64(limit) * (lim["limit_percentage"].(float64) - lim["spike_limit_percentage"].(float64)) / 100
-	for _, name := range []string{"otlphttp/metrics", "otlphttp/logs", "otlp/traces"} {
+	for _, name := range []string{"otlp_http/metrics", "otlp_http/logs", "otlp_grpc/traces"} {
 		q := sub(t, cfg, "exporters", name, "sending_queue")
 		if q["sizer"] != "bytes" {
 			t.Errorf("%s queue sizer = %v: a queue counted in requests holds whole batches of no bounded size", name, q["sizer"])

@@ -791,8 +791,8 @@ func TestStatusSaysWhatTheGatewayDidWithTheDataLately(t *testing.T) {
 			q := r.URL.Query().Get("query")
 			if strings.Contains(q, "queue_size") {
 				jsonOut(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "vector", "result": []any{
-					map[string]any{"metric": map[string]string{"exporter": "otlphttp/logs"}, "value": []any{1790000000, "0.25"}},
-					map[string]any{"metric": map[string]string{"exporter": "otlp/traces"}, "value": []any{1790000000, "7"}},
+					map[string]any{"metric": map[string]string{"exporter": "otlp_http/logs"}, "value": []any{1790000000, "0.25"}},
+					map[string]any{"metric": map[string]string{"exporter": "otlp_grpc/traces"}, "value": []any{1790000000, "7"}},
 				}}})
 				return
 			}

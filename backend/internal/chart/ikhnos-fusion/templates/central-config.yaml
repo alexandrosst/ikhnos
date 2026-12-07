@@ -139,19 +139,22 @@ data:
         timeout: {{ .Values.central.batch.timeout | quote }}
         send_batch_size: {{ .Values.central.batch.sendBatchSize }}
         send_batch_max_size: {{ .Values.central.batch.sendBatchMaxSize }}
+    # otlp_http and otlp_grpc are the exporters' own names; otlphttp and otlp are deprecated aliases of them. The exporter's
+    # name is the "exporter" label of the gateway's own counters, which the server and the Delivery dashboard read by its
+    # signal (the part after the slash) only, so the series stored under the old names still count.
     exporters:
       {{- if .Values.prometheus.enabled }}
-      otlphttp/metrics:
+      otlp_http/metrics:
         endpoint: {{ printf "http://%s-prometheus.%s.svc:9090/api/v1/otlp" $base .Release.Namespace | quote }}
         {{- include "fusion.centralExporterResilience" . | nindent 8 }}
       {{- end }}
       {{- if .Values.loki.enabled }}
-      otlphttp/logs:
+      otlp_http/logs:
         endpoint: {{ printf "http://%s-loki.%s.svc:3100/otlp" $base .Release.Namespace | quote }}
         {{- include "fusion.centralExporterResilience" . | nindent 8 }}
       {{- end }}
       {{- if .Values.tempo.enabled }}
-      otlp/traces:
+      otlp_grpc/traces:
         endpoint: {{ printf "%s-tempo.%s.svc:4317" $base .Release.Namespace | quote }}
         tls:
           insecure: true
@@ -164,7 +167,9 @@ data:
       # here, so the gateway pushes them to Prometheus over the same OTLP path as everything else.
       telemetry:
         resource:
-          service.name: {{ $name | quote }}
+          attributes:
+            - name: service.name
+              value: {{ $name | quote }}
         metrics:
           level: normal
           readers:
@@ -181,18 +186,18 @@ data:
         metrics:
           receivers: [otlp]
           processors: {{ $metricsProcessors | toJson }}
-          exporters: [otlphttp/metrics]
+          exporters: [otlp_http/metrics]
         {{- end }}
         {{- if .Values.loki.enabled }}
         logs:
           receivers: [otlp]
           processors: [memory_limiter, transform/provenance, transform/org, transform/category, batch]
-          exporters: [otlphttp/logs]
+          exporters: [otlp_http/logs]
         {{- end }}
         {{- if .Values.tempo.enabled }}
         traces:
           receivers: [otlp]
           processors: [memory_limiter, transform/provenance, transform/org, transform/category, batch]
-          exporters: [otlp/traces]
+          exporters: [otlp_grpc/traces]
         {{- end }}
 {{- end }}

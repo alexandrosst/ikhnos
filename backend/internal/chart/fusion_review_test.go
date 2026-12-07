@@ -21,7 +21,7 @@ import (
 func TestFusionCentralQueuePushesBackAndCutsRequestsToTheStoreLimit(t *testing.T) {
 	cfg := centralConfig(t)
 	ex := cfg["exporters"].(map[string]any)
-	for _, name := range []string{"otlphttp/metrics", "otlphttp/logs", "otlp/traces"} {
+	for _, name := range []string{"otlp_http/metrics", "otlp_http/logs", "otlp_grpc/traces"} {
 		q, _ := ex[name].(map[string]any)["sending_queue"].(map[string]any)
 		if q["block_on_overflow"] != true {
 			t.Errorf("%s: a full queue must block (otherwise the batch is dropped after the sender was told 200): %v", name, q)
@@ -32,7 +32,7 @@ func TestFusionCentralQueuePushesBackAndCutsRequestsToTheStoreLimit(t *testing.T
 		}
 	}
 	cfg = centralConfig(t, "--set", "central.queue.maxRequestBytes=0")
-	q := cfg["exporters"].(map[string]any)["otlphttp/logs"].(map[string]any)["sending_queue"].(map[string]any)
+	q := cfg["exporters"].(map[string]any)["otlp_http/logs"].(map[string]any)["sending_queue"].(map[string]any)
 	if _, has := q["batch"]; has {
 		t.Errorf("maxRequestBytes=0 should turn the cut off: %v", q)
 	}
