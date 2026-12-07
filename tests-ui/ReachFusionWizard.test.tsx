@@ -206,6 +206,30 @@ describe('choosing the address', () => {
     expect(setAddress).toHaveBeenCalledWith(expect.anything(), 'op-central', '147.102.13.113:4317')
   })
 
+  it('tests the address recorded when it is not among those found, and says what it is doing', async () => {
+    candidates.mockResolvedValue({ found: true, candidates: [{ id: 'recorded|147.102.13.113:4317', address: '147.102.13.113:4317', kind: 'recorded', source: 'Recorded.', recorded: true }] })
+    topology.clusters = [{ id: 'c-sun', name: 'sunrise' }]
+    agent('a-sun', 'c-sun', { configured: true, enabled: true })
+    render(<MemoryRouter><ReachFusionWizard operator={{ ...op, address: '147.102.13.113:4317' }} central={centralDoc({ exposed: true })} onClose={() => {}} onDone={() => {}} /></MemoryRouter>)
+    const start = await screen.findByTestId('reach-fusion-test-start')
+    expect(start).toBeEnabled()
+    await userEvent.click(start)
+    expect(startTests).toHaveBeenCalledWith(expect.anything(), 'a-sun', ['147.102.13.113:4317'])
+    expect(await screen.findByTestId('reach-fusion-test-status')).toHaveTextContent('sunrise is trying the address')
+    expect(screen.getByTestId('reach-fusion-other-result')).toHaveTextContent('Testing from sunrise')
+  })
+
+  it('names the reason when a test cannot be started', async () => {
+    candidates.mockResolvedValue(two)
+    topology.clusters = [{ id: 'c-sun', name: 'sunrise' }]
+    agent('a-sun', 'c-sun', { configured: true, enabled: true })
+    const { ApiError } = await import('@/lib/api')
+    startTests.mockRejectedValueOnce(new ApiError(409, 'this agent is not connected right now, so it cannot test anything. Try again once it is back'))
+    open()
+    await userEvent.click(await screen.findByTestId('reach-fusion-test-start'))
+    expect(await screen.findByTestId('reach-fusion-test-error')).toHaveTextContent('not connected right now')
+  })
+
   it('says how to test when no other cluster can', async () => {
     candidates.mockResolvedValue(two)
     topology.clusters = [{ id: 'c-sun', name: 'sunrise' }]

@@ -200,7 +200,10 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
   const serverCluster = found?.serverCluster?.clusterId || found?.hostClusterId
   const testers = testersOf(agents, rawAgents, (id) => clusters.find((c) => c.id === id)?.name, serverCluster)
   const [testFrom, setTestFrom] = useState('')
-  const from = testers.find((x) => x.canTest && x.agentId === testFrom) ?? testers.find((x) => x.canTest)
+  // The cluster chosen stays chosen: what is known of its agent is read again with every poll, and a reading that briefly lacks it must
+  // not switch the tests to another cluster (which clears what was found).
+  const from = (testFrom ? testers.find((x) => x.agentId === testFrom) : undefined) ?? testers.find((x) => x.canTest)
+  const [asked, setAsked] = useState(0)
   const tests = useAddressTests(step === 1 ? from?.agentId : undefined)
   const discovered = (found?.candidates ?? []).filter((x) => x.kind !== 'recorded')
   const reached = (a: string) => tests.tests[withDefaultPort(a)]?.state === 'reachable'
@@ -210,7 +213,28 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
     const t = a && from ? tests.tests[withDefaultPort(a)] : undefined
     return t ? <TestResult test={t} from={from!.cluster} testId="reach-fusion-result" /> : null
   }
-  const toTest = [...discovered.map((x) => x.address), ...(address && !discovered.some((x) => x.address === chosen) ? [chosen] : [])].slice(0, MAX_TESTED)
+  // Every address found, and the one chosen when it is not among them (typed, or recorded earlier and not found now).
+  const toTest = [...discovered.map((x) => x.address), ...(chosen && !discovered.some((x) => x.address === chosen) ? [chosen] : [])].slice(0, MAX_TESTED)
+  const results = toTest.map((a) => tests.tests[withDefaultPort(a)]).filter((t) => t !== undefined)
+  const waiting = results.some((t) => t.state === 'pending' && !t.timedOut)
+  const status = !from
+    ? ''
+    : toTest.length === 0
+      ? 'There is no address to test yet: none was found, and none is typed below.'
+      : tests.busy
+        ? `Asking ${from.cluster}…`
+        : waiting
+          ? `${from.cluster} is trying ${results.length === 1 ? 'the address' : `the ${results.length} addresses`}. Its agent starts within a few seconds; each result appears under its address.`
+          : results.length > 0
+            ? `${from.cluster} reached ${results.filter((t) => t.state === 'reachable').length} of ${results.length}.`
+            : asked > 0 && !tests.error
+              ? `${from.cluster} has not answered yet.`
+              : ''
+  const runTests = () => {
+    if (from) setTestFrom(from.agentId)
+    setAsked((n) => n + 1)
+    void tests.start(toTest)
+  }
   const off = testers.filter((x) => !x.canTest).map((x) => x.cluster)
   const testBar = testers.length > 0 && (
     <div className="space-y-1.5 rounded-lg border border-nb-850 bg-nb-925 px-3 py-2.5" data-testid="reach-fusion-test">
@@ -222,7 +246,7 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
               {testers.filter((x) => x.canTest).map((x) => <option key={x.agentId} value={x.agentId}>{x.cluster}</option>)}
             </Select>
           </div>
-          <Button size="sm" onClick={() => void tests.start(toTest)} disabled={tests.busy || toTest.length === 0} data-testid="reach-fusion-test-start">
+          <Button size="sm" onClick={runTests} disabled={tests.busy || toTest.length === 0} data-testid="reach-fusion-test-start">
             {tests.busy ? 'Starting…' : 'Test the addresses'}
           </Button>
         </div>
@@ -233,7 +257,8 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
           : 'An agent in another cluster can try each address before you choose, with its connection timing.'}
         {off.length > 0 && <> Connection timing is off in {off.join(', ')}: turn on <span className="text-nb-400">Round-trip times</span> in that cluster&apos;s install to test from there.</>}
       </p>
-      {tests.error && <p className="text-xs text-bad" role="alert">{tests.error}</p>}
+      {status && <p className="text-xs text-nb-300" role="status" data-testid="reach-fusion-test-status">{status}</p>}
+      {tests.error && <p className="text-xs text-bad" role="alert" data-testid="reach-fusion-test-error">{tests.error}</p>}
     </div>
   )
 
