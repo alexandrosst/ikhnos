@@ -72,21 +72,32 @@ func (h *API) targetWarnings(ctx context.Context, op store.Operator) []string {
 		return []string{fmt.Sprintf("%s has no address recorded, so this command dials its in-cluster name (%s), which resolves only inside the cluster it runs in. If the cluster being pointed at it is another one, record where %s is reached from outside first.", name, h.Endpoint(op), name)}
 	}
 	var svc *kernel.KubeService
+	var found func() []string
 	if c := h.central(); op.ID == operators.CentralOperatorID && c != nil {
 		svc = c.GatewayService(ctx)
+		found = h.gatewayAddresses(ctx)
 	}
 	var out []string
-	for _, w := range AddressWarnings(op.Address, svc) {
+	for _, w := range GatewayAddressWarnings(op.Address, svc, found) {
 		out = append(out, name+": "+w)
 	}
 	return out
 }
 
-// CentralAddressWarnings are the doubts about the public address recorded for the gateway (see AddressWarnings), checked against the
-// gateway's own Service. Empty when there is no address, or nothing to doubt.
-func CentralAddressWarnings(ctx context.Context, c operators.Central) []string {
+// gatewayAddresses asks for the addresses found for the gateway when it is called (nil when nothing can say).
+func (h *API) gatewayAddresses(ctx context.Context) func() []string {
+	if h.GatewayAddresses == nil {
+		return nil
+	}
+	return func() []string { return h.GatewayAddresses(ctx) }
+}
+
+// CentralAddressWarnings are the doubts about the public address recorded for the gateway (see GatewayAddressWarnings), checked
+// against the gateway's own Service and the addresses this server found for it (found, which may be nil). Empty when there is no
+// address, or nothing to doubt.
+func CentralAddressWarnings(ctx context.Context, c operators.Central, found func() []string) []string {
 	if c == nil || !c.Exposed() {
 		return nil
 	}
-	return AddressWarnings(c.Endpoint(), c.GatewayService(ctx))
+	return GatewayAddressWarnings(c.Endpoint(), c.GatewayService(ctx), found)
 }

@@ -36,6 +36,9 @@ type API struct {
 	// Central is the operator that runs next to the server (FUSION's gateway), or nil on an install without one. It is read for every
 	// request: whether it exists changes while the server runs.
 	Central func() operators.Central
+	// GatewayAddresses are the addresses this server found for the central operator's gateway (landscape's GatewayAddresses), so an
+	// address recorded from among them is not doubted for differing from the load balancer's. nil: none are known.
+	GatewayAddresses func(ctx context.Context) []string
 	// Settings are the install settings the commands are written from, and CAPin the pin of the certificate authority the operators'
 	// certificate renewal verifies the server against.
 	Settings *installcfg.Settings

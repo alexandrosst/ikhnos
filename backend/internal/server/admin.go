@@ -100,6 +100,9 @@ type Admin struct {
 	// ops is the operators' API (see operatorsAPI).
 	ops     *operatorsapi.API
 	opsOnce sync.Once
+	// land is the hub's routes, built on first use (landscapeAPI).
+	land     *landscape.API
+	landOnce sync.Once
 	// fusionRL limits how fast one FUSION data-API caller (a token or a person) may read.
 	fusionRL *kernel.Limiter
 	// fusionUIRL limits how fast one signed-in person may load FUSION's own pages (Grafana, Prometheus) through the server. A page is
@@ -134,13 +137,14 @@ type ctxTenant struct{}
 func (a *Admin) operatorsAPI() *operatorsapi.API {
 	a.opsOnce.Do(func() {
 		a.ops = &operatorsapi.API{
-			For:      func(r *http.Request) *operators.Service { return a.core(r).Operators },
-			Central:  a.central,
-			Settings: &a.Settings,
-			CAPin:    func() string { return a.C.CA.SPKIPin() },
-			Secure:   a.secure,
-			Hub:      func(r *http.Request) operatorsapi.SenderHub { return a.tn(r).Hub },
-			Intents:  func(r *http.Request) *telemetry.Service { return a.core(r).Telemetry },
+			For:              func(r *http.Request) *operators.Service { return a.core(r).Operators },
+			Central:          a.central,
+			GatewayAddresses: a.gatewayAddresses,
+			Settings:         &a.Settings,
+			CAPin:            func() string { return a.C.CA.SPKIPin() },
+			Secure:           a.secure,
+			Hub:              func(r *http.Request) operatorsapi.SenderHub { return a.tn(r).Hub },
+			Intents:          func(r *http.Request) *telemetry.Service { return a.core(r).Telemetry },
 			AgentRelease: func(r *http.Request, id string) (string, string) {
 				hub := a.tn(r).Hub
 				return hub.NamespaceOf(id), hub.ReleaseNameOf(id)
@@ -148,6 +152,29 @@ func (a *Admin) operatorsAPI() *operatorsapi.API {
 		}
 	})
 	return a.ops
+}
+
+// landscapeAPI is the hub's routes (agents, clusters, where operators run): the shell mounts them, and the address checks ask it which
+// addresses it finds for the central operator's gateway. Built on first use.
+func (a *Admin) landscapeAPI() *landscape.API {
+	a.landOnce.Do(func() {
+		a.land = &landscape.API{For: func(r *http.Request) *landscape.Hub { return a.tn(r).Hub }, Settings: &a.Settings, CAPin: a.C.CA.SPKIPin,
+			Operators: func(r *http.Request) *operators.Service { return a.core(r).Operators }, Central: a.central, ServerNodes: a.selfProbeNodes}
+	})
+	return a.land
+}
+
+// gatewayAddresses are the addresses the hub finds for the central operator's gateway, read in FUSION's organisation (the one the
+// central operator belongs to); nil when there is no FUSION or its organisation cannot be read.
+func (a *Admin) gatewayAddresses(ctx context.Context) []string {
+	if a.central() == nil {
+		return nil
+	}
+	t, err := a.P.Tenant(ctx, a.fusionOrg())
+	if err != nil || t == nil {
+		return nil
+	}
+	return a.landscapeAPI().GatewayAddresses(ctx, t.Hub)
 }
 
 // central is the central operator as the server runs it, or nil when the server has no FUSION to run it.
@@ -212,18 +239,19 @@ func (a *Admin) Handler() http.Handler {
 		Model: func(r *http.Request) (twin.Model, error) { m, _, err := a.tn(r).Hub.Model(r.Context()); return m, err }}.Mount(routes)
 	(&settingsapi.API{For: func(r *http.Request) *kernel.Core { return a.core(r).Core }, ImageDefaults: func() kernel.ImageConfig { return a.ImageDefaults() }}).Mount(routes)
 	telemetry.API{For: func(r *http.Request) *telemetry.Service { return a.core(r).Telemetry }}.Mount(routes)
-	(&landscape.API{For: func(r *http.Request) *landscape.Hub { return a.tn(r).Hub }, Settings: &a.Settings, CAPin: a.C.CA.SPKIPin,
-		Operators: func(r *http.Request) *operators.Service { return a.core(r).Operators }, Central: a.central, ServerNodes: a.selfProbeNodes}).Mount(routes)
+	a.landscapeAPI().Mount(routes)
 
 	a.operatorsAPI().Mount(routes)
 	(&fusion.API{
-		For:             func(r *http.Request) *fusion.Service { return a.core(r).Fusion },
-		Control:         func() *fusion.FusionControl { return a.Fusion },
-		Org:             a.fusionOrg,
-		PrometheusPath:  fusionPromPath,
-		GrafanaPath:     fusionGrafanaPath,
-		CentralWarnings: operatorsapi.CentralAddressWarnings,
-		Applications:    a.fusionApplications,
+		For:            func(r *http.Request) *fusion.Service { return a.core(r).Fusion },
+		Control:        func() *fusion.FusionControl { return a.Fusion },
+		Org:            a.fusionOrg,
+		PrometheusPath: fusionPromPath,
+		GrafanaPath:    fusionGrafanaPath,
+		CentralWarnings: func(ctx context.Context, c operators.Central) []string {
+			return operatorsapi.CentralAddressWarnings(ctx, c, func() []string { return a.gatewayAddresses(ctx) })
+		},
+		Applications: a.fusionApplications,
 	}).Mount(routes)
 	// The ticketed path that opens one of FUSION's own pages (Prometheus, Grafana) in a new tab; see fusion_ui_access.go.
 	route("POST "+o+"/fusion/pages", httpkit.AdminRole, a.openFusionPage)

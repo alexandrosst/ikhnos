@@ -13,6 +13,7 @@ import (
 	"ikhnos/internal/install"
 	"ikhnos/internal/kernel"
 	"ikhnos/internal/operators"
+	"ikhnos/internal/store"
 )
 
 // serverClusterHost finds the cluster FUSION's gateway runs in, and says how it is known. A cluster a person chose, or the
@@ -100,12 +101,34 @@ func (h *API) withSelfProbe(host operatorHost, found bool, doc *ServerClusterDoc
 
 // listOperatorAddressCandidates answers GET .../operators/{id}/address-candidates.
 func (h *API) listOperatorAddressCandidates(w http.ResponseWriter, r *http.Request) {
-	hub := h.For(r)
 	op, err := h.Operators(r).GetOperator(r.Context(), r.PathValue("id"))
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	httpkit.WriteJSON(w, 200, h.addressCandidatesOf(r.Context(), h.For(r), op, func(err error) { h.installConfigError(r, err) }))
+}
+
+// GatewayAddresses are the addresses this server found for the central operator's gateway from its Service and its cluster's nodes:
+// the load balancer's, every node's on the node port, and every node's on the Service's own port where the load balancer's address is
+// a node's own (k3s's built-in load balancer). An address among them is one the server itself offers, so it is not doubted for not
+// being the load balancer's. Nil without a central operator.
+func (h *API) GatewayAddresses(ctx context.Context, hub *Hub) []string {
+	if h.central() == nil || hub == nil {
+		return nil
+	}
+	res := h.addressCandidatesOf(ctx, hub, store.Operator{ID: operators.CentralOperatorID}, func(error) {})
+	var out []string
+	for _, c := range res.Candidates {
+		if c.Kind != candidateRecorded {
+			out = append(out, c.Address)
+		}
+	}
+	return out
+}
+
+// addressCandidatesOf is what GET .../address-candidates answers for op; configError is told of a command that could not be written.
+func (h *API) addressCandidatesOf(ctx context.Context, hub *Hub, op store.Operator, configError func(error)) AddressCandidates {
 	res := AddressCandidates{Candidates: []AddressCandidate{}}
 	namespace, workload, recorded := operatorNamespace, operators.OperatorServiceName(op.ID), op.Address
 	var gateway *kernel.KubeService
@@ -117,16 +140,16 @@ func (h *API) listOperatorAddressCandidates(w http.ResponseWriter, r *http.Reque
 		if cen.Exposed() {
 			recorded = cen.Endpoint()
 		}
-		gateway = cen.GatewayService(r.Context())
+		gateway = cen.GatewayService(ctx)
 	}
 	var host operatorHost
 	var found bool
 	if op.ID == operators.CentralOperatorID && cen != nil {
 		// The gateway lies in the server's own cluster, so which cluster that is comes first from what is known of the
 		// server: a person's choice, else what the install told it. Only then is it worked out from what agents report.
-		host, found, res.ServerCluster = h.serverClusterHost(r.Context(), hub, cen, namespace, workload, gateway)
+		host, found, res.ServerCluster = h.serverClusterHost(ctx, hub, cen, namespace, workload, gateway)
 	} else {
-		host, found = hubHosts{hub}.workloadHost(r.Context(), namespace, workload)
+		host, found = hubHosts{hub}.workloadHost(ctx, namespace, workload)
 	}
 	if found {
 		res.Found, res.HostClusterID, res.HostClusterName = true, host.ClusterID, host.ClusterName
@@ -158,7 +181,7 @@ func (h *API) listOperatorAddressCandidates(w http.ResponseWriter, r *http.Reque
 		nodePort, err1 := ExposeCommand(namespace, workload, install.NodePort)
 		loadBalancer, err2 := ExposeCommand(namespace, workload, install.LoadBalancer)
 		if err := errors.Join(err1, err2); err != nil {
-			h.installConfigError(r, err) // logged; the page is shown without the commands
+			configError(err) // logged; the page is shown without the commands
 		} else {
 			e.Commands.NodePort, e.Commands.LoadBalancer = nodePort, loadBalancer
 			res.Expose = e
@@ -168,7 +191,7 @@ func (h *API) listOperatorAddressCandidates(w http.ResponseWriter, r *http.Reque
 	} else if !found {
 		res.Hints = append(res.Hints, noHostHint(op.ID == operators.CentralOperatorID))
 	}
-	httpkit.WriteJSON(w, 200, res)
+	return res
 }
 
 // putServerCluster answers PUT .../operators/central/server-cluster: a person says which cluster the server, and so FUSION's

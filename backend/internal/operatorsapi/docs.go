@@ -281,7 +281,7 @@ func (h *API) opDocWith(r *http.Request, op store.Operator, usages map[string]op
 			if d.ReachableFromOtherClusters = c.Exposed(); d.ReachableFromOtherClusters {
 				d.Address = c.Endpoint()
 				d.AddressState = addressSet
-				d.AddressWarnings = CentralAddressWarnings(r.Context(), c) // checked against the gateway's own Service
+				d.AddressWarnings = CentralAddressWarnings(r.Context(), c, h.gatewayAddresses(r.Context())) // checked against the gateway's own Service
 			} else {
 				d.AddressState = addressNone
 			}

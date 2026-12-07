@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -310,5 +311,66 @@ func TestAPersonCanSayWhichClusterTheServerIsInAndItWins(t *testing.T) {
 	// Another operator has none.
 	if r := a.do("PUT", "/api/v1/operators/op-123456/server-cluster", map[string]any{"clusterId": id}, withCookie(a.cookie)); r.Code != 404 {
 		t.Fatalf("a regional operator: %d", r.Code)
+	}
+}
+
+// k3s's built-in load balancer gives the gateway's Service one node address (here the node's mesh one), and every address of that node
+// answers on the Service's port: the address picker offers them all. One of them, recorded, was then doubted for not being the load
+// balancer's ("That is only right if ... is a DNS name or proxy in front of it"), on the operator's row, on FUSION's page and on the
+// command that points an agent there. An address the server offers is not doubted; one it does not offer still is.
+func TestAnAddressTheServerOffersForTheGatewayIsNotDoubted(t *testing.T) {
+	a := newIntentRig(t)
+	f, k := newFusion(t, a.adminRig)
+	f.Kube = &inspectingKube{fakeKube: k, svc: kernel.KubeService{Type: "LoadBalancer", Port: 4317, LoadBalancer: "100.64.0.172:4317"}}
+	a.a.Fusion = f
+	if _, err := f.Enable(a.ctx, a.core.Fusion, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	k.allReady()
+	agentID := a.agent(t)
+	v := liveView(*a.now, "nuc")
+	v.State.Nodes["nuc"].InternalIps = []string{"100.64.0.172"}
+	v.State.Nodes["nuc"].Probe = &ikhnosv1.HostProbe{HostAddresses: []*ikhnosv1.HostAddress{
+		{Interface: "tailscale0", Kind: "tailscale", Address: "100.64.0.172/32"}, {Interface: "eno1", Address: "147.102.13.113/24"},
+	}}
+	a.hub().Mu.Lock()
+	a.hub().Views[agentID] = v
+	a.hub().Mu.Unlock()
+
+	offered := map[string]bool{}
+	for _, c := range a.do("GET", "/api/v1/operators/"+operators.CentralOperatorID+"/address-candidates", nil, withCookie(a.cookie)).json(t)["candidates"].([]any) {
+		offered[c.(map[string]any)["address"].(string)] = true
+	}
+	if !offered["147.102.13.113:4317"] {
+		t.Fatalf("the node's other address on the Service's port is not offered: %v", offered)
+	}
+
+	doubts := func(addr string, withCommand bool) (row, page, command string) {
+		t.Helper()
+		if r := a.do("POST", "/api/v1/operators/"+operators.CentralOperatorID+"/address", map[string]any{"address": addr}, withCookie(a.cookie)); r.Code != 200 {
+			t.Fatalf("set %s: %d %s", addr, r.Code, r.Body.String())
+		}
+		for _, o := range a.do("GET", "/api/v1/operators", nil, withCookie(a.cookie)).jsonArray(t) {
+			if o["id"] == operators.CentralOperatorID {
+				row = fmt.Sprint(o["addressWarnings"])
+			}
+		}
+		page = fmt.Sprint(a.do("GET", "/api/v1/fusion", nil, withCookie(a.cookie)).json(t)["central"].(map[string]any)["warnings"])
+		if withCommand { // (one telemetry intent per agent: the command is asked for once)
+			command = fmt.Sprint(a.command(t, map[string]any{"agentId": agentID, "name": "w", "destination": opDest(operators.CentralOperatorID)})["warnings"])
+		}
+		return row, page, command
+	}
+	row, page, command := doubts("147.102.13.113:4317", true)
+	for where, got := range map[string]string{"row": row, "page": page, "command": command} {
+		if strings.Contains(got, "load balancer") {
+			t.Errorf("%s doubts an address the server offers: %s", where, got)
+		}
+	}
+	row, page, _ = doubts("198.51.100.9:4317", false)
+	for where, got := range map[string]string{"row": row, "page": page} {
+		if !strings.Contains(got, "The load balancer reports 100.64.0.172:4317, not 198.51.100.9") {
+			t.Errorf("%s does not doubt an address nobody offered: %s", where, got)
+		}
 	}
 }

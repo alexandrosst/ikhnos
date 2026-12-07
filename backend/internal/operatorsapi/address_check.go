@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,7 +33,28 @@ import (
 // AddressWarnings are the doubts about a recorded address, in plain words; empty when there is nothing to say. svc is
 // the gateway's Service when the address is the central operator's and the server could read it, nil otherwise.
 func AddressWarnings(addr string, svc *kernel.KubeService) []string {
-	return AddressWarningsFor(addr, svc, true)
+	return GatewayAddressWarnings(addr, svc, nil)
+}
+
+// GatewayAddressWarnings is AddressWarnings for the central operator, with found the addresses this server worked out for its gateway
+// (landscape's GatewayAddresses: the load balancer's, the nodes' on the node port, and the nodes' on the Service's own port where the
+// load balancer's address is a node's own, as k3s's built-in one is). An address among them is not compared with the Service again:
+// the server offered it from the Service, and on such a cluster every node answers on the load balancer's port, not only the one
+// address it reports. found is only called when the comparison has something to say.
+func GatewayAddressWarnings(addr string, svc *kernel.KubeService, found func() []string) []string {
+	out := AddressWarningsFor(addr, nil, true)
+	if svc == nil || addr == "" {
+		return out
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return out
+	}
+	doubts := gatewayServiceWarnings(host, port, *svc)
+	if len(doubts) > 0 && found != nil && slices.Contains(found(), addr) {
+		return out
+	}
+	return append(out, doubts...)
 }
 
 // AddressWarningsFor is AddressWarnings, with the private-address note optional. That note speaks of "a cluster
