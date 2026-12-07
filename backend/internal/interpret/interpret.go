@@ -444,7 +444,8 @@ region:
 			if p == nil {
 				continue
 			}
-			s.Pods = append(s.Pods, model.Pod{Name: p.Name, NodeID: nodeIDs[p.NodeName], Phase: p.Phase, Ready: p.Ready, Restarts: p.Restarts, CreatedAt: rfc3339(p.CreatedAt), Traffic: podTraffic[podKey{w.Namespace, p.Name}]})
+			s.Pods = append(s.Pods, model.Pod{Name: p.Name, NodeID: nodeIDs[p.NodeName], Phase: p.Phase, Ready: p.Ready, Restarts: p.Restarts, CreatedAt: rfc3339(p.CreatedAt),
+				LastRestartAt: rfc3339(p.LastRestartAt), CrashLooping: p.CrashLooping, Traffic: podTraffic[podKey{w.Namespace, p.Name}]})
 		}
 		s.Evidence = map[string]model.Evidence{"application": ev(ref.signal, ref.confidence, "grouped as "+ref.origin)}
 		if controlPlane {

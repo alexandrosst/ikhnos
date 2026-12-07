@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { describe, expect, test, vi } from 'vitest'
 import { PodPopover, PodRail } from '@/features/topology/components/Pods'
-import { buildPodsView, podLabel, podState, RAIL_LIMIT } from '@/features/topology/lib/pods'
+import { buildPodsView, nextCrashExpiry, podLabel, podState, RAIL_LIMIT } from '@/features/topology/lib/pods'
 import type { MachineNode, Pod, Service } from '@/lib/types'
 
 const NOW = Date.parse('2026-01-10T12:00:00Z')
@@ -23,6 +23,27 @@ describe('podState and podLabel', () => {
     expect(podState(pod('a', { restarts: 120, ready: true }))).toBe('bad')
     expect(podState(pod('a', { ready: false }))).toBe('warn')
     expect(podState(pod('a', { ready: false, nodeId: undefined, phase: 'Pending' }))).toBe('unscheduled')
+  })
+
+  test('a crash loop is now: restarts with the last within ten minutes, or CrashLoopBackOff; an old count is history, not red', () => {
+    expect(podState(pod('a', { restarts: 3, lastRestartAt: ago(2) }), NOW)).toBe('bad')
+    expect(podState(pod('a', { restarts: 3, lastRestartAt: ago(11) }), NOW)).toBe('ready') // came back and has stayed up
+    expect(podState(pod('a', { restarts: 3, lastRestartAt: ago(11), ready: false }), NOW)).toBe('warn')
+    expect(podState(pod('a', { restarts: 1, crashLooping: true, ready: false }), NOW)).toBe('bad') // held back between restarts
+    expect(podState(pod('a', { restarts: 2, lastRestartAt: ago(1) }), NOW)).toBe('ready') // one or two restarts are not a loop
+    // An agent too old to say when: the count alone, as before.
+    expect(podState(pod('a', { restarts: 3 }), NOW)).toBe('bad')
+  })
+
+  test('the moment a pod stops being red on its own is known, so the page can look again then', () => {
+    expect(nextCrashExpiry([pod('a', { restarts: 5, lastRestartAt: ago(4) }), pod('b', { restarts: 3, lastRestartAt: ago(8) }), pod('c', { restarts: 9, lastRestartAt: ago(30) })], NOW)).toBe(NOW + 2 * 60_000)
+    expect(nextCrashExpiry([pod('a', { restarts: 3, crashLooping: true, lastRestartAt: ago(1) }), pod('b')], NOW)).toBeNull()
+  })
+
+  test('the hover says how many restarts and when the last was', () => {
+    const v = view([pod('api-1', { restarts: 4, lastRestartAt: ago(90) })])
+    expect(v.groups[0].pods[0].title).toContain('4 restarts, the last 1 hour ago')
+    expect(v.bad).toBe(0)
   })
 
   test('the service prefix is dropped when something readable is left, else the whole name stays', () => {

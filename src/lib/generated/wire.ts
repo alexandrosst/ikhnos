@@ -2196,6 +2196,8 @@ export interface Pod {
   ready: boolean
   restarts?: number
   createdAt?: string
+  lastRestartAt?: string
+  crashLooping?: boolean
   traffic?: PodPeer[]
 }
 

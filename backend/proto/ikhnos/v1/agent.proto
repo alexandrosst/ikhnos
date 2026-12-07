@@ -609,6 +609,12 @@ message PodFacts {
   // StatefulSet/DaemonSet object itself was created), which never changes on a routine scale-up and so
   // cannot show one. This is the one fact that actually can: a pod noticeably younger than its siblings.
   google.protobuf.Timestamp created_at = 6;
+  // When a container of this pod last ended and was started again: the latest LastTerminationState.terminated.finished_at
+  // among its containers that have restarted. Absent when none has. restarts above only ever grows for the pod's life, so
+  // it alone cannot tell a pod that is crashing now from one that crashed a few times last week and has run fine since.
+  google.protobuf.Timestamp last_restart_at = 7;
+  // A container of this pod is waiting in CrashLoopBackOff right now (Kubernetes holds it back between restarts).
+  bool crash_looping = 8;
 }
 
 message Address {

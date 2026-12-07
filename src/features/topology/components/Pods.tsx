@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { RotateCw } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CRASH_RESTARTS, HEALTHY_LISTED, needsAttention, type PodNodeGroup, type PodRow, type PodsView, type PodState } from '@/features/topology/lib/pods'
+import { CRASH_RESTARTS, CRASH_WINDOW_MS, HEALTHY_LISTED, needsAttention, type PodNodeGroup, type PodRow, type PodsView, type PodState } from '@/features/topology/lib/pods'
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
@@ -182,7 +182,7 @@ export function PodLegend() {
   const items: [Pick<PodRow, 'state' | 'recent'>, string][] = [
     [{ state: 'ready', recent: false }, 'ready'],
     [{ state: 'warn', recent: false }, 'not ready'],
-    [{ state: 'bad', recent: false }, `crash-looping (${CRASH_RESTARTS}+ restarts)`],
+    [{ state: 'bad', recent: false }, `crash-looping (${CRASH_RESTARTS}+ restarts, the last within ${CRASH_WINDOW_MS / 60_000} minutes)`],
     [{ state: 'unscheduled', recent: false }, 'no node yet'],
     [{ state: 'ready', recent: true }, 'new (scaling)'],
   ]

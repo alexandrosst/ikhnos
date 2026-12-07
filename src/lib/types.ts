@@ -657,6 +657,10 @@ export interface Pod {
    *  healthy ones into an unremarkable average. */
   restarts?: number
   createdAt?: string
+  /** When a container of this pod last ended and was started again (absent: none has, or an agent too old to say), and whether
+   *  one is waiting in CrashLoopBackOff now. `restarts` only grows for the pod's life; these say whether it is restarting now. */
+  lastRestartAt?: string
+  crashLooping?: boolean
   /** This one pod's own breakdown of who it talks to, right now - unlike a Dependency edge (historically
    *  accumulated, always present once observed), this is a point-in-time snapshot from the agent's latest
    *  report: absent below access tier 2, before the agent's first flow report since this pod started, or

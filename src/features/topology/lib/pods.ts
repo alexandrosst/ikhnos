@@ -1,12 +1,16 @@
 import { ageLabel, recentlyScaledPods } from '../../../lib/present'
 import type { MachineNode, Pod, PodPeer, Service } from '../../../lib/types'
 
-/** What a pod cell is drawn as. `bad` is a crash loop (restarts, even when the pod is ready again), `warn` a
+/** What a pod cell is drawn as. `bad` is a crash loop (restarting now, even when the pod is ready between restarts), `warn` a
  *  pod that is not ready or still pending on a node, `unscheduled` one with no node yet (a hollow ring). */
 export type PodState = 'ready' | 'warn' | 'bad' | 'unscheduled'
 
-/** From this many restarts a pod counts as crash-looping. */
+/** From this many restarts a pod that restarted lately counts as crash-looping. */
 export const CRASH_RESTARTS = 3
+/** How lately: a pod whose containers have run this long since their last restart is no longer crash-looping. It is the time Kubernetes
+ *  itself waits before it forgets a container's back-off, so a pod that came back and stays up turns back to normal when Kubernetes, too,
+ *  stops counting it as crashing. */
+export const CRASH_WINDOW_MS = 10 * 60_000
 /** Cells on the card's rail; the rest fold into "+N" (a pod that needs attention never does). */
 export const RAIL_LIMIT = 10
 /** Healthy pods listed per node in the popover before "+N more healthy". */
@@ -52,10 +56,32 @@ export interface PodsView {
 
 export const needsAttention = (p: Pick<PodRow, 'state' | 'recent'>): boolean => p.state !== 'ready' || p.recent
 
-export function podState(p: Pod): PodState {
-  if ((p.restarts ?? 0) >= CRASH_RESTARTS) return 'bad'
+/** Whether the pod is crash-looping now: a container in CrashLoopBackOff, or CRASH_RESTARTS restarts with the last one within CRASH_WINDOW_MS.
+ *  A pod from an agent too old to say when it last restarted is judged by its count alone, as before. */
+export function crashLooping(p: Pod, now = Date.now()): boolean {
+  if (p.crashLooping) return true
+  if ((p.restarts ?? 0) < CRASH_RESTARTS) return false
+  if (p.lastRestartAt === undefined) return true
+  const t = Date.parse(p.lastRestartAt)
+  return Number.isNaN(t) || now - t < CRASH_WINDOW_MS
+}
+
+export function podState(p: Pod, now = Date.now()): PodState {
+  if (crashLooping(p, now)) return 'bad'
   if (p.ready) return 'ready'
   return p.nodeId ? 'warn' : 'unscheduled'
+}
+
+/** When the soonest of these pods stops counting as crash-looping on its own (its last restart leaves CRASH_WINDOW_MS), for a page to look
+ *  again then; null when none will. */
+export function nextCrashExpiry(pods: Pod[], now = Date.now()): number | null {
+  let next: number | null = null
+  for (const p of pods) {
+    if (p.crashLooping || (p.restarts ?? 0) < CRASH_RESTARTS || !p.lastRestartAt) continue
+    const end = Date.parse(p.lastRestartAt) + CRASH_WINDOW_MS
+    if (end > now && (next === null || end < next)) next = end
+  }
+  return next
 }
 
 /** "checkout-7f9c8-a1b2c" of service "checkout" is "7f9c8-a1b2c". A name that does not start that way, or
@@ -88,9 +114,11 @@ export function buildPodsView(
     const nodeId = p.nodeId ?? ''
     let g = byNode.get(nodeId)
     if (!g) byNode.set(nodeId, (g = { nodeId, nodeName: p.nodeId ? nodeById.get(p.nodeId)?.name ?? p.nodeId : 'not scheduled', pods: [] }))
-    const state = podState(p)
+    const state = podState(p, now)
     const age = ageLabel(p.createdAt, now)
     const restarts = p.restarts ?? 0
+    const lastRestart = restarts > 0 && p.lastRestartAt ? ageLabel(p.lastRestartAt, now) : ''
+    const restartWords = restarts > 0 && `${restarts} restart${restarts === 1 ? '' : 's'}${lastRestart ? `, the last ${lastRestart === 'just now' ? 'just now' : `${lastRestart} ago`}` : ''}`
     g.pods.push({
       id: p.name,
       label: podLabel(p.name, service),
@@ -99,7 +127,7 @@ export function buildPodsView(
       restarts,
       phase: p.ready ? undefined : p.phase === 'Running' ? 'Not ready' : p.phase,
       age: compactAge(age),
-      title: [p.name, p.ready ? p.phase : `${p.phase}, not ready`, age && `${age} old`, restarts > 0 && `${restarts} restart${restarts === 1 ? '' : 's'}`, recent.has(p.name) && 'recently added (scaling)'].filter(Boolean).join(' · '),
+      title: [p.name, p.ready ? p.phase : `${p.phase}, not ready`, age && `${age} old`, restartWords, p.crashLooping && 'crash-looping', recent.has(p.name) && 'recently added (scaling)'].filter(Boolean).join(' · '),
       traffic: p.traffic?.map(peerName),
     })
   }

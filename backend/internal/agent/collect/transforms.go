@@ -89,10 +89,19 @@ func stripPod(o any) (any, error) {
 	cs := make([]corev1.ContainerStatus, len(p.Status.ContainerStatuses))
 	for i, s := range p.Status.ContainerStatuses {
 		cs[i] = corev1.ContainerStatus{Name: s.Name, RestartCount: s.RestartCount, ImageID: s.ImageID, Ready: s.Ready}
-		// Only ever copy the one word "OOMKilled" out of LastTerminationState - never ExitCode, Message,
-		// or the started/finished timestamps, which say more than a workload's own restart/OOM counters need.
-		if t := s.LastTerminationState.Terminated; t != nil && t.Reason == "OOMKilled" {
-			cs[i].LastTerminationState = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled"}}
+		// Out of LastTerminationState only the one word "OOMKilled" and when it ended - never ExitCode, Message, another
+		// reason or when it started. The end is when the container last restarted, which is what tells a pod that is
+		// crashing now from one whose restart count is old (the count only grows); it says no more than the pod's own age.
+		if t := s.LastTerminationState.Terminated; t != nil {
+			term := &corev1.ContainerStateTerminated{FinishedAt: t.FinishedAt}
+			if t.Reason == "OOMKilled" {
+				term.Reason = "OOMKilled"
+			}
+			cs[i].LastTerminationState = corev1.ContainerState{Terminated: term}
+		}
+		// And out of the current state only the one word "CrashLoopBackOff": the container is held back between restarts now.
+		if w := s.State.Waiting; w != nil && w.Reason == "CrashLoopBackOff" {
+			cs[i].State = corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}
 		}
 	}
 	// Only the one PodReady condition is kept, and only its Status - never LastTransitionTime, Reason or

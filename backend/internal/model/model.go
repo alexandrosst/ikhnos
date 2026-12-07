@@ -426,6 +426,11 @@ type Pod struct {
 	// CreatedAt is this pod's own age, unlike Service.CreatedAt (the workload object's own age, which never
 	// changes on a routine scale-up) - the one fact that can actually show a recent scaling event.
 	CreatedAt string `json:"createdAt,omitempty"`
+	// LastRestartAt is when a container of this pod last ended and was started again (empty: none has, or an agent too old to
+	// say), and CrashLooping that one is waiting in CrashLoopBackOff now. Restarts only grows for the pod's life; these say whether
+	// the restarting is happening now.
+	LastRestartAt string `json:"lastRestartAt,omitempty"`
+	CrashLooping  bool   `json:"crashLooping,omitempty"`
 	// Traffic is this one pod's own breakdown of who it talks to, right now - unlike Dependency (the
 	// service-level edges the rest of the topology is drawn from, historically accumulated and always
 	// present), this is a point-in-time snapshot from the agent's latest report, and nil whenever this

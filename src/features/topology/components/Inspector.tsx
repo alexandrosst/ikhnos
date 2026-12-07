@@ -20,6 +20,7 @@ import { useHistoryView } from '@/store/history'
 import { useLoad } from '@/lib/useLoad'
 import { useServer } from '@/store/server'
 import { isRunning, notRunningText, shownServices } from '@/lib/running'
+import { crashLooping } from '@/features/topology/lib/pods'
 import { useRawTopology, useTopology } from '@/store/topology'
 import { bytesPerSec, bytesTotal, isObserved, trafficSummary } from '@/lib/observed'
 import { lossBand, pathQuality, rttLabel } from '@/lib/metrics'
@@ -934,6 +935,8 @@ export default function Inspector({
                       )}
                       {p.createdAt && ` · ${ageLabel(p.createdAt)} old`}
                       {p.restarts ? ` · ${p.restarts} restart${p.restarts === 1 ? '' : 's'}` : ''}
+                      {p.restarts && p.lastRestartAt ? `, the last ${ageLabel(p.lastRestartAt) === 'just now' ? 'just now' : `${ageLabel(p.lastRestartAt)} ago`}` : ''}
+                      {crashLooping(p) && <span className="text-bad"> · crash-looping</span>}
                       {isRecent && <span className="text-info"> · recently added (scaling)</span>}
                     </div>
                   </div>

@@ -48,6 +48,7 @@ import { computeFocus } from '@/features/topology/lib/focus'
 import { narrowFitZoom } from '@/features/topology/lib/fit'
 import { encodeList } from '@/features/topology/lib/filter'
 import { applyGraphUpdate, buildGraph, cardId, groupId, sameLayout, syncSelected, type TopoEdge, type TopoNode } from '@/features/topology/lib/graph'
+import { nextCrashExpiry } from '@/features/topology/lib/pods'
 import { lossBand } from '@/lib/metrics'
 import { lossLabel } from '@/features/topology/lib/lossLabel'
 import { anyMesh, VERDICT_COLOR } from '@/features/topology/lib/mesh'
@@ -183,13 +184,23 @@ function Canvas() {
   // What is shown: the filters, and a service's neighbourhood while one is selected (see useTopologyScope).
   const focusId = selection?.kind === 'service' ? selection.id : undefined
   const { filter, shown, hops, nothingMatches } = useTopologyScope(sp, topology, focusId)
+  // A pod that crashed and has run fine since stops being red when its last restart is old enough (see crashLooping), which no new data
+  // announces: the graph is drawn again at that moment.
+  const [podClock, setPodClock] = useState(0)
+  useEffect(() => {
+    const next = nextCrashExpiry(shown.services.flatMap((s) => s.pods ?? []))
+    if (next === null) return
+    const t = setTimeout(() => setPodClock((n) => n + 1), Math.max(0, next - Date.now()) + 1000)
+    return () => clearTimeout(t)
+  }, [shown, podClock])
   const graph = useMemo(
     () =>
       buildGraph(shown, {
         view, groupBy, servicesOnNodes, links, devices: showDevices, noise: showNoise, mesh: showMesh, namespaces: showNamespaces, chain: showChain, paths,
         clusterLinks,
       }),
-    [shown, view, groupBy, servicesOnNodes, links, showDevices, showNoise, showMesh, showNamespaces, showChain, paths, clusterLinks],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- podClock is when a pod's crash loop ends on its own: buildGraph reads the clock
+    [shown, view, groupBy, servicesOnNodes, links, showDevices, showNoise, showMesh, showNamespaces, showChain, paths, clusterLinks, podClock],
   )
 
   const [nodes, setNodes, onNodesChange] = useNodesState<TopoNode>(graph.nodes)

@@ -300,9 +300,17 @@ func (c *Collector) workloads(pods []*corev1.Pod) ([]*ikhnosv1.WorkloadFacts, *i
 				nodes[p.Spec.NodeName] = true
 			}
 			var podRestarts int32
+			var lastRestart metav1.Time
+			crashLooping := false
 			for i, cs := range p.Status.ContainerStatuses {
 				w.facts.Restarts += cs.RestartCount
 				podRestarts += cs.RestartCount
+				if t := cs.LastTerminationState.Terminated; cs.RestartCount > 0 && t != nil && t.FinishedAt.After(lastRestart.Time) {
+					lastRestart = t.FinishedAt
+				}
+				if cs.State.Waiting != nil && cs.State.Waiting.Reason == "CrashLoopBackOff" {
+					crashLooping = true
+				}
 				// LastTerminationState holds only the ONE most recent termination per container, so this is a
 				// live read of "is this container's last known failure an OOM kill", not an accumulating count -
 				// see WorkloadFacts.oom_kills' own doc comment for why a repeatedly-OOM-killed container still
@@ -316,6 +324,7 @@ func (c *Collector) workloads(pods []*corev1.Pod) ([]*ikhnosv1.WorkloadFacts, *i
 			}
 			w.facts.Pods = append(w.facts.Pods, &ikhnosv1.PodFacts{
 				Name: p.Name, NodeName: p.Spec.NodeName, Phase: string(p.Status.Phase), Ready: podReady(p), Restarts: podRestarts, CreatedAt: ts(p.CreationTimestamp),
+				LastRestartAt: ts(lastRestart), CrashLooping: crashLooping,
 			})
 		}
 		for n := range nodes {

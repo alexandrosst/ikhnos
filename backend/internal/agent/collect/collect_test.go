@@ -271,13 +271,15 @@ func TestSnapshotPodsCoverMultipleReplicasSortedByName(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: "collector-z", Namespace: "obs", OwnerReferences: []metav1.OwnerReference{{Kind: "DaemonSet", Name: "collector"}}},
 			Spec:       corev1.PodSpec{NodeName: "edge-1", Containers: []corev1.Container{{Name: "collector"}}},
 			Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
-				ContainerStatuses: []corev1.ContainerStatus{{Name: "collector", RestartCount: 1}}},
+				ContainerStatuses: []corev1.ContainerStatus{{Name: "collector", RestartCount: 1,
+					LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", FinishedAt: metav1.NewTime(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))}}}}},
 		},
 		&corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "collector-a", Namespace: "obs", OwnerReferences: []metav1.OwnerReference{{Kind: "DaemonSet", Name: "collector"}}},
 			Spec:       corev1.PodSpec{NodeName: "edge-1", Containers: []corev1.Container{{Name: "collector"}}},
 			Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse}},
-				ContainerStatuses: []corev1.ContainerStatus{{Name: "collector", RestartCount: 4}}},
+				ContainerStatuses: []corev1.ContainerStatus{{Name: "collector", RestartCount: 4,
+					State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}},
 		},
 	)
 	c := New(cs, 2, "10.0.0.5:6443")
@@ -304,6 +306,13 @@ func TestSnapshotPodsCoverMultipleReplicasSortedByName(t *testing.T) {
 	}
 	if !w.Pods[1].Ready || w.Pods[1].Restarts != 1 {
 		t.Errorf("collector-z = ready %v restarts %d, want ready, 1 restart", w.Pods[1].Ready, w.Pods[1].Restarts)
+	}
+	// When the last restart was, and whether a container is in CrashLoopBackOff now: restarts alone only ever grows.
+	if !w.Pods[0].CrashLooping || w.Pods[0].LastRestartAt != nil {
+		t.Errorf("collector-a = crash looping %v, last restart %v: want crash looping, no termination recorded", w.Pods[0].CrashLooping, w.Pods[0].LastRestartAt)
+	}
+	if w.Pods[1].CrashLooping || w.Pods[1].LastRestartAt == nil || !w.Pods[1].LastRestartAt.AsTime().Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("collector-z = crash looping %v, last restart %v", w.Pods[1].CrashLooping, w.Pods[1].LastRestartAt)
 	}
 	// The workload-wide total is still the sum across both pods, same as before this field existed.
 	if w.Restarts != 5 {

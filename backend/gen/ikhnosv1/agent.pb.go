@@ -3395,7 +3395,13 @@ type PodFacts struct {
 	// When the pod was created - WorkloadFacts.created_at is the *workload's* own age (when the Deployment/
 	// StatefulSet/DaemonSet object itself was created), which never changes on a routine scale-up and so
 	// cannot show one. This is the one fact that actually can: a pod noticeably younger than its siblings.
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// When a container of this pod last ended and was started again: the latest LastTerminationState.terminated.finished_at
+	// among its containers that have restarted. Absent when none has. restarts above only ever grows for the pod's life, so
+	// it alone cannot tell a pod that is crashing now from one that crashed a few times last week and has run fine since.
+	LastRestartAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_restart_at,json=lastRestartAt,proto3" json:"last_restart_at,omitempty"`
+	// A container of this pod is waiting in CrashLoopBackOff right now (Kubernetes holds it back between restarts).
+	CrashLooping  bool `protobuf:"varint,8,opt,name=crash_looping,json=crashLooping,proto3" json:"crash_looping,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3470,6 +3476,20 @@ func (x *PodFacts) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *PodFacts) GetLastRestartAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastRestartAt
+	}
+	return nil
+}
+
+func (x *PodFacts) GetCrashLooping() bool {
+	if x != nil {
+		return x.CrashLooping
+	}
+	return false
 }
 
 type Address struct {
@@ -8217,7 +8237,7 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a?\n" +
 	"\x11NodeSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbe\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x02\n" +
 	"\bPodFacts\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12\x14\n" +
@@ -8225,7 +8245,9 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\x05ready\x18\x04 \x01(\bR\x05ready\x12\x1a\n" +
 	"\brestarts\x18\x05 \x01(\x05R\brestarts\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"A\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12B\n" +
+	"\x0flast_restart_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\rlastRestartAt\x12#\n" +
+	"\rcrash_looping\x18\b \x01(\bR\fcrashLooping\"A\n" +
 	"\aAddress\x12\x0e\n" +
 	"\x02ip\x18\x01 \x01(\tR\x02ip\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\x05R\x04port\x12\x12\n" +
@@ -8824,77 +8846,78 @@ var file_ikhnos_v1_agent_proto_depIdxs = []int32{
 	25,  // 45: ikhnos.v1.WorkloadFacts.mesh:type_name -> ikhnos.v1.WorkloadMesh
 	35,  // 46: ikhnos.v1.WorkloadFacts.pods:type_name -> ikhnos.v1.PodFacts
 	85,  // 47: ikhnos.v1.PodFacts.created_at:type_name -> google.protobuf.Timestamp
-	41,  // 48: ikhnos.v1.ServerMessage.ack:type_name -> ikhnos.v1.Ack
-	42,  // 49: ikhnos.v1.ServerMessage.config:type_name -> ikhnos.v1.Config
-	50,  // 50: ikhnos.v1.ServerMessage.revoked:type_name -> ikhnos.v1.Revoked
-	47,  // 51: ikhnos.v1.Config.probe_targets:type_name -> ikhnos.v1.ProbeTarget
-	46,  // 52: ikhnos.v1.Config.link_peers:type_name -> ikhnos.v1.LinkPeer
-	74,  // 53: ikhnos.v1.Config.link_iperf_server:type_name -> ikhnos.v1.LinkIperfServer
-	43,  // 54: ikhnos.v1.Config.telemetry_request:type_name -> ikhnos.v1.TelemetryRequest
-	44,  // 55: ikhnos.v1.TelemetryRequest.signals:type_name -> ikhnos.v1.TelemetrySignals
-	75,  // 56: ikhnos.v1.LinkPeer.iperf_client:type_name -> ikhnos.v1.LinkIperfClient
-	48,  // 57: ikhnos.v1.Measurements.results:type_name -> ikhnos.v1.PathResult
-	0,   // 58: ikhnos.v1.RawFlow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
-	51,  // 59: ikhnos.v1.FlowReport.flows:type_name -> ikhnos.v1.RawFlow
-	52,  // 60: ikhnos.v1.FlowReport.link_saturation:type_name -> ikhnos.v1.LinkSaturation
-	53,  // 61: ikhnos.v1.FlowReport.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
-	3,   // 62: ikhnos.v1.FlowEndpoint.kind:type_name -> ikhnos.v1.FlowEndpoint.Kind
-	55,  // 63: ikhnos.v1.Flow.src:type_name -> ikhnos.v1.FlowEndpoint
-	55,  // 64: ikhnos.v1.Flow.dst:type_name -> ikhnos.v1.FlowEndpoint
-	0,   // 65: ikhnos.v1.Flow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
-	52,  // 66: ikhnos.v1.CollectorInfo.link_saturation:type_name -> ikhnos.v1.LinkSaturation
-	53,  // 67: ikhnos.v1.CollectorInfo.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
-	56,  // 68: ikhnos.v1.FlowBatch.flows:type_name -> ikhnos.v1.Flow
-	57,  // 69: ikhnos.v1.FlowBatch.collectors:type_name -> ikhnos.v1.CollectorInfo
-	56,  // 70: ikhnos.v1.FlowBatch.pod_flows:type_name -> ikhnos.v1.Flow
-	56,  // 71: ikhnos.v1.FlowEdge.key:type_name -> ikhnos.v1.Flow
-	85,  // 72: ikhnos.v1.FlowEdge.first_seen:type_name -> google.protobuf.Timestamp
-	85,  // 73: ikhnos.v1.FlowEdge.last_seen:type_name -> google.protobuf.Timestamp
-	59,  // 74: ikhnos.v1.FlowTable.edges:type_name -> ikhnos.v1.FlowEdge
-	23,  // 75: ikhnos.v1.Diagnostics.scope:type_name -> ikhnos.v1.ScopeFacts
-	69,  // 76: ikhnos.v1.Diagnostics.collectors:type_name -> ikhnos.v1.CollectorDiag
-	70,  // 77: ikhnos.v1.Diagnostics.informers:type_name -> ikhnos.v1.InformerDiag
-	71,  // 78: ikhnos.v1.Diagnostics.problems:type_name -> ikhnos.v1.Problem
-	85,  // 79: ikhnos.v1.Diagnostics.generated_at:type_name -> google.protobuf.Timestamp
-	67,  // 80: ikhnos.v1.Diagnostics.installed_telemetry_config:type_name -> ikhnos.v1.InstalledTelemetryConfig
-	63,  // 81: ikhnos.v1.Diagnostics.export_health:type_name -> ikhnos.v1.ExportHealth
-	62,  // 82: ikhnos.v1.Diagnostics.workloads:type_name -> ikhnos.v1.WorkloadStatus
-	85,  // 83: ikhnos.v1.ExportHealth.scraped_at:type_name -> google.protobuf.Timestamp
-	66,  // 84: ikhnos.v1.ExportHealth.routes:type_name -> ikhnos.v1.ExportRouteHealth
-	64,  // 85: ikhnos.v1.ExportHealth.receivers:type_name -> ikhnos.v1.ReceiverHealth
-	65,  // 86: ikhnos.v1.ExportHealth.sources:type_name -> ikhnos.v1.SourceHealth
-	85,  // 87: ikhnos.v1.ExportHealth.last_collector_restart_at:type_name -> google.protobuf.Timestamp
-	4,   // 88: ikhnos.v1.ReceiverHealth.state:type_name -> ikhnos.v1.ReceiverHealth.State
-	85,  // 89: ikhnos.v1.ReceiverHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
-	85,  // 90: ikhnos.v1.ReceiverHealth.last_refused_at:type_name -> google.protobuf.Timestamp
-	5,   // 91: ikhnos.v1.SourceHealth.state:type_name -> ikhnos.v1.SourceHealth.State
-	85,  // 92: ikhnos.v1.SourceHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
-	85,  // 93: ikhnos.v1.SourceHealth.last_failed_at:type_name -> google.protobuf.Timestamp
-	6,   // 94: ikhnos.v1.ExportRouteHealth.state:type_name -> ikhnos.v1.ExportRouteHealth.State
-	85,  // 95: ikhnos.v1.ExportRouteHealth.last_sent_at:type_name -> google.protobuf.Timestamp
-	85,  // 96: ikhnos.v1.ExportRouteHealth.last_failed_at:type_name -> google.protobuf.Timestamp
-	85,  // 97: ikhnos.v1.ExportRouteHealth.last_dropped_at:type_name -> google.protobuf.Timestamp
-	68,  // 98: ikhnos.v1.InstalledTelemetryConfig.tools:type_name -> ikhnos.v1.ToolVersion
-	85,  // 99: ikhnos.v1.CollectorDiag.last_data:type_name -> google.protobuf.Timestamp
-	7,   // 100: ikhnos.v1.Problem.severity:type_name -> ikhnos.v1.Problem.Severity
-	85,  // 101: ikhnos.v1.Problem.since:type_name -> google.protobuf.Timestamp
-	11,  // 102: ikhnos.v1.Enrollment.Enroll:input_type -> ikhnos.v1.EnrollRequest
-	13,  // 103: ikhnos.v1.Enrollment.PollEnrollment:input_type -> ikhnos.v1.PollRequest
-	10,  // 104: ikhnos.v1.Enrollment.Rejoin:input_type -> ikhnos.v1.RejoinRequest
-	8,   // 105: ikhnos.v1.Enrollment.RenewTelemetryCert:input_type -> ikhnos.v1.RenewTelemetryCertRequest
-	17,  // 106: ikhnos.v1.AgentService.Connect:input_type -> ikhnos.v1.AgentMessage
-	15,  // 107: ikhnos.v1.AgentService.Renew:input_type -> ikhnos.v1.RenewRequest
-	12,  // 108: ikhnos.v1.Enrollment.Enroll:output_type -> ikhnos.v1.EnrollResponse
-	14,  // 109: ikhnos.v1.Enrollment.PollEnrollment:output_type -> ikhnos.v1.PollResponse
-	16,  // 110: ikhnos.v1.Enrollment.Rejoin:output_type -> ikhnos.v1.RenewResponse
-	9,   // 111: ikhnos.v1.Enrollment.RenewTelemetryCert:output_type -> ikhnos.v1.RenewTelemetryCertResponse
-	40,  // 112: ikhnos.v1.AgentService.Connect:output_type -> ikhnos.v1.ServerMessage
-	16,  // 113: ikhnos.v1.AgentService.Renew:output_type -> ikhnos.v1.RenewResponse
-	108, // [108:114] is the sub-list for method output_type
-	102, // [102:108] is the sub-list for method input_type
-	102, // [102:102] is the sub-list for extension type_name
-	102, // [102:102] is the sub-list for extension extendee
-	0,   // [0:102] is the sub-list for field type_name
+	85,  // 48: ikhnos.v1.PodFacts.last_restart_at:type_name -> google.protobuf.Timestamp
+	41,  // 49: ikhnos.v1.ServerMessage.ack:type_name -> ikhnos.v1.Ack
+	42,  // 50: ikhnos.v1.ServerMessage.config:type_name -> ikhnos.v1.Config
+	50,  // 51: ikhnos.v1.ServerMessage.revoked:type_name -> ikhnos.v1.Revoked
+	47,  // 52: ikhnos.v1.Config.probe_targets:type_name -> ikhnos.v1.ProbeTarget
+	46,  // 53: ikhnos.v1.Config.link_peers:type_name -> ikhnos.v1.LinkPeer
+	74,  // 54: ikhnos.v1.Config.link_iperf_server:type_name -> ikhnos.v1.LinkIperfServer
+	43,  // 55: ikhnos.v1.Config.telemetry_request:type_name -> ikhnos.v1.TelemetryRequest
+	44,  // 56: ikhnos.v1.TelemetryRequest.signals:type_name -> ikhnos.v1.TelemetrySignals
+	75,  // 57: ikhnos.v1.LinkPeer.iperf_client:type_name -> ikhnos.v1.LinkIperfClient
+	48,  // 58: ikhnos.v1.Measurements.results:type_name -> ikhnos.v1.PathResult
+	0,   // 59: ikhnos.v1.RawFlow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
+	51,  // 60: ikhnos.v1.FlowReport.flows:type_name -> ikhnos.v1.RawFlow
+	52,  // 61: ikhnos.v1.FlowReport.link_saturation:type_name -> ikhnos.v1.LinkSaturation
+	53,  // 62: ikhnos.v1.FlowReport.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
+	3,   // 63: ikhnos.v1.FlowEndpoint.kind:type_name -> ikhnos.v1.FlowEndpoint.Kind
+	55,  // 64: ikhnos.v1.Flow.src:type_name -> ikhnos.v1.FlowEndpoint
+	55,  // 65: ikhnos.v1.Flow.dst:type_name -> ikhnos.v1.FlowEndpoint
+	0,   // 66: ikhnos.v1.Flow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
+	52,  // 67: ikhnos.v1.CollectorInfo.link_saturation:type_name -> ikhnos.v1.LinkSaturation
+	53,  // 68: ikhnos.v1.CollectorInfo.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
+	56,  // 69: ikhnos.v1.FlowBatch.flows:type_name -> ikhnos.v1.Flow
+	57,  // 70: ikhnos.v1.FlowBatch.collectors:type_name -> ikhnos.v1.CollectorInfo
+	56,  // 71: ikhnos.v1.FlowBatch.pod_flows:type_name -> ikhnos.v1.Flow
+	56,  // 72: ikhnos.v1.FlowEdge.key:type_name -> ikhnos.v1.Flow
+	85,  // 73: ikhnos.v1.FlowEdge.first_seen:type_name -> google.protobuf.Timestamp
+	85,  // 74: ikhnos.v1.FlowEdge.last_seen:type_name -> google.protobuf.Timestamp
+	59,  // 75: ikhnos.v1.FlowTable.edges:type_name -> ikhnos.v1.FlowEdge
+	23,  // 76: ikhnos.v1.Diagnostics.scope:type_name -> ikhnos.v1.ScopeFacts
+	69,  // 77: ikhnos.v1.Diagnostics.collectors:type_name -> ikhnos.v1.CollectorDiag
+	70,  // 78: ikhnos.v1.Diagnostics.informers:type_name -> ikhnos.v1.InformerDiag
+	71,  // 79: ikhnos.v1.Diagnostics.problems:type_name -> ikhnos.v1.Problem
+	85,  // 80: ikhnos.v1.Diagnostics.generated_at:type_name -> google.protobuf.Timestamp
+	67,  // 81: ikhnos.v1.Diagnostics.installed_telemetry_config:type_name -> ikhnos.v1.InstalledTelemetryConfig
+	63,  // 82: ikhnos.v1.Diagnostics.export_health:type_name -> ikhnos.v1.ExportHealth
+	62,  // 83: ikhnos.v1.Diagnostics.workloads:type_name -> ikhnos.v1.WorkloadStatus
+	85,  // 84: ikhnos.v1.ExportHealth.scraped_at:type_name -> google.protobuf.Timestamp
+	66,  // 85: ikhnos.v1.ExportHealth.routes:type_name -> ikhnos.v1.ExportRouteHealth
+	64,  // 86: ikhnos.v1.ExportHealth.receivers:type_name -> ikhnos.v1.ReceiverHealth
+	65,  // 87: ikhnos.v1.ExportHealth.sources:type_name -> ikhnos.v1.SourceHealth
+	85,  // 88: ikhnos.v1.ExportHealth.last_collector_restart_at:type_name -> google.protobuf.Timestamp
+	4,   // 89: ikhnos.v1.ReceiverHealth.state:type_name -> ikhnos.v1.ReceiverHealth.State
+	85,  // 90: ikhnos.v1.ReceiverHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
+	85,  // 91: ikhnos.v1.ReceiverHealth.last_refused_at:type_name -> google.protobuf.Timestamp
+	5,   // 92: ikhnos.v1.SourceHealth.state:type_name -> ikhnos.v1.SourceHealth.State
+	85,  // 93: ikhnos.v1.SourceHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
+	85,  // 94: ikhnos.v1.SourceHealth.last_failed_at:type_name -> google.protobuf.Timestamp
+	6,   // 95: ikhnos.v1.ExportRouteHealth.state:type_name -> ikhnos.v1.ExportRouteHealth.State
+	85,  // 96: ikhnos.v1.ExportRouteHealth.last_sent_at:type_name -> google.protobuf.Timestamp
+	85,  // 97: ikhnos.v1.ExportRouteHealth.last_failed_at:type_name -> google.protobuf.Timestamp
+	85,  // 98: ikhnos.v1.ExportRouteHealth.last_dropped_at:type_name -> google.protobuf.Timestamp
+	68,  // 99: ikhnos.v1.InstalledTelemetryConfig.tools:type_name -> ikhnos.v1.ToolVersion
+	85,  // 100: ikhnos.v1.CollectorDiag.last_data:type_name -> google.protobuf.Timestamp
+	7,   // 101: ikhnos.v1.Problem.severity:type_name -> ikhnos.v1.Problem.Severity
+	85,  // 102: ikhnos.v1.Problem.since:type_name -> google.protobuf.Timestamp
+	11,  // 103: ikhnos.v1.Enrollment.Enroll:input_type -> ikhnos.v1.EnrollRequest
+	13,  // 104: ikhnos.v1.Enrollment.PollEnrollment:input_type -> ikhnos.v1.PollRequest
+	10,  // 105: ikhnos.v1.Enrollment.Rejoin:input_type -> ikhnos.v1.RejoinRequest
+	8,   // 106: ikhnos.v1.Enrollment.RenewTelemetryCert:input_type -> ikhnos.v1.RenewTelemetryCertRequest
+	17,  // 107: ikhnos.v1.AgentService.Connect:input_type -> ikhnos.v1.AgentMessage
+	15,  // 108: ikhnos.v1.AgentService.Renew:input_type -> ikhnos.v1.RenewRequest
+	12,  // 109: ikhnos.v1.Enrollment.Enroll:output_type -> ikhnos.v1.EnrollResponse
+	14,  // 110: ikhnos.v1.Enrollment.PollEnrollment:output_type -> ikhnos.v1.PollResponse
+	16,  // 111: ikhnos.v1.Enrollment.Rejoin:output_type -> ikhnos.v1.RenewResponse
+	9,   // 112: ikhnos.v1.Enrollment.RenewTelemetryCert:output_type -> ikhnos.v1.RenewTelemetryCertResponse
+	40,  // 113: ikhnos.v1.AgentService.Connect:output_type -> ikhnos.v1.ServerMessage
+	16,  // 114: ikhnos.v1.AgentService.Renew:output_type -> ikhnos.v1.RenewResponse
+	109, // [109:115] is the sub-list for method output_type
+	103, // [103:109] is the sub-list for method input_type
+	103, // [103:103] is the sub-list for extension type_name
+	103, // [103:103] is the sub-list for extension extendee
+	0,   // [0:103] is the sub-list for field type_name
 }
 
 func init() { file_ikhnos_v1_agent_proto_init() }
