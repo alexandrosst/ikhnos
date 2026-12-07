@@ -15,6 +15,8 @@ func TestMetricCategoryByName(t *testing.T) {
 		"DCGM_FI_DEV_GPU_UTIL": CategorySystem, "dcgm_gpu_utilization": CategorySystem, "up": CategorySystem, "scrape_duration_seconds": CategorySystem, "target_info": CategorySystem, "otelcol_exporter_sent_spans": CategorySystem,
 		// the cluster-link measurements are infrastructure between clusters, not what an application reports
 		"ikhnos_link_probe_loss_ratio": CategorySystem, "ikhnos_link_path_mtu_bytes": CategorySystem, "ikhnos_link_tcp_connect_seconds_bucket": CategorySystem, "ikhnos_link_throughput_bits_per_second": CategorySystem,
+		// FUSION's own recording rules (prometheus-config.yaml): counts of what arrives, not anything an application reports
+		"ikhnos:cluster_last_sample:max": CategorySystem, "ikhnos:cluster_series:count": CategorySystem,
 		"ikhnos_links_total": CategoryApplication, "ikhnos_syncs_applied_total": CategoryApplication, "my_ikhnos_link_x": CategoryApplication,
 		"http_server_duration_seconds_count": CategoryApplication, "fusion_demo_requests": CategoryApplication, "upstream_requests_total": CategoryApplication,
 		"systemd_unit_state": CategoryApplication, "k8sish_thing": CategoryApplication,
@@ -28,7 +30,7 @@ func TestMetricCategoryByName(t *testing.T) {
 // Whatever combination is asked for, the matcher keeps exactly the names MetricCategory puts in those categories.
 func TestMetricNameMatcherAgreesWithMetricCategory(t *testing.T) {
 	names := []string{"k8s_pod_cpu_usage", "container_cpu_usage", "kube_node_info", "system_memory_usage_bytes", "process_cpu_seconds_total", "kepler_container_joules_total",
-		"up", "scrape_series_added", "target_info", "otelcol_receiver_accepted_spans", "ikhnos_link_probe_loss_ratio", "ikhnos_link_throughput_last_success_timestamp_seconds", "ikhnos_syncs_applied_total", "http_requests_total", "fusion_demo_requests", "upstream_total", "systemd_x"}
+		"up", "scrape_series_added", "target_info", "otelcol_receiver_accepted_spans", "ikhnos_link_probe_loss_ratio", "ikhnos_link_throughput_last_success_timestamp_seconds", "ikhnos_syncs_applied_total", "ikhnos:cluster_series:count", "http_requests_total", "fusion_demo_requests", "upstream_total", "systemd_x"}
 	for _, cats := range [][]string{{CategorySystem}, {CategoryKubernetes}, {CategoryApplication}, {CategorySystem, CategoryKubernetes}, {CategorySystem, CategoryApplication}, {CategoryKubernetes, CategoryApplication}} {
 		m := metricNameMatcher(cats)
 		var neg bool

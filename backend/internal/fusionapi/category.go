@@ -12,7 +12,8 @@ import (
 //
 //   - system: the machine and the telemetry pipeline themselves: CPU, memory and disk of a host, energy, scrape health, the
 //     collectors' own metrics, and the measurements of the links between clusters (ikhnos_link_*: loss, delay, MTU,
-//     throughput), which describe the network between clusters and not any application. Logs with no Kubernetes namespace
+//     throughput), which describe the network between clusters and not any application, and FUSION's own recording rules
+//     (ikhnos:*, computed in Prometheus from what arrives). Logs with no Kubernetes namespace
 //     (a node's own journal, kubelet) are system logs.
 //   - kubernetes: the cluster's objects: the k8s_* and container_* metrics (pods, nodes, deployments, containers), and the
 //     logs and spans of the cluster's own namespaces (kube-system and the like).
@@ -36,7 +37,7 @@ var SystemNamespaces = []string{"kube-system", "kube-public", "kube-node-lease"}
 // The metric-name families of the two categories that are named by prefix. Everything else is an application metric.
 // They are Prometheus (RE2) regular expressions over the whole name, which Prometheus anchors itself.
 const (
-	SystemMetricNames     = `(system_.*|process_.*|node_.*|kepler_.*|(dcgm|DCGM)_.*|otelcol_.*|ikhnos_link_.*|ikhnos_(agent_)?self_.*|scrape_.*|up|target_info)`
+	SystemMetricNames     = `(system_.*|process_.*|node_.*|kepler_.*|(dcgm|DCGM)_.*|otelcol_.*|ikhnos_link_.*|ikhnos_(agent_)?self_.*|ikhnos:.*|scrape_.*|up|target_info)`
 	KubernetesMetricNames = `(k8s_.*|container_.*|kube_.*)`
 )
 
