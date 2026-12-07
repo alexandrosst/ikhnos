@@ -369,6 +369,27 @@ func (k *kubeClient) ServiceAddress(ctx context.Context, name string) (string, e
 	return svc.LoadBalancer, nil
 }
 
+// ServiceExposer is what a KubeAPI may also offer: changing the gateway Service's type, so other clusters can reach it. A
+// separate interface, like ServiceInspector: a KubeAPI without it (or a server whose Role predates it) leaves exposing the
+// gateway to kubectl, and the page says so.
+type ServiceExposer interface {
+	// ExposeService makes the Service a NodePort or a LoadBalancer. It publishes only the OTLP gRPC port, as the chart does
+	// for an exposed gateway; the Service keeps its cluster address and no pod restarts.
+	ExposeService(ctx context.Context, name, typ string) error
+}
+
+func (k *kubeClient) ExposeService(ctx context.Context, name, typ string) error {
+	if typ != "NodePort" && typ != "LoadBalancer" {
+		return fmt.Errorf("kubernetes: %q is not a type this server exposes a Service as", typ)
+	}
+	// A merge patch replaces the list of ports whole: what is left is the one the chart renders for an exposed gateway, so a
+	// later helm upgrade has nothing to put back. A node port is not named, so the cluster picks one (or keeps the one it has).
+	port := map[string]any{"name": "otlp-grpc", "port": gatewayPort, "targetPort": "otlp-grpc", "protocol": "TCP"}
+	body := map[string]any{"spec": map[string]any{"type": typ, "ports": []any{port}}}
+	_, err := k.do(ctx, http.MethodPatch, k.corePath("services", name), "application/merge-patch+json", body)
+	return err
+}
+
 // KubeClaim is the part of a PersistentVolumeClaim the retention control shows and changes.
 type KubeClaim struct {
 	Phase        string

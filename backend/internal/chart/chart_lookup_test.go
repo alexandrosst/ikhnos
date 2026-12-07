@@ -25,9 +25,10 @@ import (
 // fakeKubernetes is the stand-in API server: Secrets by namespace/name -> key -> value (plaintext; it serves them
 // base64-encoded as the real API does).
 type fakeKubernetes struct {
-	mu      sync.Mutex
-	secrets map[string]map[string]string
-	gets    []string
+	mu         sync.Mutex
+	secrets    map[string]map[string]string
+	configMaps map[string]map[string]string // the same, for ConfigMaps (served as they are: their data is not encoded)
+	gets       []string
 }
 
 // set replaces the contents of a Secret in the default namespace.
@@ -35,6 +36,13 @@ func (f *fakeKubernetes) set(name string, data map[string]string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.secrets["default/"+name] = data
+}
+
+// setConfigMap replaces the data of a ConfigMap in the default namespace.
+func (f *fakeKubernetes) setConfigMap(name string, data map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.configMaps["default/"+name] = data
 }
 
 func (f *fakeKubernetes) lookups() []string {
@@ -59,6 +67,7 @@ var fakeDiscovery = map[string][]fakeResource{
 }
 
 var secretPath = regexp.MustCompile(`^/api/v1/namespaces/([^/]+)/secrets/([^/]+)$`)
+var configMapPath = regexp.MustCompile(`^/api/v1/namespaces/([^/]+)/configmaps/([^/]+)$`)
 
 func (f *fakeKubernetes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(code int, v any) {
@@ -106,6 +115,16 @@ func (f *fakeKubernetes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			enc[k] = base64.StdEncoding.EncodeToString([]byte(v))
 		}
 		reply(200, map[string]any{"kind": "Secret", "apiVersion": "v1", "metadata": map[string]string{"name": m[2], "namespace": m[1]}, "data": enc})
+	case configMapPath.MatchString(p):
+		m := configMapPath.FindStringSubmatch(p)
+		f.mu.Lock()
+		data, ok := f.configMaps[m[1]+"/"+m[2]]
+		f.mu.Unlock()
+		if !ok {
+			reply(404, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "NotFound", "code": 404, "message": "configmaps \"" + m[2] + "\" not found"})
+			return
+		}
+		reply(200, map[string]any{"kind": "ConfigMap", "apiVersion": "v1", "metadata": map[string]string{"name": m[2], "namespace": m[1]}, "data": data})
 	default:
 		reply(404, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "NotFound", "code": 404, "message": "not found"})
 	}
@@ -114,7 +133,7 @@ func (f *fakeKubernetes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // startFakeKubernetes serves it and returns the kubeconfig file that points at it.
 func startFakeKubernetes(t *testing.T) (*fakeKubernetes, string) {
 	t.Helper()
-	f := &fakeKubernetes{secrets: map[string]map[string]string{}}
+	f := &fakeKubernetes{secrets: map[string]map[string]string{}, configMaps: map[string]map[string]string{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	kc := filepath.Join(t.TempDir(), "kubeconfig")
@@ -350,5 +369,71 @@ func TestFusionReceiverSecretKeepsWhatTheServerWrote(t *testing.T) {
 	data, _ := secret(helmTemplateInCluster(t, Fusion, kc))["data"].(map[string]any)
 	if data["tls.crt"] != base64.StdEncoding.EncodeToString([]byte("cert-1")) || len(data) != 3 {
 		t.Errorf("an upgrade does not carry the server's certificates forward: %v", data)
+	}
+}
+
+// The server opens FUSION's gateway to other clusters from the FUSION page: it changes the Service and writes the type into
+// FUSION's settings. An upgrade must then render that type, not central.service.type, or it would close the gateway again; the
+// settings carry the key forward. Until the server has written it, and without the server managing FUSION, the value decides.
+func TestFusionGatewayKeepsTheTypeTheServerOpenedItAs(t *testing.T) {
+	type port struct {
+		Name     string `json:"name"`
+		NodePort int    `json:"nodePort"`
+	}
+	gateway := func(rendered string) (typ string, ports []port, settings map[string]string) {
+		t.Helper()
+		for _, doc := range strings.Split(rendered, "\n---") {
+			var o struct {
+				Kind     string `json:"kind"`
+				Metadata struct {
+					Name string `json:"name"`
+				} `json:"metadata"`
+				Spec struct {
+					Type  string `json:"type"`
+					Ports []port `json:"ports"`
+				} `json:"spec"`
+				Data map[string]string `json:"data"`
+			}
+			if err := sigsyaml.Unmarshal([]byte(doc), &o); err != nil {
+				continue
+			}
+			switch {
+			case o.Kind == "Service" && o.Metadata.Name == "rel-fusion-central":
+				typ, ports = o.Spec.Type, o.Spec.Ports
+			case o.Kind == "ConfigMap" && o.Metadata.Name == "rel-fusion-settings":
+				settings = o.Data
+			}
+		}
+		if typ == "" {
+			t.Fatalf("no gateway Service in:\n%s", rendered)
+		}
+		return typ, ports, settings
+	}
+	managed := []string{"--set", "switch.managed=true"}
+	k, kc := startFakeKubernetes(t)
+
+	typ, ports, settings := gateway(helmTemplateInCluster(t, Fusion, kc, managed...))
+	if typ != "ClusterIP" || len(ports) != 2 {
+		t.Errorf("first install: %s %v, want ClusterIP with both OTLP ports", typ, ports)
+	}
+	if _, ok := settings["central.serviceType"]; ok {
+		t.Errorf("the settings name a type nobody chose: %v", settings)
+	}
+
+	k.setConfigMap("rel-fusion-settings", map[string]string{"central.orgId": "org-1", "central.serviceType": "NodePort"})
+	typ, ports, settings = gateway(helmTemplateInCluster(t, Fusion, kc, managed...))
+	if typ != "NodePort" || len(ports) != 1 || ports[0].Name != "otlp-grpc" {
+		t.Errorf("after the server opened it: %s %v, want NodePort publishing otlp-grpc only", typ, ports)
+	}
+	if settings["central.serviceType"] != "NodePort" {
+		t.Errorf("the upgrade drops the server's choice from the settings: %v", settings)
+	}
+
+	// Not managed by the server: the value decides, whatever a ConfigMap says.
+	if typ, _, _ := gateway(helmTemplateInCluster(t, Fusion, kc)); typ != "ClusterIP" {
+		t.Errorf("unmanaged: %s, want the chart's ClusterIP", typ)
+	}
+	if typ, _, _ := gateway(helmTemplateInCluster(t, Fusion, kc, "--set", "central.service.type=LoadBalancer")); typ != "LoadBalancer" {
+		t.Errorf("unmanaged with a value: %s, want LoadBalancer", typ)
 	}
 }

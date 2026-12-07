@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { CopyCommand } from '@/components/ui/CopyCommand'
-import { Button, Callout, ErrorBanner, Field, Input, Modal, SectionLabel } from '@/components/ui/primitives'
+import { Button, ErrorBanner, Field, Input, Modal, SectionLabel } from '@/components/ui/primitives'
 import { api, ApiError, type OperatorExposure } from '@/lib/api'
 import { shArg } from '@/lib/install'
 import { operatorServiceName } from '@/features/pipeline/lib/operatorsView'
-import type { AddressCandidates, RegionalOperator } from '@/lib/types'
+import type { RegionalOperator } from '@/lib/types'
 import { candidateSub, useAddressCandidates, visibleHints } from '@/features/pipeline/lib/useAddressCandidates'
-import ServerClusterCard from './ServerClusterCard'
 import { useServer } from '@/store/server'
 
 /** What a person picks when creating an operator: whether clusters other than its own must be able to reach it.
@@ -46,8 +45,8 @@ export function connectionCheckCommand(address: string, id: string): string {
 
 /** How to find the address, in the order a person does it. Shown after creating an exposed operator and in the
  *  "Reachable at" dialog, so nobody has to know which Service field to read. */
-export function FindTheAddress({ id, exposure, service, testId }: { id: string; exposure?: OperatorExposure; /** Where the Service is, when it is not the operator's own (the central operator's, in the server's namespace). */ service?: { service: string; namespace: string }; testId: string }) {
-  const cmds = addressCommands(id, service)
+export function FindTheAddress({ id, exposure, testId }: { id: string; exposure?: OperatorExposure; testId: string }) {
+  const cmds = addressCommands(id)
   // 'cluster' means the Service is not exposed by the install: there is nothing for kubectl to read, only an Ingress, a
   // DNS name or a mesh address of the person's own. Unknown (an operator from before it was asked) shows both.
   const showLb = exposure !== 'nodeport' && exposure !== 'cluster'
@@ -75,57 +74,18 @@ export function FindTheAddress({ id, exposure, service, testId }: { id: string; 
   )
 }
 
-/** Why the central operator's gateway lists no address, and the command that fixes it. The Service is changed in place - no pod restarts and
- *  its cluster address stays - and a later `helm upgrade` puts the type back unless the chart value is set to match, which the card says. */
-export function ExposeCard({ expose, testId }: { expose: NonNullable<AddressCandidates['expose']>; testId: string }) {
-  const [kind, setKind] = useState<'nodePort' | 'loadBalancer'>('nodePort')
-  const value = kind === 'nodePort' ? 'NodePort' : 'LoadBalancer'
-  return (
-    <Callout tone="warn" title="FUSION&apos;s gateway is not reachable from other clusters yet" role="note" data-testid={testId}><div className="space-y-2.5">
-      <p className="text-xs leading-relaxed text-nb-300">
-        Its Service is only open inside its own cluster, so there is no node or load balancer address to list. Run this against the server&apos;s cluster: the nodes&apos; addresses, mesh ones included, appear here by themselves within a few seconds.
-      </p>
-      <div className="flex gap-1.5" role="group" aria-label="How to expose it">
-        {([['nodePort', 'Node port'], ['loadBalancer', 'Load balancer']] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={kind === id}
-            onClick={() => setKind(id)}
-            className={`h-7 rounded-full border px-3 text-xs ${kind === id ? 'border-accent bg-accent/15 text-accent' : 'border-nb-800 text-nb-400 hover:text-nb-200'}`}
-            data-testid={`${testId}-${id}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <CopyCommand text={expose.commands[kind]} testId={`${testId}-command`} />
-      <p className="text-[11px] leading-relaxed text-nb-500">
-        Takes effect at once and restarts nothing. It opens port 4317 on {kind === 'nodePort' ? 'every node of the server’s cluster' : 'a load balancer address of its own'}; senders still need a certificate from this server. Also set <span className="font-mono">{expose.value}={value}</span> in your Helm values, or the next upgrade puts it back.
-      </p>
-    </div></Callout>
-  )
-}
-
 /** The addresses ikhnos found for an operator from what its cluster's agent reports, to pick from instead of typing.
- *  Picking one only fills the field below; nothing is saved until Save. A failed lookup shows nothing: typing still works. */
+ *  Picking one only fills the field below; nothing is saved until Save. A failed lookup shows nothing: typing still works.
+ *  (The central operator has a wizard of its own, ReachFusionWizard, which also opens its gateway.) */
 function AddressCandidatesList({ operatorId, value, onPick }: { operatorId: string; value: string; onPick: (address: string) => void }) {
-  const [refresh, setRefresh] = useState(0)
-  const found = useAddressCandidates(operatorId, refresh)
+  const found = useAddressCandidates(operatorId)
   if (!found) return null
   const discovered = found.candidates.filter((x) => x.kind !== 'recorded')
-  const sc = found.serverCluster
-  const needsCluster = !!sc && sc.state !== 'known'
   return (
     <div data-testid="operator-address-candidates">
-      <SectionLabel className="mb-1 flex items-center gap-2">
-        Addresses found{found.hostClusterName ? ` in ${found.hostClusterName}` : ''}
-        {sc?.state === 'known' && <span className="rounded-full bg-ok/10 px-2 py-px text-[11px] font-medium normal-case tracking-normal text-ok" data-testid="operator-address-server-cluster-pill">Where the server runs</span>}
-      </SectionLabel>
-      {needsCluster && <div className="mb-2"><ServerClusterCard found={found} operatorId={operatorId} onChanged={() => setRefresh((n) => n + 1)} testId="operator-address-server-cluster" /></div>}
-      {found.expose && <div className="mb-2"><ExposeCard expose={found.expose} testId="operator-address-expose" /></div>}
+      <SectionLabel className="mb-1">Addresses found{found.hostClusterName ? ` in ${found.hostClusterName}` : ''}</SectionLabel>
       {discovered.length === 0 ? (
-        found.expose || needsCluster ? null : <p className="text-sm leading-relaxed text-nb-400" data-testid="operator-address-candidates-none">
+        <p className="text-sm leading-relaxed text-nb-400" data-testid="operator-address-candidates-none">
           {found.found
             ? 'Its Service has no address outside the cluster yet. Install it as a load balancer or a node port, then it appears here.'
             : 'No agent has reported this operator in a cluster yet. Once one does, the addresses it can be reached at appear here.'}
@@ -146,7 +106,6 @@ function AddressCandidatesList({ operatorId, value, onPick }: { operatorId: stri
           })}
         </ul>
       )}
-      {sc?.state === 'known' && <div className="mt-2"><ServerClusterCard found={found} operatorId={operatorId} onChanged={() => setRefresh((n) => n + 1)} testId="operator-address-server-cluster" /></div>}
       {discovered.length > 0 && visibleHints(found).map((h) => <p key={h} className="mt-2 text-xs leading-relaxed text-nb-500" data-testid="operator-address-hint">{h}</p>)}
     </div>
   )
@@ -154,7 +113,7 @@ function AddressCandidatesList({ operatorId, value, onPick }: { operatorId: stri
 
 /** Records where other clusters reach an operator. Nothing on the operator changes - no certificate is reissued and
  *  nothing is restarted: callers dial the address and verify the operator by its stable name. */
-export function OperatorAddressModal({ operator, central, onClose, onDone }: { operator: RegionalOperator; /** Set for the central operator (FUSION's gateway): the Service its address is read from. */ central?: { service: string; namespace: string }; onClose: () => void; onDone: () => void }) {
+export function OperatorAddressModal({ operator, onClose, onDone }: { operator: RegionalOperator; onClose: () => void; onDone: () => void }) {
   const conn = useServer((s) => s.conn)
   const [value, setValue] = useState(operator.address ?? '')
   const [busy, setBusy] = useState(false)
@@ -190,12 +149,7 @@ export function OperatorAddressModal({ operator, central, onClose, onDone }: { o
         <Field label="Reachable at" hint="A DNS name or an IP address, with a port if it is not 4317: otlp.eu.example.com, otlp.eu.example.com:4317 or 203.0.113.7:4317.">
           <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="otlp.eu.example.com:4317" spellCheck={false} data-testid="operator-address-input" />
         </Field>
-        {central && (
-          <p className="text-sm leading-relaxed text-nb-400" data-testid="operator-address-central">
-            FUSION&apos;s central operator is exposed by the server&apos;s own install: set <span className="font-mono">fusion.central.service.type</span> to LoadBalancer or NodePort in its Helm values (or put your own Ingress in front of the Service), then record the address it gets here. Nothing about the server needs to be restarted.
-          </p>
-        )}
-        <FindTheAddress id={operator.id} exposure={operator.exposure} service={central} testId="operator-address-find" />
+        <FindTheAddress id={operator.id} exposure={operator.exposure} testId="operator-address-find" />
         {withDefaultPort(value) && (
           <div data-testid="operator-address-check">
             <div className="mb-1 text-xs text-nb-500">

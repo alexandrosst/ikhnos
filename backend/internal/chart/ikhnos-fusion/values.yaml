@@ -64,6 +64,8 @@ central:
   # stores' own Services are always ClusterIP.
   # Exposed (LoadBalancer or NodePort), only the OTLP/gRPC port (4317) is published. annotations and
   # loadBalancerSourceRanges keep it private (an internal load balancer is an annotation your cloud defines).
+  # With switch.managed, an administrator can also open it from the FUSION page ("Let other clusters send"): the server then
+  # keeps that type in FUSION's settings, and it wins over this value on every upgrade.
   service:
     type: ClusterIP
     # NodePort only: pins the port the Service listens on, inside the cluster's node-port range (30000-32767 unless it was

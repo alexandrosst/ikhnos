@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { ApiError, type FusionApplications, type FusionRetention, type FusionServices, type FusionStatus } from '@/lib/api'
 import FusionPage from '@/features/fusion/FusionPage'
@@ -175,6 +175,42 @@ describe('FusionPage', () => {
     status = running({ central: { ...central, exposed: true, endpoint: 'fusion.example.com:4317' } })
     renderAt()
     expect(await screen.findByTestId('fusion-exposure')).toHaveTextContent('Reachable from other clusters at fusion.example.com:4317')
+  })
+
+  test('while only this cluster can send, a hint on top routes to the central operator’s wizard on Pipeline, and Not now puts it away', async () => {
+    localStorage.clear()
+    status = running({ central: { ...central, serviceType: 'ClusterIP', canExpose: true } })
+    const Where = () => <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
+    const view = render(<MemoryRouter initialEntries={['/fusion']}><Routes><Route path="/fusion/*" element={<FusionPage hops={hops} />} /><Route path="/pipeline" element={<Where />} /></Routes></MemoryRouter>)
+    const hint = await screen.findByTestId('fusion-reach-hint')
+    expect(hint).toHaveTextContent('Only this cluster can send to FUSION')
+    await userEvent.click(screen.getByTestId('fusion-reach-hint-open'))
+    expect(await screen.findByTestId('where')).toHaveTextContent('/pipeline?reach=fusion')
+    view.unmount()
+
+    const second = renderAt()
+    await userEvent.click(await screen.findByTestId('fusion-reach-hint-dismiss'))
+    expect(screen.queryByTestId('fusion-reach-hint')).toBeNull()
+    // The line under the parts keeps the way there.
+    expect(screen.getByTestId('fusion-exposure-open')).toHaveAttribute('href', '/pipeline?reach=fusion')
+    second.unmount()
+    renderAt()
+    await screen.findByTestId('fusion-exposure')
+    expect(screen.queryByTestId('fusion-reach-hint')).toBeNull()
+    localStorage.clear()
+  })
+
+  test('a gateway that is open but has no address yet asks for the address, and an exposed one has no hint', async () => {
+    localStorage.clear()
+    status = running({ central: { ...central, serviceType: 'NodePort', canExpose: true } })
+    const view = renderAt()
+    expect(await screen.findByTestId('fusion-reach-hint')).toHaveTextContent('open as a node port')
+    expect(screen.getByTestId('fusion-reach-hint-open')).toHaveTextContent('Pick the address')
+    view.unmount()
+    status = running({ central: { ...central, exposed: true, endpoint: 'fusion.example.com:4317' } })
+    renderAt()
+    await screen.findByTestId('fusion-exposure')
+    expect(screen.queryByTestId('fusion-reach-hint')).toBeNull()
   })
 
   test('FUSION off is one message with one way forward, on every section that needs it running', async () => {

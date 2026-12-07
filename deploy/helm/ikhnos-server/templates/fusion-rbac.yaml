@@ -11,7 +11,7 @@
 {{- $storeClaims := list }}
 {{- range $storePods }}{{- $storeClaims = append $storeClaims (printf "data-%s" .) }}{{- end }}
 # The only things this server may do with the Kubernetes API: switch FUSION on and off, change how long the stores keep
-# their data (and grow their volumes), and read what it needs to say why a part is not starting or where it can be
+# their data (and grow their volumes), open the central gateway to other clusters, and read what it needs to say why a part is not starting or where it can be
 # reached. Namespaced, and every rule names the objects it covers - the stores (and their pods and volume claims), the
 # central gateway, its Service, its certificate Secret and its settings - so it cannot see or touch anything else in the
 # namespace. There is no create, list or watch, the only delete is a store's own pod (a restart), and no Secret can be read.
@@ -65,11 +65,12 @@ rules:
     resources: ["persistentvolumeclaims"]
     resourceNames: [{{ join ", " $storeClaims }}]
     verbs: ["patch"]
-  # Where the gateway can be reached: the address its LoadBalancer or NodePort Service was given.
+  # Where the gateway can be reached: the address its LoadBalancer or NodePort Service was given. And opening it to other
+  # clusters from the FUSION page: its type (NodePort or LoadBalancer) and the one port it then publishes, nothing else.
   - apiGroups: [""]
     resources: ["services"]
     resourceNames: [{{ $n }}-central]
-    verbs: ["get"]
+    verbs: ["get", "patch"]
   # Put the gateway's server and CA certificates in. Write-only: this role cannot read the Secret back.
   - apiGroups: [""]
     resources: ["secrets"]

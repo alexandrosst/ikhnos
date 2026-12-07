@@ -1,18 +1,19 @@
 import { CircleCheck, ExternalLink } from 'lucide-react'
-import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { type useFusion } from '@/features/fusion/components/useFusion'
 import { FusionSection, ROWS } from '@/features/fusion/components/FusionSection'
 import { StatusChip } from '@/features/fusion/components/StatusChip'
 import { DiskBar, FillsIn } from '@/features/fusion/components/StoreBars'
 import { buttonClass } from '@/components/ui/buttonClass'
 import { AttentionList } from '@/components/ui/AttentionList'
-import { Button, Card, CopyButton, ICON_MD, ICON_SM, SectionLabel, Waiting } from '@/components/ui/primitives'
+import { Button, Callout, Card, CopyButton, ICON_MD, ICON_SM, SectionLabel, Waiting } from '@/components/ui/primitives'
 import { type FusionComponent, type FusionRetention } from '@/lib/api'
 import { DASHBOARD_GROUPS, DASHBOARDS } from '@/features/fusion/lib/dashboards'
 import { FusionPicture } from '@/features/fusion/components/FusionPicture'
 import { fusionPicture, type SendingHop } from '@/features/fusion/lib/fusionPicture'
 import { fusionSentence, type FusionProblem, partHealth } from '@/features/fusion/lib/fusionStatus'
+import { useServer } from '@/store/server'
 
 const PART_NOTE: Record<FusionComponent['component'], string> = {
   central: 'the way in',
@@ -30,6 +31,51 @@ function Action({ problem, onRefresh }: { problem: FusionProblem; onRefresh: () 
   return <Button size="sm" onClick={onRefresh}>{a.label}</Button>
 }
 
+/** Where the Pipeline page opens the central operator's wizard that lets other clusters send to FUSION. */
+export const REACH_FUSION_PATH = '/pipeline?reach=fusion'
+
+const REACH_HINT_KEY = 'ikhnos-fusion-reach-hint/dismissed'
+
+/** Whether the hint was put away in this browser, for this organisation. Blocked storage reads as "not put away". */
+function hintDismissed(org: string | undefined): boolean {
+  try {
+    return !!org && localStorage.getItem(`${REACH_HINT_KEY}/${org}`) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** On top of the overview while only this cluster can send to FUSION: a cluster on its own needs nothing more, so it is a hint and not a
+ *  problem, and "Not now" puts it away (the line under the parts keeps the same way there). */
+function ReachHint({ central }: { central: NonNullable<ReturnType<typeof useFusion>['status']>['central'] }) {
+  const navigate = useNavigate()
+  const org = useServer((s) => s.conn)()?.org
+  const [hidden, setHidden] = useState(() => hintDismissed(org))
+  if (!central || !central.exists || central.exposed || hidden) return null
+  const open = central.serviceType === 'NodePort' || central.serviceType === 'LoadBalancer'
+  const dismiss = () => {
+    setHidden(true)
+    try {
+      if (org) localStorage.setItem(`${REACH_HINT_KEY}/${org}`, '1')
+    } catch {
+      /* storage unavailable: the hint comes back next visit */
+    }
+  }
+  return (
+    <Callout tone="info" size="lg" className="mb-6" title={open ? 'FUSION is open to other clusters, but has no address yet' : 'Only this cluster can send to FUSION'} data-testid="fusion-reach-hint">
+      <p className="text-nb-400">
+        {open
+          ? `Its central operator is open as a ${central.serviceType === 'NodePort' ? 'node port' : 'load balancer'}. Pick the address other clusters dial, and their install commands use it.`
+          : 'Clusters elsewhere send through FUSION’s central operator, which listens inside this cluster only. Open it on a node port or a load balancer, then pick the address they dial.'}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="primary" size="sm" onClick={() => navigate(REACH_FUSION_PATH)} data-testid="fusion-reach-hint-open">{open ? 'Pick the address' : 'Let other clusters send'}</Button>
+        <Button size="sm" variant="ghost" onClick={dismiss} data-testid="fusion-reach-hint-dismiss">Not now</Button>
+      </div>
+    </Callout>
+  )
+}
+
 /** What needs attention first, then what FUSION is made of. Problems are derived from what the server reports (see fusionProblems); each one
  *  says what is wrong in a sentence and has one thing to do about it. */
 export function FusionOverview({ fusion, problems, retention, hops, now, onOpenDashboard }: { fusion: ReturnType<typeof useFusion>; /** Who sends in, from the Pipeline page's counts. */ hops: SendingHop[]; problems: FusionProblem[]; retention: FusionRetention | null; now: number; /** Opens one of the shipped Grafana dashboards, by uid, in a new tab. */ onOpenDashboard?: (uid: string) => void }) {
@@ -40,6 +86,7 @@ export function FusionOverview({ fusion, problems, retention, hops, now, onOpenD
   const store = (c: FusionComponent) => retention?.available ? retention.stores.find((s) => s.component === c.component) : undefined
   return (
     <>
+      <ReachHint central={status.central} />
       <FusionSection title="What needs attention" testId="fusion-attention">
         {sentence.kind === 'starting' ? (
           <Card className="px-5 py-4 text-sm text-nb-400" data-testid="fusion-status">
@@ -97,7 +144,7 @@ export function FusionOverview({ fusion, problems, retention, hops, now, onOpenD
               {status.central.exposed ? (
                 <>Reachable from other clusters at <code className="font-mono text-nb-400">{status.central.endpoint}</code>.</>
               ) : (
-                <>The central operator is reachable inside this cluster only (<code className="font-mono text-nb-400">{status.central.endpoint}</code>), so a regional operator in another cluster cannot send to it yet. To allow that, expose the central operator and record its address: <span className="text-nb-400">Address</span> on its row in Pipeline.</>
+                <>The central operator is reachable inside this cluster only (<code className="font-mono text-nb-400">{status.central.endpoint}</code>), so a cluster elsewhere cannot send to it yet. <Link className="text-accent hover:underline" to={REACH_FUSION_PATH} data-testid="fusion-exposure-open">Let other clusters send</Link></>
               )}
             </p>
           )}

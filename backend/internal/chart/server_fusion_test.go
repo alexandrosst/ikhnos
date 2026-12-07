@@ -230,7 +230,8 @@ func TestServerFusionRoleCoversExactlyWhatTheSubchartNames(t *testing.T) {
 			}
 		}
 		// Changing retention: a store's own pod may be deleted (restarted) and its claim grown - the three stores only,
-		// not Grafana - and the one settings ConfigMap read and patched. Nothing else is writable.
+		// not Grafana - and the one settings ConfigMap read and patched. The gateway's Service may be patched (opened to
+		// other clusters). Nothing else is writable.
 		var storePods, storeClaims []string
 		for _, n := range sets {
 			if strings.HasSuffix(n, "-grafana") {
@@ -264,11 +265,13 @@ func TestServerFusionRoleCoversExactlyWhatTheSubchartNames(t *testing.T) {
 		check("persistentvolumeclaims", "patch", storeClaims)
 		check("configmaps", "get", []string{deploys[0][:len(deploys[0])-len("-central")] + "-settings"})
 		check("configmaps", "patch", []string{deploys[0][:len(deploys[0])-len("-central")] + "-settings"})
+		// Opening the gateway to other clusters from the FUSION page: its own Service, and no other.
+		check("services", "patch", []string{deploys[0]})
 		for res, verbs := range writable {
 			for verb := range verbs {
 				switch {
 				case verb == "get":
-				case verb == "patch" && (res == "statefulsets/scale" || res == "deployments/scale" || res == "secrets" || res == "persistentvolumeclaims" || res == "configmaps"):
+				case verb == "patch" && (res == "statefulsets/scale" || res == "deployments/scale" || res == "secrets" || res == "persistentvolumeclaims" || res == "configmaps" || res == "services"):
 				case verb == "delete" && res == "pods":
 				default:
 					t.Errorf("release %q: Role may %s %s", release, verb, res)

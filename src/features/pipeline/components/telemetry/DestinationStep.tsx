@@ -230,8 +230,8 @@ export default function DestinationStep({
             {operator && !reachable && !(fusionOffer && !fusionOffer.usable) && (
               <Callout tone="warn" role="note" data-testid={`${p}-destination-operator-address`}>
                 {isFusion ? 'FUSION' : 'This operator'} is reachable inside its own cluster only{dialled ? <> (<span className="font-mono">{dialled}</span>)</> : ''}. If this cluster is a different one, record where it is reachable first, and the commands will use that address.
-                {onRecordAddress && !isFusion && catalog.canDeployOperator && (
-                  <Button size="sm" className="ml-2 align-middle" onClick={() => onRecordAddress(operator)} data-testid={`${p}-destination-record-address`}>Record an address</Button>
+                {onRecordAddress && catalog.canDeployOperator && (
+                  <Button size="sm" className="ml-2 align-middle" onClick={() => onRecordAddress(operator)} data-testid={`${p}-destination-record-address`}>{isFusion ? 'Let other clusters send' : 'Record an address'}</Button>
                 )}
               </Callout>
             )}

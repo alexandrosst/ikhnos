@@ -11,6 +11,7 @@ import { OperatorAddressModal } from './OperatorAddress'
 import OperatorCertificatesModal from './OperatorCertificatesModal'
 import OperatorCreated from './OperatorCreated'
 import OperatorSendersModal from './OperatorSendersModal'
+import ReachFusionWizard from './ReachFusionWizard'
 import RemoveOperatorModal from './RemoveOperatorModal'
 import WhatToDoModal from './WhatToDoModal'
 
@@ -84,13 +85,11 @@ export default function OperatorDialogs(p: OperatorDialogsProps) {
     case 'certs':
       return <OperatorCertificatesModal operator={d.operator} clusterName={(id) => p.clusters.find((c) => c.id === id)?.name ?? ''} onClose={onClose} />
     case 'address':
-      return (
-        <OperatorAddressModal
-          operator={d.operator}
-          central={d.operator.id === CENTRAL_OPERATOR_ID ? { service: p.fusion.status?.central?.service ?? '', namespace: p.fusion.status?.central?.namespace ?? '' } : undefined}
-          onClose={onClose}
-          onDone={() => { p.onDone(); void p.fusion.refresh() }}
-        />
+      // The central operator is FUSION's gateway: opening it to other clusters and picking where they dial is one wizard.
+      return d.operator.id === CENTRAL_OPERATOR_ID ? (
+        <ReachFusionWizard operator={d.operator} central={p.fusion.status?.central} onClose={onClose} onDone={() => { p.onDone(); void p.fusion.refresh() }} />
+      ) : (
+        <OperatorAddressModal operator={d.operator} onClose={onClose} onDone={p.onDone} />
       )
     case 'health':
       return <HealthModal operator={d.operator} onClose={onClose} onDone={p.onDone} />

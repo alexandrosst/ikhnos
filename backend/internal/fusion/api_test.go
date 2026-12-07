@@ -33,6 +33,7 @@ func TestTheSwitchMountsWithTheRolesItAsks(t *testing.T) {
 		"POST " + o + "/fusion/tokens/revoke": httpkit.AdminRole, // the same as revoking one, repeated
 		"GET " + o + "/fusion/retention":      httpkit.AdminRole,
 		"PUT " + o + "/fusion/retention":      httpkit.AdminRole,
+		"PUT " + o + "/fusion/exposure":       httpkit.AdminRole,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("mounted %v, want %v", got, want)

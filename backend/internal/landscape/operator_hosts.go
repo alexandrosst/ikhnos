@@ -747,9 +747,9 @@ func exposureHint(candidates []AddressCandidate, found, central bool) string {
 	}
 	switch {
 	case central && found:
-		return "FUSION's gateway is only reachable inside its own cluster, so there is no node or load balancer address to offer yet. Expose it with fusion.central.service.type=NodePort (or LoadBalancer) in the server chart; the node addresses, mesh ones included, then appear here."
+		return "FUSION's gateway is only reachable inside its own cluster, so there is no node or load balancer address to offer yet. Open it with Let other clusters send on FUSION's page (or fusion.central.service.type=NodePort or LoadBalancer in the server chart); the node addresses, mesh ones included, then appear here."
 	case central:
-		return "Nothing outside the server's cluster is known about FUSION's gateway. Expose it with fusion.central.service.type=NodePort (or LoadBalancer) in the server chart. Its node addresses are listed once an agent in the server's cluster reports it."
+		return "Nothing outside the server's cluster is known about FUSION's gateway. Open it with Let other clusters send on FUSION's page (or fusion.central.service.type=NodePort or LoadBalancer in the server chart). Its node addresses are listed once an agent in the server's cluster reports it."
 	case found:
 		return "This operator's Service is only reachable inside its own cluster, so there is no node or load balancer address to offer yet. Install it with a node port or a load balancer; the node addresses, mesh ones included, then appear here."
 	}

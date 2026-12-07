@@ -245,9 +245,9 @@ export interface Conn {
 }
 
 /** Routes that are about the person or the server, not about one organisation. The FUSION data API (what FUSION holds: everything under
- * /api/v1/fusion/) is the FUSION organisation's own and is served without an organisation in the path; the switch, retention, tokens and
- * pages next to it are per organisation. tests-ui/apiScoped.test.tsx holds this against the server's route table. */
-const GLOBAL = /^\/api\/v1\/(auth\/|server$|orgs$|invites\/(preview|accept)$|mail$|fusion\/(?!(retention|tokens|enable|disable|pages)([?/]|$)))/
+ * /api/v1/fusion/) is the FUSION organisation's own and is served without an organisation in the path; the switch, retention, tokens,
+ * pages and the gateway's exposure next to it are per organisation. tests-ui/apiScoped.test.tsx holds this against the server's route table. */
+const GLOBAL = /^\/api\/v1\/(auth\/|server$|orgs$|invites\/(preview|accept)$|mail$|fusion\/(?!(retention|tokens|enable|disable|pages|exposure)([?/]|$)))/
 
 // No request in this file had a timeout: a stalled connection (a laptop sleep/wake, a proxy silently
 // dropping a long-lived keep-alive) left its fetch() promise pending forever - never resolving, never
@@ -464,6 +464,9 @@ export const api = {
   getFusionMetricCatalogue: (c: Conn) => call<FusionMetricCatalogue>(c, 'GET', '/api/v1/fusion/metrics/catalogue?from=now-24h'),
   getFusionRetention: (c: Conn) => call<FusionRetention>(c, 'GET', '/api/v1/fusion/retention'),
   setFusionRetention: (c: Conn, req: FusionRetentionRequest) => call<FusionRetention>(c, 'PUT', '/api/v1/fusion/retention', req),
+  /** Opens FUSION's gateway to other clusters: the server makes its Service a node port or a load balancer and keeps that across upgrades.
+   *  Where they dial is recorded afterwards, as the central operator's address (setOperatorAddress). */
+  setFusionExposure: (c: Conn, type: 'NodePort' | 'LoadBalancer') => call<FusionStatus>(c, 'PUT', '/api/v1/fusion/exposure', { type } satisfies W.FusionExposureRequest),
   /** `force` is the explicit "yes, what depends on it breaks": without it the server answers 409 while anything does (see RegionalOperator.usedBy). */
   revokeOperator: (c: Conn, id: string, reason: string, force = false) =>
     call<OperatorRemoval | undefined>(c, 'POST', `/api/v1/operators/${encodeURIComponent(id)}/revoke`, force ? { reason, force: true } : { reason }),

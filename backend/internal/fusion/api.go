@@ -40,6 +40,11 @@ type CentralDoc struct {
 	// once they have exposed it (kubectl get svc <service> --namespace <namespace>).
 	Service   string `json:"service"`
 	Namespace string `json:"namespace"`
+	// ServiceType is the Service's type as the cluster has it now (ClusterIP until it is opened to other clusters), absent when
+	// this server cannot read it. Open but with no address recorded, the gateway still waits for a person to pick one.
+	ServiceType string `json:"serviceType,omitempty"`
+	// CanExpose says whether this server can open the Service itself (PUT .../fusion/exposure); otherwise it is kubectl's.
+	CanExpose bool `json:"canExpose"`
 	// Warnings are the doubts about Endpoint when it is a public address: it is something a person typed, not something
 	// seen to answer. Absent when there is nothing to say.
 	Warnings []string `json:"warnings,omitempty"`
@@ -110,6 +115,7 @@ func (h *API) Mount(r httpkit.Router) {
 	r.Handle("POST "+o+"/fusion/tokens/revoke", httpkit.AdminRole, h.revokeTokensMadeBy) // every token one person made
 	r.Handle("GET "+o+"/fusion/retention", httpkit.AdminRole, h.getRetention)
 	r.Handle("PUT "+o+"/fusion/retention", httpkit.AdminRole, h.setRetention)
+	r.Handle("PUT "+o+"/fusion/exposure", httpkit.AdminRole, h.setExposure)
 }
 
 // doc is the switch's state for this request's organisation.
@@ -126,7 +132,10 @@ func (h *API) doc(r *http.Request) Doc {
 	}
 	if f != nil && st.Available {
 		_, err := svc.Operators.GetOperator(r.Context(), operators.CentralOperatorID)
-		out.Central = &CentralDoc{OperatorID: operators.CentralOperatorID, Endpoint: f.CentralEndpoint(), Exposed: f.Exposed(), Exists: err == nil, Service: f.ServiceName(), Namespace: f.Namespace}
+		out.Central = &CentralDoc{OperatorID: operators.CentralOperatorID, Endpoint: f.CentralEndpoint(), Exposed: f.Exposed(), Exists: err == nil, Service: f.ServiceName(), Namespace: f.Namespace, CanExpose: f.CanExpose()}
+		if svc := f.GatewayService(r.Context()); svc != nil {
+			out.Central.ServiceType = svc.Type
+		}
 		if h.CentralWarnings != nil {
 			out.Central.Warnings = h.CentralWarnings(r.Context(), f.Central())
 		}
@@ -192,4 +201,22 @@ func (h *API) setRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpkit.WriteJSON(w, 200, doc)
+}
+
+// setExposure opens the central gateway to other clusters: body {"type": "NodePort" | "LoadBalancer"}.
+func (h *API) setExposure(w http.ResponseWriter, r *http.Request) {
+	if h.control() == nil {
+		h.fail(w, r, h.unavailable(r))
+		return
+	}
+	var req ExposureRequest
+	if err := httpkit.Decode(r, &req); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.control().SetExposure(r.Context(), h.For(r), httpkit.Actor(r), req.Type); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpkit.WriteJSON(w, 200, h.doc(r))
 }

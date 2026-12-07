@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api'
 import { isReloadHeld } from '@/lib/staleBuild'
 import PipelinePage from '@/features/pipeline/PipelinePage'
 import type { CreatedOperator, FusionStatus, IssuedCertificate, OperatorHeartbeatEnabled, OperatorRemoval } from '@/lib/api'
-import type { Agent, Cluster, OperatorDestinationEntry, RegionalOperator, TelemetryIntent } from '@/lib/types'
+import type { AddressCandidates, Agent, Cluster, OperatorDestinationEntry, RegionalOperator, TelemetryIntent } from '@/lib/types'
 
 /** The create dialog's own "created" screen, so a query does not also find the same rows on the page behind it. */
 const created = () => screen.getByTestId('operator-created-script').closest('[role=dialog]') as HTMLElement
@@ -78,6 +78,8 @@ const revokeOperator = vi.fn(async (..._a: unknown[]): Promise<OperatorRemoval |
 const deleteOperator = vi.fn(async (..._a: unknown[]): Promise<OperatorRemoval | undefined> => undefined)
 const listOperatorCertificates = vi.fn(async (_c: unknown, _id: string): Promise<{ certificates: IssuedCertificate[] }> => ({ certificates: [] }))
 const setOperatorAddress = vi.fn(async (_c: unknown, _id: string, _address: string): Promise<RegionalOperator> => ({} as RegionalOperator))
+const setFusionExposure = vi.fn(async (_c: unknown, type: string): Promise<FusionStatus> => (fusionStatus = { ...fusionStatus, central: { ...fusionStatus.central!, serviceType: type } }))
+const operatorAddressCandidates = vi.fn(async (..._a: unknown[]): Promise<AddressCandidates> => ({ found: false, candidates: [] }))
 
 vi.mock('@/store/topology', () => ({
   useTopology: () => topologyState,
@@ -114,6 +116,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
       deleteOperator: (...a: Parameters<typeof deleteOperator>) => deleteOperator(...a),
       listOperatorCertificates: (...a: Parameters<typeof listOperatorCertificates>) => listOperatorCertificates(...a),
       setOperatorAddress: (...a: Parameters<typeof setOperatorAddress>) => setOperatorAddress(...a),
+      setFusionExposure: (...a: Parameters<typeof setFusionExposure>) => setFusionExposure(...a),
+      operatorAddressCandidates: (...a: unknown[]) => operatorAddressCandidates(...a),
     },
   }
 })
@@ -138,6 +142,9 @@ beforeEach(() => {
   listOperatorCertificates.mockReset()
   listOperatorCertificates.mockResolvedValue({ certificates: [] })
   setOperatorAddress.mockReset()
+  setFusionExposure.mockClear()
+  operatorAddressCandidates.mockReset()
+  operatorAddressCandidates.mockResolvedValue({ found: false, candidates: [] })
   setOperatorAddress.mockResolvedValue({} as RegionalOperator)
   telemetryStart.mockClear()
   telemetryCanStart = false
@@ -373,7 +380,8 @@ describe('PipelinePage', () => {
     const row = await screen.findByTestId('operator-Central (FUSION)')
     expect(within(row).getByText('Healthy')).toBeInTheDocument()
     await user.click(within(row).getByTestId('operator-menu-Central (FUSION)'))
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Reachable at…', 'Clusters sending here', 'Open FUSION'])
+    // With no address yet, the first item says what it is for: it opens the wizard that lets other clusters send.
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Let other clusters send…', 'Clusters sending here', 'Open FUSION'])
   })
 
   test('a disconnected operator is Not working with its reason, is not counted, offers no What to do, and can only be removed', async () => {
@@ -1550,18 +1558,74 @@ describe('PipelinePage - where other clusters reach an operator', () => {
     expect(screen.getByTestId('operator-address-check')).toHaveTextContent('DNS:op-a.ikhnos-system.svc')
   })
 
-  test('the central operator has its own Reachable at: it says how to expose the gateway and reads its address from the gateway Service', async () => {
-    fusionStatus = { ...fusionRunning(), central: { ...central, service: 'ikhnos-fusion-central', namespace: 'ikhnos' } }
+  test('the central operator opens its wizard: the server opens the gateway, then the address found is picked and recorded', async () => {
+    fusionStatus = { ...fusionRunning(), central: { ...central, service: 'ikhnos-fusion-central', namespace: 'ikhnos', serviceType: 'ClusterIP', canExpose: true } }
     listOperators.mockResolvedValue([centralOp()])
+    const np = { id: 'node-port|192.168.1.20:31317', address: '192.168.1.20:31317', kind: 'node-port' as const, source: 'Node nuc, internal address.', node: 'nuc', network: 'private' as const }
+    operatorAddressCandidates.mockImplementation(async () =>
+      fusionStatus.central?.serviceType === 'NodePort'
+        ? { found: true, hostClusterName: 'nuc', candidates: [np], serverCluster: { state: 'known', source: 'install' } }
+        : { found: true, hostClusterName: 'nuc', candidates: [], expose: { service: 'ikhnos-fusion-central', namespace: 'ikhnos', value: 'fusion.central.service.type', commands: { nodePort: 'kubectl patch np', loadBalancer: 'kubectl patch lb' } } },
+    )
     const user = userEvent.setup()
     renderPage()
     await screen.findByTestId('operator-Central (FUSION)')
     await rowAction(user, 'Central (FUSION)', 'address-open')
-    expect(screen.getByTestId('operator-address-central')).toHaveTextContent('fusion.central.service.type')
-    expect(screen.getByTestId('operator-address-find-lb')).toHaveTextContent('kubectl get svc ikhnos-fusion-central --namespace ikhnos')
-    await user.type(screen.getByTestId('operator-address-input'), 'fusion.example.com')
-    await user.click(screen.getByTestId('operator-address-save'))
-    await waitFor(() => expect(setOperatorAddress).toHaveBeenCalledWith({ url: '', org: 'o' }, 'op-central', 'fusion.example.com'))
+    // First step: how to open it, Node port chosen; the kubectl route is there but folded.
+    expect(screen.getByTestId('reach-fusion-step-open')).toBeInTheDocument()
+    expect(screen.getByTestId('reach-fusion-type-NodePort')).toHaveAttribute('aria-checked', 'true')
+    expect(await screen.findByTestId('reach-fusion-by-hand-command')).toHaveTextContent('kubectl patch np')
+    await user.click(screen.getByTestId('reach-fusion-open-port'))
+    await waitFor(() => expect(setFusionExposure).toHaveBeenCalledWith({ url: '', org: 'o' }, 'NodePort'))
+    // Second step: the node's address on the node port, chosen until the person picks another.
+    expect(await screen.findByTestId('reach-fusion-candidate')).toHaveTextContent('192.168.1.20:31317')
+    expect(screen.getByTestId('reach-fusion-open')).toHaveTextContent('node port 31317')
+    expect(screen.getByTestId('reach-fusion-effect')).toHaveTextContent('192.168.1.20:31317')
+    await user.click(screen.getByTestId('reach-fusion-save'))
+    await waitFor(() => expect(setOperatorAddress).toHaveBeenCalledWith({ url: '', org: 'o' }, 'op-central', '192.168.1.20:31317'))
+    expect(await screen.findByTestId('reach-fusion-step-done')).toHaveTextContent('Other clusters can send to FUSION at 192.168.1.20:31317')
+  })
+
+  test('another address can be typed instead of one found, with the default port', async () => {
+    fusionStatus = { ...fusionRunning(), central: { ...central, serviceType: 'NodePort', canExpose: true } }
+    listOperators.mockResolvedValue([centralOp()])
+    operatorAddressCandidates.mockResolvedValue({ found: true, candidates: [{ id: 'node-port|10.0.0.5:31317', address: '10.0.0.5:31317', kind: 'node-port', source: 'Node n1.', node: 'n1' }] })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('operator-Central (FUSION)')
+    await rowAction(user, 'Central (FUSION)', 'address-open')
+    // Already open: it starts at the address.
+    expect(await screen.findByTestId('reach-fusion-candidate')).toBeInTheDocument()
+    await user.click(within(screen.getByTestId('reach-fusion-other')).getByRole('radio'))
+    expect(screen.getByTestId('reach-fusion-save')).toBeDisabled()
+    await user.type(screen.getByTestId('reach-fusion-other-input'), 'fusion.example.com')
+    await user.click(screen.getByTestId('reach-fusion-save'))
+    await waitFor(() => expect(setOperatorAddress).toHaveBeenCalledWith({ url: '', org: 'o' }, 'op-central', 'fusion.example.com:4317'))
+    expect(setFusionExposure).not.toHaveBeenCalled()
+  })
+
+  test('where the server cannot open the gateway, the wizard hands over the kubectl command and goes on', async () => {
+    fusionStatus = { ...fusionRunning(), central: { ...central, serviceType: 'ClusterIP', canExpose: false } }
+    listOperators.mockResolvedValue([centralOp()])
+    operatorAddressCandidates.mockResolvedValue({ found: true, candidates: [], expose: { service: 's', namespace: 'n', value: 'fusion.central.service.type', commands: { nodePort: 'kubectl patch np', loadBalancer: 'kubectl patch lb' } } })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('operator-Central (FUSION)')
+    await rowAction(user, 'Central (FUSION)', 'address-open')
+    await user.click(screen.getByTestId('reach-fusion-type-LoadBalancer'))
+    expect(await screen.findByTestId('reach-fusion-by-hand-command')).toHaveTextContent('kubectl patch lb')
+    expect(screen.getByTestId('reach-fusion-by-hand')).toHaveAttribute('open')
+    await user.click(screen.getByRole('button', { name: 'I ran it' }))
+    expect(setFusionExposure).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('reach-fusion-lb-waiting')).toBeInTheDocument()
+  })
+
+  test('the hint on FUSION’s page (/pipeline?reach=fusion) opens the central operator’s wizard, and is spent at once', async () => {
+    fusionStatus = { ...fusionRunning(), central: { ...central, serviceType: 'ClusterIP', canExpose: true } }
+    listOperators.mockResolvedValue([centralOp()])
+    renderPage('/pipeline?reach=fusion')
+    expect(await screen.findByTestId('reach-fusion-step-open')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/pipeline$/))
   })
 
   test('the dialog records a trimmed address, shows how to find it, and reloads', async () => {

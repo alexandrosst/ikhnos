@@ -1,6 +1,6 @@
 {{- if .Values.switch.managed }}
 # What the ikhnos server changes while it manages FUSION (see fusion.settingsName in _helpers.tpl): each store's retention
-# and, for Prometheus, the size limit that keeps it from filling its volume. This is only ever written by the server after
+# and, for Prometheus, the size limit that keeps it from filling its volume; and how other clusters reach the gateway. This is only ever written by the server after
 # the first install; an upgrade renders the live values back.
 apiVersion: v1
 kind: ConfigMap
@@ -25,5 +25,10 @@ data:
   {{- /* The organisation FUSION belongs to, which the gateway stamps on everything it takes in (see central-config.yaml). The
          server writes it when FUSION is turned on; until then, central.orgId. */}}
   central.orgId: {{ include "fusion.setting" (dict "root" . "key" "central.orgId" "default" (toString .Values.central.orgId)) | quote }}
+  {{- /* The gateway Service's type, once the server opened it to other clusters (see fusion.centralServiceType). Written only by
+         the server, so it is rendered back only when it is there. */}}
+  {{- with include "fusion.setting" (dict "root" . "key" "central.serviceType" "default" "") }}
+  central.serviceType: {{ . | quote }}
+  {{- end }}
   {{- end }}
 {{- end }}

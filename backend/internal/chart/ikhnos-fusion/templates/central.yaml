@@ -3,6 +3,7 @@
 {{- $name := include "fusion.central" . }}
 {{- $sel := include "fusion.selector" (dict "root" . "component" "central") }}
 {{- $tls := include "fusion.centralTLSSecret" . }}
+{{- $type := include "fusion.centralServiceType" . }}
 # Created empty and kept as it is found: the ikhnos server puts the certificates in (by this exact name, which is why it
 # is not configurable), and a later `helm upgrade` carries what is there forward instead of wiping it. That needs `lookup`.
 # Where there is none (`helm template`, Argo CD), the Secret is rendered with no data at all: applied
@@ -34,14 +35,14 @@ metadata:
   annotations: {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ $c.service.type }}
-  {{- if and (eq $c.service.type "LoadBalancer") $c.service.loadBalancerSourceRanges }}
+  type: {{ $type }}
+  {{- if and (eq $type "LoadBalancer") $c.service.loadBalancerSourceRanges }}
   loadBalancerSourceRanges: {{- toYaml $c.service.loadBalancerSourceRanges | nindent 4 }}
   {{- end }}
   selector: {{- $sel | nindent 4 }}
   ports:
-    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc, protocol: TCP{{ if and (eq $c.service.type "NodePort") $c.service.nodePort }}, nodePort: {{ $c.service.nodePort }}{{ end }}}
-    {{- if eq $c.service.type "ClusterIP" }}
+    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc, protocol: TCP{{ if and (eq $type "NodePort") $c.service.nodePort }}, nodePort: {{ $c.service.nodePort }}{{ end }}}
+    {{- if eq $type "ClusterIP" }}
     # Exposed, only the gRPC port is published: it is the one other clusters' operators use.
     - {name: otlp-http, port: 4318, targetPort: otlp-http, protocol: TCP}
     {{- end }}

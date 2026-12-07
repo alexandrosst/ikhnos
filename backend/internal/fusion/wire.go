@@ -13,6 +13,7 @@ func WireTypes() []wire.Root {
 		{Name: "FusionStatus", Value: Doc{}},
 		{Value: RetentionDoc{}},
 		{Value: RetentionRequest{}},
+		{Name: "FusionExposureRequest", Value: ExposureRequest{}},
 		{Value: TokenDoc{}},
 		{Value: CreateTokenRequest{}},
 		{Value: CreatedTokenDoc{}},

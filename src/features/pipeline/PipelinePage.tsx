@@ -15,7 +15,7 @@ import { FilterChips } from '@/components/ui/FilterChips'
 import { Button, ClearableChip, Disclosure, EmptyState, ErrorBanner, ICON_SM, PageHeader, SectionHeading, TableSkeleton } from '@/components/ui/primitives'
 import { api, ApiError } from '@/lib/api'
 import { operatorFromDestination } from '@/features/pipeline/lib/destinationCatalog'
-import { fusionSentence } from '@/features/fusion/lib/fusionStatus'
+import { CENTRAL_OPERATOR_ID, fusionSentence } from '@/features/fusion/lib/fusionStatus'
 import { isReportingHealth } from '@/features/pipeline/lib/operatorHealth'
 import { buildComponents, buildHops, KIND_PLURAL, KINDS, needAttention, type ComponentRow, type Kind, type Todo } from '@/features/pipeline/lib/operatorsView'
 import { extrasOf } from '@/lib/consent'
@@ -104,6 +104,16 @@ export default function PipelinePage() {
     startSetup(wantSetup)
     setParams({ setup: null })
   }, [wantSetup, canStart, startSetup, setParams])
+  // `/pipeline?reach=fusion` (the hint on FUSION's page) opens the central operator's wizard that lets other clusters send to FUSION. Spent
+  // at once, like the two above; it waits for the operator list, and is left alone for someone who cannot open it.
+  const wantReach = sp.get('reach')
+  useEffect(() => {
+    if (wantReach !== 'fusion' || !admin) return
+    const central = operators.find((o) => o.id === CENTRAL_OPERATOR_ID)
+    if (!central) return
+    open({ kind: 'address', operator: central })
+    setParams({ reach: null })
+  }, [wantReach, admin, operators, open, setParams])
   const fusionKind = fusionSentence(fusion.status).kind
   const hops = useMemo(
     () => buildHops(rows, { kind: fusionKind, lastDataAt: fusion.status?.lastDataAt }).filter((h) => h.key !== 'agent' && (admin || (h.key !== 'regional' && h.key !== 'central'))),
@@ -154,7 +164,8 @@ export default function PipelinePage() {
     if (!op) return []
     const remove: RowMenuItem = { key: 'delete', label: 'Stop and remove…', danger: true, onSelect: () => open({ kind: 'remove', operator: op, mode: 'delete' }), testId: `operator-delete-${op.name}` }
     if (r.ended) return [remove]
-    const address: RowMenuItem = { key: 'address', label: 'Reachable at…', onSelect: () => open({ kind: 'address', operator: op }), testId: `operator-address-open-${op.name}` }
+    // The central operator's opens the wizard that also opens FUSION's gateway to other clusters, and says so until it has an address.
+    const address: RowMenuItem = { key: 'address', label: r.kind === 'central' && !op.address ? 'Let other clusters send…' : 'Reachable at…', onSelect: () => open({ kind: 'address', operator: op }), testId: `operator-address-open-${op.name}` }
     if (r.kind === 'central') {
       return [
         address,

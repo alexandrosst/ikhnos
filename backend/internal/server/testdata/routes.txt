@@ -37,6 +37,7 @@ admin	POST /api/v1/orgs/{org}/operators/{id}/revoke
 admin	POST /api/v1/orgs/{org}/operators/{id}/scope
 admin	POST /api/v1/orgs/{org}/telemetry-intents/{id}/command
 admin	POST /api/v1/orgs/{org}/tokens
+admin	PUT /api/v1/orgs/{org}/fusion/exposure
 admin	PUT /api/v1/orgs/{org}/fusion/retention
 admin	PUT /api/v1/orgs/{org}/operators/{id}/server-cluster
 admin	PUT /api/v1/orgs/{org}/settings

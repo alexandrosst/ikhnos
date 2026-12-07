@@ -222,6 +222,15 @@ sending_queue:
 {{- if and $cm $cm.data (hasKey $cm.data .key) -}}{{- get $cm.data .key -}}{{- else -}}{{- .default -}}{{- end -}}
 {{- end -}}
 
+{{/* The central gateway Service's type. While the server manages FUSION, the one it chose when an administrator opened the
+     gateway to other clusters from the FUSION page (central.serviceType in the settings), so an upgrade keeps it; until then,
+     and without the server, central.service.type. */}}
+{{- define "fusion.centralServiceType" -}}
+{{- if .Values.switch.managed -}}
+{{- include "fusion.setting" (dict "root" . "key" "central.serviceType" "default" .Values.central.service.type) -}}
+{{- else -}}{{- .Values.central.service.type -}}{{- end -}}
+{{- end -}}
+
 {{/* One environment variable of a store's container, read from the settings ConfigMap. */}}
 {{- define "fusion.settingEnv" -}}
 - name: {{ .name }}

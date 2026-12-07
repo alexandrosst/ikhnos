@@ -356,6 +356,10 @@ describe('GuidedWizard destination step: the merged catalog', () => {
     expect(screen.getByTestId('t-guided-destination-operator-address')).toHaveTextContent('FUSION is reachable inside its own cluster only (ikhnos-fusion-central.ikhnos.svc:4317')
     // The draft keeps the operator's own name: it is the commands, not the draft, that dial the advertised address.
     expect(latest.exportOperatorId).toBe('op-central')
+    // An administrator can open FUSION to other clusters from here, in the same wizard as on Pipeline, over this one.
+    await user.click(screen.getByTestId('t-guided-destination-record-address'))
+    expect(screen.getByTestId('t-guided-destination-record-address')).toHaveTextContent('Let other clusters send')
+    expect(await screen.findByTestId('reach-fusion-steps')).toBeInTheDocument()
   })
 
   test('FUSION is reached at an address this cluster chooses, like a regional operator: the picker is offered for it too', async () => {

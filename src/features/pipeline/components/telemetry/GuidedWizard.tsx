@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import CreateOperatorModal from '@/features/pipeline/components/operators/CreateOperatorModal'
 import { useFusion } from '@/features/fusion/components/useFusion'
 import { OperatorAddressModal } from '@/features/pipeline/components/operators/OperatorAddress'
+import ReachFusionWizard from '@/features/pipeline/components/operators/ReachFusionWizard'
 import { Button, Callout, Disclosure, DoneDisclosure, ErrorBanner, ICON_SM, LinkButton, SectionLabel, WizardSteps } from '@/components/ui/primitives'
 import { Switch } from '@/components/ui/Switch'
 import { atLeast, type CreatedOperator } from '@/lib/api'
@@ -387,7 +388,11 @@ export default function GuidedWizard({
           onClose={() => setCreatingFor(null)}
         />
       )}
-      {addressFor && <OperatorAddressModal operator={addressFor} onClose={() => setAddressFor(null)} onDone={reloadLists} />}
+      {addressFor && (addressFor.id === CENTRAL_OPERATOR_ID ? (
+        <ReachFusionWizard operator={addressFor} central={fusionState.status?.central} onClose={() => setAddressFor(null)} onDone={() => { reloadLists(); void fusionState.refresh() }} />
+      ) : (
+        <OperatorAddressModal operator={addressFor} onClose={() => setAddressFor(null)} onDone={reloadLists} />
+      ))}
     </div>
   )
 }

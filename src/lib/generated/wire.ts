@@ -537,6 +537,8 @@ export interface CentralDoc {
   exists: boolean
   service: string
   namespace: string
+  serviceType?: string
+  canExpose: boolean
   warnings?: string[]
 }
 
@@ -1318,6 +1320,10 @@ export interface FusionCreateTokenRequest {
 export interface FusionCreatedTokenDoc {
   details: FusionTokenDoc
   token: string
+}
+
+export interface FusionExposureRequest {
+  type: string
 }
 
 export interface FusionFusionStatus {
