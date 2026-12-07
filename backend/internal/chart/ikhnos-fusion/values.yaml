@@ -88,10 +88,10 @@ central:
   # is the thing whose restart you cannot afford to lose a minute of data across.
   queue:
     # 64 MiB per store. One stalled store fills its own queue and no more, and the gateway must stay below the memory
-    # limiter's soft limit (60% of the 384Mi limit, about 230 MiB), at which it would refuse ALL three signals, not just
-    # the stalled one's. The data takes more memory decoded than serialized (a few times as much), so 64 MiB is about as
-    # much as that limit leaves room for: raise the two together. A full queue only pushes back on the senders, whose own
-    # queues hold the data.
+    # limiter's soft limit (60% of the memory limit, about 614 MiB of the 1Gi default), at which it would refuse ALL three
+    # signals, not just the stalled one's. The data takes more memory decoded than serialized (a few times as much), so
+    # three full queues take most of what that leaves: raise the two together. A full queue only pushes back on the
+    # senders, whose own queues hold the data.
     size: 64
     retryMaxElapsedTime: 30m
     maxRequestBytes: 3145728
@@ -118,9 +118,15 @@ central:
   # certificate must chain to) is "<name>-central-receiver-tls" and is not a value: this chart creates it empty and the
   # ikhnos server fills it in by that name, so a different name would leave the gateway with no certificate. A gateway
   # with none does not start, which is why a fresh managed install stands by at 0 replicas.
+  # Every cluster's telemetry comes through here, so its memory is what the busiest moment of all of them needs, not one's.
+  # The memory limiter refuses everything at 60% of the limit, and the Go runtime lets the heap grow to about twice what
+  # is live before it collects: once the live heap passes 30% of the limit (decoded batches, the queues, delta_to_cumulative's
+  # streams) the gateway crosses its own refusal point at every collection and turns senders away in a loop while it looks
+  # healthy. 384Mi did that with one cluster of every signal sending (a live heap of ~120 MiB: refusing every few seconds at
+  # 246 MiB). 1Gi leaves that room; the request stays small, since the limit is a ceiling and not a reservation.
   resources:
-    requests: {cpu: 50m, memory: 96Mi}
-    limits: {memory: 384Mi}
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}
 
 # Durable volumes. Off means each store keeps its data in an emptyDir: everything is lost when its pod is
 # rescheduled, which is only right for a demo.

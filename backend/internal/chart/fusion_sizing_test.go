@@ -231,8 +231,8 @@ func TestFusionCentralGOMEMLIMITFollowsTheMemoryLimit(t *testing.T) {
 		}
 		return ""
 	}
-	if got := gml(fusionRender(t, "f").deploys["f-fusion-central"]); got != "322122547" { // 80% of 384Mi
-		t.Errorf("GOMEMLIMIT = %q, want 322122547 (80%% of 384Mi)", got)
+	if got := gml(fusionRender(t, "f").deploys["f-fusion-central"]); got != "858993459" { // 80% of 1Gi
+		t.Errorf("GOMEMLIMIT = %q, want 858993459 (80%% of 1Gi)", got)
 	}
 	if got := gml(fusionRender(t, "f", "--set", "central.resources.limits.memory=2Gi").deploys["f-fusion-central"]); got != "1717986918" {
 		t.Errorf("GOMEMLIMIT = %q, want 1717986918 (80%% of 2Gi)", got)
