@@ -244,9 +244,10 @@ export interface Conn {
   org?: string
 }
 
-/** Routes that are about the person or the server, not about one organisation. The FUSION data API (what FUSION holds) is the FUSION
- * organisation's own and is served without an organisation in the path; the switch, retention and tokens next to it are per organisation. */
-const GLOBAL = /^\/api\/v1\/(auth\/|server$|orgs$|invites\/(preview|accept)$|mail$|fusion\/(applications|services)([?/]|$))/
+/** Routes that are about the person or the server, not about one organisation. The FUSION data API (what FUSION holds: everything under
+ * /api/v1/fusion/) is the FUSION organisation's own and is served without an organisation in the path; the switch, retention, tokens and
+ * pages next to it are per organisation. tests-ui/apiScoped.test.tsx holds this against the server's route table. */
+const GLOBAL = /^\/api\/v1\/(auth\/|server$|orgs$|invites\/(preview|accept)$|mail$|fusion\/(?!(retention|tokens|enable|disable|pages)([?/]|$)))/
 
 // No request in this file had a timeout: a stalled connection (a laptop sleep/wake, a proxy silently
 // dropping a long-lived keep-alive) left its fetch() promise pending forever - never resolving, never
