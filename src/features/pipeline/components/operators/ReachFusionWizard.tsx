@@ -208,7 +208,7 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
     }
   }
 
-  const useAddress = async () => {
+  const saveAddress = async () => {
     const c = conn()
     if (!c || busy || !chosen) return
     setBusy(true)
@@ -237,7 +237,7 @@ export default function ReachFusionWizard({ operator, central, onClose, onDone }
     ) : step === 1 ? (
       <>
         <Button onClick={() => { setError(''); setStep(0) }}>Back</Button>
-        <Button variant="primary" onClick={() => void useAddress()} disabled={busy || !chosen} data-testid="reach-fusion-save">{busy ? 'Saving…' : 'Use this address'}</Button>
+        <Button variant="primary" onClick={() => void saveAddress()} disabled={busy || !chosen} data-testid="reach-fusion-save">{busy ? 'Saving…' : 'Use this address'}</Button>
       </>
     ) : (
       <Button variant="primary" onClick={onClose} data-testid="reach-fusion-done">Done</Button>
