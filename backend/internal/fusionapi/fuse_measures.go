@@ -1,0 +1,522 @@
+package fusionapi
+
+// The measures join of a fused read (include=measures): the dashboards' figures (measures.go) read for the places the trace
+// ran on. Each measure is one range query for all the places of its group at once (a regular expression of their names), and
+// its answer is split among them by their labels: the cost is the number of measures, whatever the size of the trace.
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// SourceMeasures is the key of Fused.Sources (and Joins) for the measures.
+const SourceMeasures = "measures"
+
+// JoinPlacesWindow: the dashboards' figures for the pods, workloads, nodes and clusters the trace ran on and the links between
+// its clusters, in its window (include=measures).
+const JoinPlacesWindow = "places_window"
+
+// Measure is one of the dashboards' figures, read for one place.
+type Measure struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Unit  string `json:"unit"`
+	// Dashboard is the Grafana panel it is taken from, as "<dashboard> › <panel>"; absent for a figure no panel shows as such.
+	Dashboard string `json:"dashboard,omitempty"`
+	// Query is the PromQL for this place alone, as it can be pasted into Grafana or Prometheus. It was read together with the
+	// other places' (its matchers widened to all of them), which gives the same series; a token's namespace or cluster limits
+	// were added to every selector of what was read.
+	Query  string          `json:"query"`
+	Series []MeasureSeries `json:"series"`
+}
+
+// MeasureSeries is one series of a measure for one place: most measures have one, a measure by direction one per direction.
+type MeasureSeries struct {
+	// Labels are those that tell the measure's series for the place apart (direction, dscp); for a link, also which cluster
+	// measured it towards which (cluster, peer). Absent when the place has one series.
+	Labels map[string]string `json:"labels,omitempty"`
+	// AtTrace is the value at the point nearest the middle of the trace. Min, Max, Avg and Last summarise the points over
+	// the window. All are absent when the series has no point (never zero for nothing).
+	AtTrace *float64 `json:"atTrace,omitempty"`
+	Min     *float64 `json:"min,omitempty"`
+	Max     *float64 `json:"max,omitempty"`
+	Avg     *float64 `json:"avg,omitempty"`
+	Last    *float64 `json:"last,omitempty"`
+	Points  []Point  `json:"points,omitempty"`
+}
+
+// FusedMeasures are the measures of a fused read, by the place they are about.
+type FusedMeasures struct {
+	// Groups are the groups asked for (measures=, or all of them for include=measures).
+	Groups []string `json:"groups"`
+	// StepSeconds is the step of every measure's points; RateWindow the window of their rates, as Grafana's $__rate_interval.
+	StepSeconds float64 `json:"stepSeconds"`
+	RateWindow  string  `json:"rateWindow"`
+
+	Pods      []PodMeasures      `json:"pods,omitempty"`
+	Workloads []WorkloadMeasures `json:"workloads,omitempty"`
+	Nodes     []NodeMeasures     `json:"nodes,omitempty"`
+	Clusters  []ClusterMeasures  `json:"clusters,omitempty"`
+	Links     []LinkMeasures     `json:"links,omitempty"`
+
+	// Missing are the measures that were read and had nothing for any place, with the telemetry that gives them.
+	Missing []MissingMeasure `json:"missing,omitempty"`
+	// Skipped says, by group, why a group asked for was not read: the trace has no such place, or the token may not.
+	Skipped map[string]string `json:"skipped,omitempty"`
+}
+
+// PodMeasures are the measures of a pod the trace ran in. Resources are the keys of the trace's resources in it.
+type PodMeasures struct {
+	Cluster     string    `json:"cluster,omitempty"`
+	ClusterName string    `json:"clusterName,omitempty"`
+	Namespace   string    `json:"namespace,omitempty"`
+	Pod         string    `json:"pod"`
+	Resources   []string  `json:"resources"`
+	Measures    []Measure `json:"measures"`
+}
+
+// WorkloadMeasures are the measures of the workload (all of its pods) a pod of the trace belongs to.
+type WorkloadMeasures struct {
+	Cluster     string    `json:"cluster,omitempty"`
+	ClusterName string    `json:"clusterName,omitempty"`
+	Namespace   string    `json:"namespace,omitempty"`
+	Kind        string    `json:"kind"` // Deployment, StatefulSet or DaemonSet
+	Name        string    `json:"name"`
+	Resources   []string  `json:"resources"`
+	Measures    []Measure `json:"measures"`
+}
+
+// NodeMeasures are the measures of a node the trace's pods ran on.
+type NodeMeasures struct {
+	Cluster     string    `json:"cluster,omitempty"`
+	ClusterName string    `json:"clusterName,omitempty"`
+	Node        string    `json:"node"`
+	Resources   []string  `json:"resources"`
+	Measures    []Measure `json:"measures"`
+}
+
+// ClusterMeasures are the measures of a cluster the trace ran in, as a whole.
+type ClusterMeasures struct {
+	Cluster     string    `json:"cluster"`
+	ClusterName string    `json:"clusterName,omitempty"`
+	Resources   []string  `json:"resources"`
+	Measures    []Measure `json:"measures"`
+}
+
+// LinkMeasures are the measures of the link between two clusters that calls of the trace crossed. A sorts before B; Calls
+// is how many of the trace's calls (a span whose parent ran in the other cluster) crossed it, either way.
+type LinkMeasures struct {
+	A        string    `json:"a"`
+	AName    string    `json:"aName,omitempty"`
+	B        string    `json:"b"`
+	BName    string    `json:"bName,omitempty"`
+	Calls    int       `json:"calls"`
+	Measures []Measure `json:"measures"`
+}
+
+// MissingMeasure is a measure that was read and had nothing for any place of the trace.
+type MissingMeasure struct {
+	ID    string `json:"id"`
+	Group string `json:"group"`
+	// Needs is the telemetry that gives it.
+	Needs string `json:"needs"`
+}
+
+var workloadKindNames = []string{"Deployment", "StatefulSet", "DaemonSet"}
+
+// mplace is a place measures are read for: the values of its group's key labels (by label, "" where the trace does not say),
+// the resources in it, and for a workload its kind.
+type mplace struct {
+	keys      map[string]string
+	resources []string
+	kind      int
+	calls     int
+	measures  []Measure
+}
+
+func (p *mplace) id() string { return labelKey(p.keys) }
+
+// measureRateWindow is the window of a measure's rates: as Grafana's $__rate_interval with samples every 30 seconds, the step
+// and one more sample, and at least four samples.
+func measureRateWindow(step time.Duration) string {
+	w := max(step+30*time.Second, 2*time.Minute)
+	return strconv.Itoa(int(w.Seconds())) + "s"
+}
+
+// measurePlaces are the places of a group the trace ran on: those of the looked-up resources, and for links the cluster pairs
+// a call between two of them crossed.
+func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
+	byID := map[string]*mplace{}
+	var order []*mplace
+	add := func(keys map[string]string, res string, kind int) *mplace {
+		k := labelKey(keys)
+		p := byID[k]
+		if p == nil {
+			p = &mplace{keys: keys, kind: kind}
+			byID[k] = p
+			order = append(order, p)
+		}
+		if res != "" && !slices.Contains(p.resources, res) {
+			p.resources = append(p.resources, res)
+		}
+		return p
+	}
+	switch group {
+	case MeasureLinks:
+		in := map[string]*Resource{}
+		for _, r := range looked {
+			in[r.Key] = r
+		}
+		spans := map[string]*Span{}
+		for _, sp := range tr.Spans {
+			spans[sp.SpanID] = sp
+		}
+		for _, sp := range tr.Spans {
+			parent := spans[sp.ParentSpanID]
+			if parent == nil || in[sp.Resource] == nil || in[parent.Resource] == nil {
+				continue
+			}
+			a, b := in[parent.Resource].Cluster, in[sp.Resource].Cluster
+			if a == "" || b == "" || a == b {
+				continue
+			}
+			if b < a {
+				a, b = b, a
+			}
+			add(map[string]string{lblLinkCluster: a, lblLinkPeer: b}, "", 0).calls++
+		}
+	default:
+		for _, r := range looked {
+			switch group {
+			case MeasurePod:
+				if r.Pod != "" {
+					add(map[string]string{lblCluster: r.Cluster, lblNamespace: r.Namespace, lblPod: r.Pod}, r.Key, 0)
+				}
+			case MeasureWorkload:
+				if kind, name, ok := measureWorkload(r); ok {
+					add(map[string]string{lblCluster: r.Cluster, lblNamespace: r.Namespace, workloadKinds[kind].label: name}, r.Key, kind)
+				}
+			case MeasureNode:
+				if r.Node != "" {
+					add(map[string]string{lblCluster: r.Cluster, lblNode: r.Node}, r.Key, 0)
+				}
+			case MeasureCluster:
+				if r.Cluster != "" {
+					add(map[string]string{lblCluster: r.Cluster}, r.Key, 0)
+				}
+			}
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		if order[i].kind != order[j].kind {
+			return order[i].kind < order[j].kind
+		}
+		return order[i].id() < order[j].id()
+	})
+	return order
+}
+
+// measureSelector is the matchers that read the places: per key label, one value or a regular expression of all of them.
+// A label one of the places does not know is left out, so that place's series are read wherever it is (and its series say
+// where, in their labels). A link is read with both of its clusters on either side, and split by pair afterwards.
+func measureSelector(group string, places []*mplace) string {
+	labels := slices.Sorted(maps.Keys(places[0].keys))
+	if group == MeasureLinks {
+		var clusters []string
+		for _, p := range places {
+			clusters = append(clusters, p.keys[lblLinkCluster], p.keys[lblLinkPeer])
+		}
+		clusters = uniqueInOrder(clusters)
+		sort.Strings(clusters)
+		return lblLinkCluster + matchAny(clusters) + ", " + lblLinkPeer + matchAny(clusters)
+	}
+	var ms []string
+	for _, l := range labels {
+		var vals []string
+		known := true
+		for _, p := range places {
+			if p.keys[l] == "" {
+				known = false
+				break
+			}
+			vals = append(vals, p.keys[l])
+		}
+		if !known {
+			continue
+		}
+		vals = uniqueInOrder(vals)
+		sort.Strings(vals)
+		ms = append(ms, l+matchAny(vals))
+	}
+	return strings.Join(ms, ", ")
+}
+
+// matchAny is the operator and value of a matcher for any of vals: = for one, =~ for several.
+func matchAny(vals []string) string {
+	if len(vals) == 1 {
+		return "=" + quote(vals[0])
+	}
+	return "=~" + quote(regexAny(vals))
+}
+
+// owns says whether a series is a place's: its key labels hold the place's values (a link's either way round).
+func (p *mplace) owns(group string, ls map[string]string) bool {
+	if group == MeasureLinks {
+		a, b := p.keys[lblLinkCluster], p.keys[lblLinkPeer]
+		c, q := ls[lblLinkCluster], ls[lblLinkPeer]
+		return (c == a && q == b) || (c == b && q == a)
+	}
+	for l, v := range p.keys {
+		if v != "" && ls[l] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// measureSeries is a series as a measure gives it: the labels that say which place it is about dropped (but for a link's,
+// which say which way it was measured, and those the place does not know), and its value at the trace.
+func measureSeries(group string, p *mplace, m MetricSeries, mid float64) MeasureSeries {
+	out := MeasureSeries{Min: m.Min, Max: m.Max, Avg: m.Avg, Last: m.Last, Points: m.Points}
+	for k, v := range m.Labels {
+		if group != MeasureLinks && p.keys[k] != "" {
+			continue
+		}
+		if out.Labels == nil {
+			out.Labels = map[string]string{}
+		}
+		out.Labels[k] = v
+	}
+	best := math.Inf(1)
+	for _, pt := range m.Points {
+		if d := math.Abs(pt[0] - mid); d < best {
+			best = d
+			v := pt[1]
+			out.AtTrace = &v
+		}
+	}
+	return out
+}
+
+// measures reads the dashboards' figures for the places the trace ran on (include=measures).
+func (r *fuseRun) measures() {
+	groups := r.opts.Measures
+	if !r.allowed(len(groups) > 0, SourceMeasures, SignalMetrics) {
+		return
+	}
+	fm := &FusedMeasures{Groups: groups, Skipped: map[string]string{}}
+	r.apply(func() { r.f.Measures = fm })
+	if r.s.AppLimited {
+		// The figures are about pods, nodes, clusters and links as such, not about an application's services.
+		r.setSource(SourceMeasures, SourceNotAllowed)
+		for _, g := range groups {
+			fm.Skipped[g] = "a token limited to ikhnos applications sees only its applications' own series, and these figures are about places, not services"
+		}
+		return
+	}
+	r.setSource(SourceMeasures, SourceOK)
+	step, err := ChooseStep(r.window, 0, r.opts.Points)
+	if err != nil {
+		r.warn(SourceMeasures, err)
+		return
+	}
+	rate := measureRateWindow(step)
+	fm.StepSeconds, fm.RateWindow = step.Seconds(), rate
+	mid := float64(r.f.Start.UnixNano()+r.f.End.Sub(r.f.Start).Nanoseconds()/2) / 1e9
+
+	type job struct {
+		def    measureDef
+		kind   int
+		places []*mplace
+		sel    string
+		scope  Scope
+		err    error
+		series []MetricSeries
+		trunc  bool
+	}
+	var jobs []*job
+	placesOf := map[string][]*mplace{}
+	for _, g := range groups {
+		if len(r.s.Namespaces) > 0 && g != MeasurePod && g != MeasureWorkload {
+			fm.Skipped[g] = "these figures belong to no namespace, so a token limited to namespaces cannot read them"
+			continue
+		}
+		places := measurePlaces(g, r.f.Trace, r.looked)
+		scope := r.s
+		if g == MeasureLinks {
+			// Link series name their two clusters as cluster and peer, which a token's cluster limits would not match; a pair is
+			// read only when the token may see both of its clusters (as the links screen does), and then as a whole.
+			if err := r.s.NeedLinks(); err != nil {
+				fm.Skipped[g] = err.Error()
+				continue
+			}
+			places = slices.DeleteFunc(places, func(p *mplace) bool {
+				return !r.s.LinkPairVisible(p.keys[lblLinkCluster], p.keys[lblLinkPeer])
+			})
+			scope = Scope{Signals: r.s.Signals}
+		}
+		if len(places) == 0 {
+			fm.Skipped[g] = noPlaces[g]
+			continue
+		}
+		placesOf[g] = places
+		for _, d := range measuresOf(g) {
+			if g != MeasureWorkload {
+				jobs = append(jobs, &job{def: d, places: places, sel: measureSelector(g, places), scope: scope})
+				continue
+			}
+			for kind := range workloadKinds {
+				var of []*mplace
+				for _, p := range places {
+					if p.kind == kind {
+						of = append(of, p)
+					}
+				}
+				if _, ok := d.exprFor(kind, "", rate); ok && len(of) > 0 {
+					jobs = append(jobs, &job{def: d, kind: kind, places: of, sel: measureSelector(g, of), scope: scope})
+				}
+			}
+		}
+	}
+	if len(jobs) == 0 {
+		return
+	}
+	r.start(func() {
+		var wg sync.WaitGroup
+		for _, j := range jobs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				release, err := acquire(r.ctx, r.sem)
+				if err != nil {
+					j.err = err
+					return
+				}
+				defer release()
+				expr, _ := j.def.exprFor(j.kind, j.sel, rate)
+				// Each place has a few series of a measure (one per direction, per dscp); the limit is far above that, and an answer
+				// that reaches it says so.
+				j.series, j.trunc, j.err = r.c.promRange(r.ctx, j.scope, expr, r.window, step, min(len(j.places)*8, hardMaxSeries*4))
+			}()
+		}
+		wg.Wait()
+
+		found := map[string]bool{} // measure id -> some place had a series of it
+		ran := map[string]bool{}
+		failed := map[string]error{}
+		var truncated []string
+		for _, j := range jobs {
+			if j.err != nil {
+				if _, ok := failed[j.def.id]; !ok {
+					failed[j.def.id] = j.err
+				}
+				continue
+			}
+			ran[j.def.id] = true
+			if j.trunc {
+				truncated = append(truncated, j.def.id)
+			}
+			for _, p := range j.places {
+				var own []MeasureSeries
+				for _, m := range j.series {
+					if p.owns(j.def.group, m.Labels) {
+						own = append(own, measureSeries(j.def.group, p, m, mid))
+					}
+				}
+				if len(own) == 0 {
+					continue
+				}
+				found[j.def.id] = true
+				sort.SliceStable(own, func(a, b int) bool { return labelKey(own[a].Labels) < labelKey(own[b].Labels) })
+				q, _ := j.def.exprFor(j.kind, measureSelector(j.def.group, []*mplace{p}), rate)
+				p.measures = append(p.measures, Measure{ID: j.def.id, Label: j.def.label, Unit: j.def.unit, Dashboard: j.def.dashboard, Query: q, Series: own})
+			}
+		}
+
+		r.apply(func() {
+			for _, g := range groups {
+				for _, p := range placesOf[g] {
+					if len(p.measures) == 0 {
+						continue
+					}
+					// The measures in the list's order, whatever order their reads finished in.
+					sort.SliceStable(p.measures, func(a, b int) bool { return measureIndex(p.measures[a].ID) < measureIndex(p.measures[b].ID) })
+					fm.add(g, p)
+				}
+			}
+			for _, d := range measureDefs {
+				if ran[d.id] && !found[d.id] {
+					fm.Missing = append(fm.Missing, MissingMeasure{ID: d.id, Group: d.group, Needs: d.needs})
+				}
+			}
+			if len(fm.Skipped) == 0 {
+				fm.Skipped = nil
+			}
+			for _, id := range truncated {
+				r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("measures %s: the store had more series than were read; some places may lack some of theirs", id))
+			}
+		})
+		ids := slices.Sorted(maps.Keys(failed))
+		for _, id := range ids {
+			r.warn(SourceMeasures, fmt.Errorf("%s: %w", id, failed[id]))
+		}
+	})
+}
+
+// noPlaces says, by group, why a trace has no place of it.
+var noPlaces = map[string]string{
+	MeasurePod:      "no resource of the trace (of those looked up) names its pod",
+	MeasureWorkload: "no resource of the trace (of those looked up) names a Deployment, StatefulSet or DaemonSet",
+	MeasureNode:     "no resource of the trace (of those looked up) names its node",
+	MeasureCluster:  "no resource of the trace (of those looked up) names its cluster",
+	MeasureLinks:    "no call of the trace crosses from one cluster to another (that you may see both of)",
+}
+
+// measureIndex is a measure's place in the list.
+func measureIndex(id string) int {
+	return slices.IndexFunc(measureDefs, func(d measureDef) bool { return d.id == id })
+}
+
+// add puts a place's measures in the answer, under its group.
+func (fm *FusedMeasures) add(group string, p *mplace) {
+	k := p.keys
+	switch group {
+	case MeasurePod:
+		fm.Pods = append(fm.Pods, PodMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Pod: k[lblPod], Resources: p.resources, Measures: p.measures})
+	case MeasureWorkload:
+		fm.Workloads = append(fm.Workloads, WorkloadMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Kind: workloadKindNames[p.kind],
+			Name: k[workloadKinds[p.kind].label], Resources: p.resources, Measures: p.measures})
+	case MeasureNode:
+		fm.Nodes = append(fm.Nodes, NodeMeasures{Cluster: k[lblCluster], Node: k[lblNode], Resources: p.resources, Measures: p.measures})
+	case MeasureCluster:
+		fm.Clusters = append(fm.Clusters, ClusterMeasures{Cluster: k[lblCluster], Resources: p.resources, Measures: p.measures})
+	case MeasureLinks:
+		fm.Links = append(fm.Links, LinkMeasures{A: k[lblLinkCluster], B: k[lblLinkPeer], Calls: p.calls, Measures: p.measures})
+	}
+}
+
+// name gives the places the names of their clusters, where ikhnos knows them and the Scope may see them.
+func (fm *FusedMeasures) name(s Scope, n *Names) {
+	for i := range fm.Pods {
+		fm.Pods[i].ClusterName = n.cluster(s, fm.Pods[i].Cluster)
+	}
+	for i := range fm.Workloads {
+		fm.Workloads[i].ClusterName = n.cluster(s, fm.Workloads[i].Cluster)
+	}
+	for i := range fm.Nodes {
+		fm.Nodes[i].ClusterName = n.cluster(s, fm.Nodes[i].Cluster)
+	}
+	for i := range fm.Clusters {
+		fm.Clusters[i].ClusterName = n.cluster(s, fm.Clusters[i].Cluster)
+	}
+	for i := range fm.Links {
+		fm.Links[i].AName, fm.Links[i].BName = n.cluster(s, fm.Links[i].A), n.cluster(s, fm.Links[i].B)
+	}
+}

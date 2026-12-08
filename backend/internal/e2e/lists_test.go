@@ -175,3 +175,44 @@ func checkDashboards(t *testing.T, st *stack) {
 	}
 	t.Logf("%d dashboard queries checked", queries)
 }
+
+// The measures of a fused read, against the real stores: every measure's PromQL, for each kind it is read for, is one Prometheus
+// accepts (this telemetry has no pod, node or link figures, so the answers are empty: what is checked is that none is refused),
+// and a fused read with all of them comes back with its measures read, the missing ones listed, and no warning.
+func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *stack, s sent) {
+	now := time.Now().Unix()
+	queries := 0
+	for _, m := range fusionapi.MeasureCatalogue() {
+		for _, q := range m.Queries {
+			queries++
+			u := st.prometheus + "/api/v1/query_range?" + url.Values{"query": {q}, "start": {strconv.FormatInt(now-600, 10)},
+				"end": {strconv.FormatInt(now, 10)}, "step": {"15"}}.Encode()
+			r, err := http.Get(u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 2000))
+			r.Body.Close()
+			if r.StatusCode != http.StatusOK {
+				t.Errorf("measure %s: Prometheus refused\n  %s\n  %s", m.ID, q, b)
+			}
+		}
+	}
+	t.Logf("%d measure queries checked", queries)
+
+	f, err := c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: fusionapi.MeasureGroups})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Sources[fusionapi.SourceMeasures] != fusionapi.SourceOK || f.Measures == nil {
+		t.Fatalf("measures: %v, %+v, warnings %v", f.Sources, f.Measures, f.Warnings)
+	}
+	for _, w := range f.Warnings {
+		if strings.HasPrefix(w, "measures") {
+			t.Errorf("a warning: %s", w)
+		}
+	}
+	if len(f.Measures.Missing) == 0 || f.Measures.Skipped[fusionapi.MeasureLinks] == "" {
+		t.Errorf("measures of a trace in one cluster, with no Kubernetes figures: %+v", f.Measures)
+	}
+}

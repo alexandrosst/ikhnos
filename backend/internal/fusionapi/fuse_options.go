@@ -66,6 +66,10 @@ type FuseOptions struct {
 	MaxChanges    int
 	Extras        Extras
 
+	// Measures are the groups of the dashboards' figures to read for the places the trace ran on (measures.go), in
+	// MeasureGroups' order; none when not asked for.
+	Measures []string
+
 	// Applications are the ikhnos applications the caller may know of: each resource is tagged with those it is part of.
 	// Application, when set, narrows what is joined to the trace to that application's resources (see focus.go); it
 	// also gives ${application} and ${application_id} to the caller's PromQL.

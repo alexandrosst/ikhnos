@@ -99,6 +99,9 @@ type Fused struct {
 	// there were any.
 	PromQLWindow      *ReadWindow `json:"promqlWindow,omitempty"`
 	PromQLStepSeconds float64     `json:"promqlStepSeconds,omitempty"`
+	// Measures are the dashboards' figures for the pods, workloads, nodes and clusters the trace ran on and the links between
+	// its clusters (include=measures).
+	Measures *FusedMeasures `json:"measures,omitempty"`
 	// Context names the organisation, the clusters and the applications the trace is part of, where ikhnos knows them.
 	Context  *FusedContext `json:"context,omitempty"`
 	Warnings []string      `json:"warnings,omitempty"`
@@ -131,11 +134,12 @@ const (
 	// JoinChangesWindow: what ikhnos recorded about the trace's services, nodes and clusters around its window
 	// (include=changes).
 	JoinChangesWindow = "changes_window"
+	// JoinPlacesWindow (fuse_measures.go): the dashboards' figures for the places the trace ran on (include=measures).
 )
 
 // JoinWords is every value Fused.JoinedBy may hold.
 var JoinWords = []string{JoinTraceID, JoinResourceWindow, JoinNodeWindow, JoinWindow, JoinResourceOrWindow,
-	JoinTopology, JoinChangesWindow}
+	JoinTopology, JoinChangesWindow, JoinPlacesWindow}
 
 // join says how a source was tied to the trace, in words and in the Join* words, so that the two cannot drift apart.
 func (f *Fused) join(source, by, how string) {
@@ -174,7 +178,8 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 			asked          bool
 			source, signal string
 		}{{opts.Logs, SignalLogs, SignalLogs}, {opts.ContextLogs, SourceContextLogs, SignalLogs}, {opts.Metrics, SignalMetrics, SignalMetrics},
-			{len(opts.PromQL) > 0, SourcePromQL, SignalMetrics}, {opts.Changes, SourceChanges, ""}} {
+			{len(opts.PromQL) > 0, SourcePromQL, SignalMetrics}, {len(opts.Measures) > 0, SourceMeasures, SignalMetrics},
+			{opts.Changes, SourceChanges, ""}} {
 			if k.asked && (k.signal == "" || run.allowed(true, k.source, k.signal)) {
 				run.setSource(k.source, SourceOK)
 			}
@@ -194,6 +199,7 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 		run.systemLogs()
 		run.metrics()
 		run.promQL()
+		run.measures()
 		run.ikhnos()
 	}
 	run.wg.Wait()
@@ -286,6 +292,11 @@ func (c *Client) newFuseRun(ctx context.Context, s Scope, tr *Trace, opts FuseOp
 		}
 		f.join(SourcePromQL, promQLJoin(opts.PromQL), how)
 	}
+	if len(opts.Measures) > 0 {
+		f.Sources[SourceMeasures] = SourceNotRequested
+		f.join(SourceMeasures, JoinPlacesWindow, "associated, not proven: the Grafana dashboards' figures, with their PromQL, for the pods, workloads, nodes and "+
+			"clusters the trace's resources ran in and the links between clusters its calls crossed, over the trace's window; a metric sample carries no trace id")
+	}
 	opts.ikhnosJoins(f)
 	run := &fuseRun{c: c, ctx: ctx, s: s, opts: opts, f: f, sem: make(chan struct{}, fuseConcurrency)}
 
@@ -366,7 +377,7 @@ func (r *fuseRun) chooseResources() {
 		looked = mostTelling(looked, tr.Spans, opts.Spans, maxFusedResources)
 	}
 	r.looked = looked
-	if opts.Metrics || opts.ContextLogs || len(opts.PromQL) > 0 || opts.Topology || opts.Changes {
+	if opts.Metrics || opts.ContextLogs || len(opts.PromQL) > 0 || len(opts.Measures) > 0 || opts.Topology || opts.Changes {
 		// Each resource says whether it was looked up, so that one left out (by the cap, the span_* filters, application=, or
 		// for naming neither a service nor a pod) is not taken for one that was searched and had nothing.
 		in := make(map[*Resource]bool, len(looked))

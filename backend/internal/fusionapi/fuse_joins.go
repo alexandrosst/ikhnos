@@ -6,7 +6,7 @@ import "slices"
 
 // FusedReads is how many store reads one fused read is charged for a caller with Scope s, by what it asks for (opts)
 // and may read, as the joins below make them: the trace (Tempo), then one Loki read for each of logs, context_logs and
-// system_logs, one Prometheus read for metrics and one for each of its own queries (promql). The topology and the
+// system_logs, one Prometheus read for metrics, one for each of its own queries (promql) and one for each group of measures. The topology and the
 // changes are ikhnos' own and read no store. It counts what is asked, not what the trace turns out to need (a resource's
 // own reads after the joint one, a query once per resource), so that the charge is known before the trace is read: it is
 // the least the read makes, and the server bounds the charge (chargeReads) all the same. What the caller may not read
@@ -24,8 +24,8 @@ func FusedReads(s Scope, opts FuseOptions) int {
 		if opts.Metrics {
 			n++
 		}
-		if !s.AppLimited { // (refused before any read, see checkFilters)
-			n += len(opts.PromQL)
+		if !s.AppLimited { // (refused before any read, see checkFilters; the measures are not read for such a caller)
+			n += len(opts.PromQL) + len(opts.Measures)
 		}
 	}
 	return n

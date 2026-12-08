@@ -653,6 +653,13 @@ export interface ClusterLinks {
   authSecret: string
 }
 
+export interface ClusterMeasures {
+  cluster: string
+  clusterName?: string
+  resources: string[]
+  measures: Measure[]
+}
+
 export interface ClusterMesh {
   kind: string
   mode: string
@@ -1281,6 +1288,7 @@ export interface Fused {
   metricsStepSeconds?: number
   promqlWindow?: ReadWindow
   promqlStepSeconds?: number
+  measures?: FusedMeasures
   context?: FusedContext
   warnings?: string[]
 }
@@ -1297,6 +1305,19 @@ export interface FusedLogs {
   unmatched?: LogEntry[]
   truncated?: boolean
   onFilteredSpans?: number
+}
+
+export interface FusedMeasures {
+  groups: string[]
+  stepSeconds: number
+  rateWindow: string
+  pods?: PodMeasures[]
+  workloads?: WorkloadMeasures[]
+  nodes?: NodeMeasures[]
+  clusters?: ClusterMeasures[]
+  links?: LinkMeasures[]
+  missing?: MissingMeasure[]
+  skipped?: Record<string, string>
 }
 
 export interface FusionComponent {
@@ -1657,6 +1678,15 @@ export interface LinkDoc {
 
 export type LinkKind = 'overlay' | 'subnet'
 
+export interface LinkMeasures {
+  a: string
+  aName?: string
+  b: string
+  bName?: string
+  calls: number
+  measures: Measure[]
+}
+
 export interface LinkNote {
   cluster: string
   peer?: string
@@ -1799,6 +1829,25 @@ export interface MailConfigDoc {
 
 export type ManagedBy = 'helm' | 'argo' | 'flux' | 'kustomize' | 'operator' | 'kubectl' | 'unknown'
 
+export interface Measure {
+  id: string
+  label: string
+  unit: string
+  dashboard?: string
+  query: string
+  series: MeasureSeries[]
+}
+
+export interface MeasureSeries {
+  labels?: Record<string, string>
+  atTrace?: number
+  min?: number
+  max?: number
+  avg?: number
+  last?: number
+  points?: number[][]
+}
+
 export interface MemberDoc {
   id: string
   username: string
@@ -1860,6 +1909,12 @@ export interface MetricSeriesDoc {
   to: string
   truncated: boolean
   warnings?: string[]
+}
+
+export interface MissingMeasure {
+  id: string
+  group: string
+  needs: string
 }
 
 export type Modality = 'metrics' | 'logs' | 'traces' | 'unreadable'
@@ -1977,6 +2032,14 @@ export interface Node {
   snatExhaustion?: number
   cpuFreqChangeCount?: number
   thermalTripCount?: number
+}
+
+export interface NodeMeasures {
+  cluster?: string
+  clusterName?: string
+  node: string
+  resources: string[]
+  measures: Measure[]
 }
 
 export type NodeRole = 'control-plane' | 'worker'
@@ -2208,6 +2271,15 @@ export interface Pod {
 }
 
 export type PodDirection = 'out' | 'in'
+
+export interface PodMeasures {
+  cluster?: string
+  clusterName?: string
+  namespace?: string
+  pod: string
+  resources: string[]
+  measures: Measure[]
+}
 
 export interface PodPeer {
   peer: string
@@ -3337,6 +3409,16 @@ export interface WorkloadDoc {
   rollingOut?: boolean
   notReadySeconds?: number
   features?: string
+}
+
+export interface WorkloadMeasures {
+  cluster?: string
+  clusterName?: string
+  namespace?: string
+  kind: string
+  name: string
+  resources: string[]
+  measures: Measure[]
 }
 
 export interface WorkspaceAtDoc {

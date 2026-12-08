@@ -2,6 +2,7 @@ package fusionapi
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,13 +38,14 @@ const (
 	ParamChangesBefore    = "changes_before"
 	ParamMaxChanges       = "max_changes"
 	ParamShape            = "shape"
+	ParamMeasures         = "measures"
 )
 
 // FuseParamNames lists every parameter ParseFuseParams reads (the API description and its tests use it).
 var FuseParamNames = []string{ParamFused, ParamInclude, ParamPad, ParamSpanPad, ParamMetric, ParamMetricScope, ParamMaxLogs,
 	ParamMaxContextLogs, ParamMaxSystemLogs, ParamMaxSeries, ParamPoints, ParamSystemNamespaces, ParamLogSeverity, ParamLogContains,
 	ParamOmit, ParamSpanService, ParamSpanStatus, ParamSpanMinDuration, ParamPromQL, ParamPromQLSpans, ParamPromQLStep, ParamPromQLPad,
-	ParamPromQLServices, ParamPromQLAsWritten, ParamChangesBefore, ParamMaxChanges, ParamShape}
+	ParamPromQLServices, ParamPromQLAsWritten, ParamChangesBefore, ParamMaxChanges, ParamShape, ParamMeasures}
 
 // The shapes a fused read takes (shape=). Full is every span with its own copy of where it ran, as a plain trace read gives it;
 // compact gives where it ran once, on the resource the span's resource key names.
@@ -60,6 +62,7 @@ const (
 	IncludeMetrics     = "metrics"
 	IncludeTopology    = "topology"
 	IncludeChanges     = "changes"
+	IncludeMeasures    = "measures"
 	IncludeAll         = "all"
 	IncludeNone        = "none"
 )
@@ -91,7 +94,7 @@ func ParseBool(name, v string, def bool) (bool, error) {
 }
 
 // ParseFuseParams reads what a fused read is asked for. fused says whether the caller wants one at all: fused=true, an
-// include list, or a promql query. fused=true alone means include=logs,metrics.
+// include list, a promql query or measures. fused=true alone means include=logs,metrics.
 func ParseFuseParams(q url.Values) (opts FuseOptions, fused bool, err error) {
 	explicit := q.Has(ParamFused)
 	fusedFlag, err := ParseBool(ParamFused, q.Get(ParamFused), false)
@@ -99,10 +102,10 @@ func ParseFuseParams(q url.Values) (opts FuseOptions, fused bool, err error) {
 		return opts, false, err
 	}
 	include := splitList(q.Get(ParamInclude))
-	asked := len(include) > 0 || hasPromQL(q)
+	asked := len(include) > 0 || hasPromQL(q) || hasMeasures(q)
 	if explicit && !fusedFlag {
 		if asked {
-			return opts, false, badRequest("include and promql only apply to a fused read; drop fused=false or them")
+			return opts, false, badRequest("include, promql and measures only apply to a fused read; drop fused=false or them")
 		}
 		return opts, false, needsFused(q)
 	}
@@ -124,6 +127,9 @@ func needsFused(q url.Values) error {
 	return nil
 }
 
+// hasMeasures is whether measures= names any group.
+func hasMeasures(q url.Values) bool { return len(splitList(q.Get(ParamMeasures))) > 0 }
+
 func hasPromQL(q url.Values) bool {
 	for _, v := range q[ParamPromQL] {
 		if strings.TrimSpace(v) != "" {
@@ -137,9 +143,10 @@ func hasPromQL(q url.Values) bool {
 // No include list means logs and metrics; include=none means neither, only the trace shaped by the other options.
 func ParseFuseOptions(q url.Values) (opts FuseOptions, err error) {
 	include := splitList(q.Get(ParamInclude))
-	if len(include) == 0 && !hasPromQL(q) { // asking for nothing but your own queries gets just them
+	if len(include) == 0 && !hasPromQL(q) && !hasMeasures(q) { // asking for nothing but your own queries, or measures, gets just them
 		include = []string{IncludeLogs, IncludeMetrics}
 	}
+	measures := false
 	for _, in := range include {
 		switch in {
 		case IncludeNone:
@@ -155,12 +162,23 @@ func ParseFuseOptions(q url.Values) (opts FuseOptions, err error) {
 			opts.Topology = true
 		case IncludeChanges:
 			opts.Changes = true
+		case IncludeMeasures:
+			measures = true
 		case IncludeAll:
 			opts.Logs, opts.ContextLogs, opts.SystemLogs, opts.Metrics = true, true, true, true
-			opts.Topology, opts.Changes = true, true
+			opts.Topology, opts.Changes, measures = true, true, true
 		default:
-			return opts, badRequest("include takes logs, context_logs, system_logs, metrics, topology, changes, all or none")
+			return opts, badRequest("include takes logs, context_logs, system_logs, metrics, topology, changes, measures, all or none")
 		}
+	}
+	// measures= picks the groups, and asks for them with or without include=measures; include=measures alone is every group.
+	// An empty list (a batch body's []) is read as one left out, as every list option is.
+	if hasMeasures(q) {
+		if opts.Measures, err = ParseMeasureGroups(q.Get(ParamMeasures)); err != nil {
+			return opts, err
+		}
+	} else if measures {
+		opts.Measures = slices.Clone(MeasureGroups)
 	}
 	if opts.Pad, err = padParam(q, ParamPad); err != nil {
 		return opts, err

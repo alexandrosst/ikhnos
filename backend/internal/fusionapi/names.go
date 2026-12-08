@@ -124,6 +124,9 @@ func fusedContext(f *Fused, s Scope, n *Names) *FusedContext {
 // nameFused puts the names on a finished fused read: each resource its cluster's, and the answer its context.
 func nameFused(f *Fused, s Scope, n *Names) {
 	f.Trace.NameClusters(s, n)
+	if f.Measures != nil {
+		f.Measures.name(s, n)
+	}
 	f.Context = fusedContext(f, s, n)
 	if n != nil && n.Unavailable && !slices.Contains(f.Warnings, namesUnavailable) {
 		f.Warnings = append(f.Warnings, namesUnavailable)
