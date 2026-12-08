@@ -45,6 +45,7 @@ const (
 	needUsage      = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
 	needState      = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
 	needUsageState = needUsage + ", and " + needState
+	needVolumes    = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
 	needFlows      = "the agent's telemetry.clusterLinks metrics (with flowObserver), and the pair turned on in ikhnos"
 	needProbe      = "the agent's telemetry.clusterLinks.probe, and the pair turned on in ikhnos"
 	needCapacity   = "the agent's telemetry.clusterLinks.probe.capacity (throughput tests), and the pair asking for them in ikhnos"
@@ -73,22 +74,28 @@ var measureDefs = []measureDef{
 	// What the pod each resource ran in did.
 	{"pod.cpu", "CPU in use", unitCores, MeasurePod, "Namespaces and workloads › CPU by pod", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_cpu_usage{SEL})`},
-	{"pod.cpu_of_limit", "CPU in use, share of its containers' limits", unitPercent, MeasurePod, "", needUsageState,
+	{"pod.cpu_of_request", "CPU in use, share of what its containers request (of those that set a request)", unitPercent, MeasurePod, "", needUsageState,
+		`100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_cpu_usage{SEL}) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_cpu_request{SEL})`},
+	{"pod.cpu_of_limit", "CPU in use, share of its containers' limits (of those that set a limit)", unitPercent, MeasurePod, "", needUsageState,
 		`100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_cpu_usage{SEL}) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_cpu_limit{SEL})`},
 	{"pod.memory", "Memory in use (working set)", unitBytes, MeasurePod, "Namespaces and workloads › Memory by pod", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_memory_working_set_bytes{SEL})`},
-	{"pod.memory_of_limit", "Memory in use, share of its containers' limits", unitPercent, MeasurePod, "", needUsageState,
+	{"pod.memory_of_limit", "Memory in use, share of its containers' limits (of those that set a limit)", unitPercent, MeasurePod, "", needUsageState,
 		`100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_memory_working_set_bytes{SEL}) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_memory_limit_bytes{SEL})`},
 	{"pod.network", "Network traffic, by direction", unitBytesPerSec, MeasurePod, "Namespaces and workloads › Network by pod", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, direction) (rate(k8s_pod_network_io_bytes_total{SEL}[RATE]))`},
 	{"pod.network_errors", "Network errors, by direction", unitPerSec, MeasurePod, "", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, direction) (rate(k8s_pod_network_errors_total{SEL}[RATE]))`},
+	{"pod.restarts_window", "Container restarts since the start of the window read (the trace padded by pad): last is the whole window", unitCount, MeasurePod, "", needState,
+		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_restarts{SEL}) - sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_restarts{SEL} @ START)`},
 	{"pod.restarts", "Container restarts in the last hour", unitCount, MeasurePod, "Namespaces and workloads › Restarts in the last hour", needState,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (increase(k8s_container_restarts{SEL}[1h]))`},
 	{"pod.phase", "Phase: 1 pending, 2 running, 3 succeeded, 4 failed, 5 unknown", unitState, MeasurePod, "Clusters and nodes › Pods by phase", needState,
 		`max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{SEL})`},
 	{"pod.containers_not_ready", "Containers not ready", unitCount, MeasurePod, "", needState,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (1 - k8s_container_ready{SEL})`},
+	{"pod.volume_used", "Volume space used, share of capacity, by PersistentVolumeClaim", unitPercent, MeasurePod, "", needVolumes,
+		`100 * (1 - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_persistentvolumeclaim_name) (k8s_volume_available_bytes{SEL, k8s_persistentvolumeclaim_name!=""}) / max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_persistentvolumeclaim_name) (k8s_volume_capacity_bytes{SEL, k8s_persistentvolumeclaim_name!=""}))`},
 
 	// The workload (Deployment, StatefulSet or DaemonSet) the pod belongs to, all of its pods.
 	{"workload.available", "Replicas available", unitCount, MeasureWorkload, "Namespaces and workloads › Replicas: available and desired", needState,
@@ -156,6 +163,8 @@ var measureDefs = []measureDef{
 		`max by (cluster, peer, direction) (ikhnos_link_probe_delay_variation_seconds{SEL, stat="median"})`},
 	{"link.connect_time", "TCP connect time, mean", unitSeconds, MeasureLinks, "Cluster links › TCP connect time, mean", needProbe,
 		`sum by (cluster, peer) (rate(ikhnos_link_tcp_connect_seconds_sum{SEL}[RATE])) / sum by (cluster, peer) (rate(ikhnos_link_tcp_connect_seconds_count{SEL}[RATE]))`},
+	{"link.connect_time_p50", "TCP connect time, median", unitSeconds, MeasureLinks, "Cluster links › TCP connect time, p50 / p95 / p99", needProbe,
+		`histogram_quantile(0.5, sum by (cluster, peer, le) (rate(ikhnos_link_tcp_connect_seconds_bucket{SEL}[RATE])))`},
 	{"link.connect_time_p95", "TCP connect time, 95th percentile", unitSeconds, MeasureLinks, "Cluster links › TCP connect time, p50 / p95 / p99", needProbe,
 		`histogram_quantile(0.95, sum by (cluster, peer, le) (rate(ikhnos_link_tcp_connect_seconds_bucket{SEL}[RATE])))`},
 	{"link.connect_failure_ratio", "TCP connect failures, share of attempts", unitRatio, MeasureLinks, "Cluster links › TCP connect failure ratio", needProbe,
@@ -172,6 +181,8 @@ var measureDefs = []measureDef{
 		`sum by (cluster, peer) (rate(ikhnos_link_connections_total{SEL}[RATE]))`},
 	{"link.retransmit_ratio", "Retransmits, share of segments sent", unitRatio, MeasureLinks, "Cluster links › Retransmit ratio", needFlows,
 		`sum by (cluster, peer) (rate(ikhnos_link_retransmits_total{SEL}[RATE])) / sum by (cluster, peer) (rate(ikhnos_link_segments_sent_total{SEL}[RATE]))`},
+	{"link.connection_failures", "Failed connections of real traffic in the rate window, by reason", unitCount, MeasureLinks, "Cluster links › Connection failures by reason", needFlows,
+		`sum by (cluster, peer, reason) (increase(ikhnos_link_connection_failures_total{SEL}[RATE]))`},
 	{"link.receive_drops", "Receive-side drops", unitPerSec, MeasureLinks, "Cluster links › Receive-side drops per second", needFlows,
 		`sum by (cluster, peer) (rate(ikhnos_link_receive_drops_total{SEL}[RATE]))`},
 	{"link.path_mtu", "Path MTU", unitBytes, MeasureLinks, "Cluster links › Path MTU", needProbe,
@@ -219,9 +230,13 @@ func measureWorkload(r *Resource) (kind int, name string, ok bool) {
 	return 0, "", false
 }
 
+// measureTimes are what a measure's PromQL says of time: the window of its rates ({RATE}, such as 120s) and the start of the
+// window read, in unix seconds ({START}, for a figure counted from then).
+type measureTimes struct{ rate, start string }
+
 // exprFor is a measure's PromQL for one kind of workload (kind is ignored outside the workload group), with sel as its
-// matchers and rate as its rate window. ok is false where the kind has no metric for the measure.
-func (d measureDef) exprFor(kind int, sel, rate string) (string, bool) {
+// matchers and t its times. ok is false where the kind has no metric for the measure.
+func (d measureDef) exprFor(kind int, sel string, t measureTimes) (string, bool) {
 	e := d.expr
 	if i := strings.Index(e, "{M:"); i >= 0 {
 		j := strings.IndexByte(e[i:], '}') + i
@@ -234,7 +249,8 @@ func (d measureDef) exprFor(kind int, sel, rate string) (string, bool) {
 	if d.group == MeasureWorkload {
 		e = strings.ReplaceAll(e, "{W}", workloadKinds[kind].label)
 	}
-	e = strings.ReplaceAll(e, "[RATE]", "["+rate+"]")
+	e = strings.ReplaceAll(e, "[RATE]", "["+t.rate+"]")
+	e = strings.ReplaceAll(e, "@ START", "@ "+t.start)
 	// A selector of its own ({SEL}) or one with matchers of the measure's own after it ({SEL, stat="median"}).
 	e = strings.ReplaceAll(e, "{SEL, ", "{"+sel+", ")
 	e = strings.ReplaceAll(e, "{SEL}", "{"+sel+"}")
@@ -276,6 +292,9 @@ type MeasureInfo struct {
 	Queries                                  []string
 }
 
+// exampleTimes are the times of MeasureCatalogue's queries.
+var exampleTimes = measureTimes{rate: "2m", start: "1790000000"}
+
 // MeasureCatalogue is every measure, in the answer's order, with its PromQL for an example place of its group.
 func MeasureCatalogue() []MeasureInfo {
 	example := map[string]string{
@@ -292,7 +311,7 @@ func MeasureCatalogue() []MeasureInfo {
 			if d.group == MeasureWorkload {
 				sel = `ikhnos_cluster_id="cl-1", k8s_namespace_name="shop", ` + k.label + `="cart"`
 			}
-			if e, ok := d.exprFor(kind, sel, "2m"); ok {
+			if e, ok := d.exprFor(kind, sel, exampleTimes); ok {
 				mi.Queries = append(mi.Queries, e)
 			}
 			if d.group != MeasureWorkload {

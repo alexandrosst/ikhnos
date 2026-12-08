@@ -657,6 +657,7 @@ export interface ClusterMeasures {
   cluster: string
   clusterName?: string
   resources: string[]
+  spanTime?: ReadWindow
   measures: Measure[]
 }
 
@@ -1684,6 +1685,7 @@ export interface LinkMeasures {
   b: string
   bName?: string
   calls: number
+  spanTime?: ReadWindow
   measures: Measure[]
 }
 
@@ -1840,7 +1842,7 @@ export interface Measure {
 
 export interface MeasureSeries {
   labels?: Record<string, string>
-  atTrace?: number
+  atSpans?: number
   min?: number
   max?: number
   avg?: number
@@ -2039,6 +2041,7 @@ export interface NodeMeasures {
   clusterName?: string
   node: string
   resources: string[]
+  spanTime?: ReadWindow
   measures: Measure[]
 }
 
@@ -2278,6 +2281,7 @@ export interface PodMeasures {
   namespace?: string
   pod: string
   resources: string[]
+  spanTime?: ReadWindow
   measures: Measure[]
 }
 
@@ -3418,6 +3422,7 @@ export interface WorkloadMeasures {
   kind: string
   name: string
   resources: string[]
+  spanTime?: ReadWindow
   measures: Measure[]
 }
 

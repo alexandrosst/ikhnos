@@ -42,9 +42,10 @@ type MeasureSeries struct {
 	// Labels are those that tell the measure's series for the place apart (direction, dscp); for a link, also which cluster
 	// measured it towards which (cluster, peer). Absent when the place has one series.
 	Labels map[string]string `json:"labels,omitempty"`
-	// AtTrace is the value at the point nearest the middle of the trace. Min, Max, Avg and Last summarise the points over
-	// the window. All are absent when the series has no point (never zero for nothing).
-	AtTrace *float64 `json:"atTrace,omitempty"`
+	// AtSpans is the value at the point nearest the middle of the place's spanTime: when the trace was there, which in a
+	// long or asynchronous trace is not the middle of the trace. Min, Max, Avg and Last summarise the points over the window.
+	// All are absent when the series has no point (never zero for nothing).
+	AtSpans *float64 `json:"atSpans,omitempty"`
 	Min     *float64 `json:"min,omitempty"`
 	Max     *float64 `json:"max,omitempty"`
 	Avg     *float64 `json:"avg,omitempty"`
@@ -74,51 +75,58 @@ type FusedMeasures struct {
 
 // PodMeasures are the measures of a pod the trace ran in. Resources are the keys of the trace's resources in it.
 type PodMeasures struct {
-	Cluster     string    `json:"cluster,omitempty"`
-	ClusterName string    `json:"clusterName,omitempty"`
-	Namespace   string    `json:"namespace,omitempty"`
-	Pod         string    `json:"pod"`
-	Resources   []string  `json:"resources"`
-	Measures    []Measure `json:"measures"`
+	Cluster     string   `json:"cluster,omitempty"`
+	ClusterName string   `json:"clusterName,omitempty"`
+	Namespace   string   `json:"namespace,omitempty"`
+	Pod         string   `json:"pod"`
+	Resources   []string `json:"resources"`
+	// SpanTime is from the first start to the last end of the trace's spans that ran here.
+	SpanTime *ReadWindow `json:"spanTime,omitempty"`
+	Measures []Measure   `json:"measures"`
 }
 
 // WorkloadMeasures are the measures of the workload (all of its pods) a pod of the trace belongs to.
 type WorkloadMeasures struct {
-	Cluster     string    `json:"cluster,omitempty"`
-	ClusterName string    `json:"clusterName,omitempty"`
-	Namespace   string    `json:"namespace,omitempty"`
-	Kind        string    `json:"kind"` // Deployment, StatefulSet or DaemonSet
-	Name        string    `json:"name"`
-	Resources   []string  `json:"resources"`
-	Measures    []Measure `json:"measures"`
+	Cluster     string      `json:"cluster,omitempty"`
+	ClusterName string      `json:"clusterName,omitempty"`
+	Namespace   string      `json:"namespace,omitempty"`
+	Kind        string      `json:"kind"` // Deployment, StatefulSet or DaemonSet
+	Name        string      `json:"name"`
+	Resources   []string    `json:"resources"`
+	SpanTime    *ReadWindow `json:"spanTime,omitempty"`
+	Measures    []Measure   `json:"measures"`
 }
 
 // NodeMeasures are the measures of a node the trace's pods ran on.
 type NodeMeasures struct {
-	Cluster     string    `json:"cluster,omitempty"`
-	ClusterName string    `json:"clusterName,omitempty"`
-	Node        string    `json:"node"`
-	Resources   []string  `json:"resources"`
-	Measures    []Measure `json:"measures"`
+	Cluster     string      `json:"cluster,omitempty"`
+	ClusterName string      `json:"clusterName,omitempty"`
+	Node        string      `json:"node"`
+	Resources   []string    `json:"resources"`
+	SpanTime    *ReadWindow `json:"spanTime,omitempty"`
+	Measures    []Measure   `json:"measures"`
 }
 
 // ClusterMeasures are the measures of a cluster the trace ran in, as a whole.
 type ClusterMeasures struct {
-	Cluster     string    `json:"cluster"`
-	ClusterName string    `json:"clusterName,omitempty"`
-	Resources   []string  `json:"resources"`
-	Measures    []Measure `json:"measures"`
+	Cluster     string      `json:"cluster"`
+	ClusterName string      `json:"clusterName,omitempty"`
+	Resources   []string    `json:"resources"`
+	SpanTime    *ReadWindow `json:"spanTime,omitempty"`
+	Measures    []Measure   `json:"measures"`
 }
 
 // LinkMeasures are the measures of the link between two clusters that calls of the trace crossed. A sorts before B; Calls
-// is how many of the trace's calls (a span whose parent ran in the other cluster) crossed it, either way.
+// is how many of the trace's calls (a span whose parent ran in the other cluster) crossed it, either way, and SpanTime
+// from the first start to the last end of those calls (the parent spans that made them).
 type LinkMeasures struct {
-	A        string    `json:"a"`
-	AName    string    `json:"aName,omitempty"`
-	B        string    `json:"b"`
-	BName    string    `json:"bName,omitempty"`
-	Calls    int       `json:"calls"`
-	Measures []Measure `json:"measures"`
+	A        string      `json:"a"`
+	AName    string      `json:"aName,omitempty"`
+	B        string      `json:"b"`
+	BName    string      `json:"bName,omitempty"`
+	Calls    int         `json:"calls"`
+	SpanTime *ReadWindow `json:"spanTime,omitempty"`
+	Measures []Measure   `json:"measures"`
 }
 
 // MissingMeasure is a measure that was read and had nothing for any place of the trace.
@@ -139,6 +147,43 @@ type mplace struct {
 	kind      int
 	calls     int
 	measures  []Measure
+	// from and to are when the trace was here: the first start and the last end of its spans here (a link's, of the calls
+	// that crossed it). Zero when none of them says when it ran.
+	from, to time.Time
+}
+
+// during widens the place's time to cover a span's.
+func (p *mplace) during(sp *Span) {
+	if sp.Start.IsZero() {
+		return
+	}
+	if p.from.IsZero() || sp.Start.Before(p.from) {
+		p.from = sp.Start
+	}
+	end := sp.End
+	if end.Before(sp.Start) {
+		end = sp.Start
+	}
+	if end.After(p.to) {
+		p.to = end
+	}
+}
+
+// spanTime is the place's time for the answer, nil when it has none.
+func (p *mplace) spanTime() *ReadWindow {
+	if p.from.IsZero() {
+		return nil
+	}
+	return &ReadWindow{From: p.from, To: p.to}
+}
+
+// middle is the unix time a place's values are taken at: the middle of its time, or of the trace's when it has none.
+func (p *mplace) middle(tr *Trace) float64 {
+	from, to := p.from, p.to
+	if from.IsZero() {
+		from, to = tr.Start, tr.End
+	}
+	return float64(from.UnixNano()+to.Sub(from).Nanoseconds()/2) / 1e9
 }
 
 func (p *mplace) id() string { return labelKey(p.keys) }
@@ -190,7 +235,9 @@ func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
 			if b < a {
 				a, b = b, a
 			}
-			add(map[string]string{lblLinkCluster: a, lblLinkPeer: b}, "", 0).calls++
+			p := add(map[string]string{lblLinkCluster: a, lblLinkPeer: b}, "", 0)
+			p.calls++
+			p.during(parent)
 		}
 	default:
 		for _, r := range looked {
@@ -211,6 +258,19 @@ func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
 				if r.Cluster != "" {
 					add(map[string]string{lblCluster: r.Cluster}, r.Key, 0)
 				}
+			}
+		}
+	}
+	if group != MeasureLinks {
+		byRes := map[string][]*mplace{}
+		for _, p := range order {
+			for _, k := range p.resources {
+				byRes[k] = append(byRes[k], p)
+			}
+		}
+		for _, sp := range tr.Spans {
+			for _, p := range byRes[sp.Resource] {
+				p.during(sp)
 			}
 		}
 	}
@@ -283,7 +343,7 @@ func (p *mplace) owns(group string, ls map[string]string) bool {
 
 // measureSeries is a series as a measure gives it: the labels that say which place it is about dropped (but for a link's,
 // which say which way it was measured, and those the place does not know), and its value at the trace.
-func measureSeries(group string, p *mplace, m MetricSeries, mid float64) MeasureSeries {
+func measureSeries(group string, p *mplace, m MetricSeries, at float64) MeasureSeries {
 	out := MeasureSeries{Min: m.Min, Max: m.Max, Avg: m.Avg, Last: m.Last, Points: m.Points}
 	for k, v := range m.Labels {
 		if group != MeasureLinks && p.keys[k] != "" {
@@ -296,10 +356,10 @@ func measureSeries(group string, p *mplace, m MetricSeries, mid float64) Measure
 	}
 	best := math.Inf(1)
 	for _, pt := range m.Points {
-		if d := math.Abs(pt[0] - mid); d < best {
+		if d := math.Abs(pt[0] - at); d < best {
 			best = d
 			v := pt[1]
-			out.AtTrace = &v
+			out.AtSpans = &v
 		}
 	}
 	return out
@@ -328,8 +388,8 @@ func (r *fuseRun) measures() {
 		return
 	}
 	rate := measureRateWindow(step)
+	times := measureTimes{rate: rate, start: strconv.FormatInt(r.window.From.Unix(), 10)}
 	fm.StepSeconds, fm.RateWindow = step.Seconds(), rate
-	mid := float64(r.f.Start.UnixNano()+r.f.End.Sub(r.f.Start).Nanoseconds()/2) / 1e9
 
 	type job struct {
 		def    measureDef
@@ -379,7 +439,7 @@ func (r *fuseRun) measures() {
 						of = append(of, p)
 					}
 				}
-				if _, ok := d.exprFor(kind, "", rate); ok && len(of) > 0 {
+				if _, ok := d.exprFor(kind, "", times); ok && len(of) > 0 {
 					jobs = append(jobs, &job{def: d, kind: kind, places: of, sel: measureSelector(g, of), scope: scope})
 				}
 			}
@@ -400,10 +460,10 @@ func (r *fuseRun) measures() {
 					return
 				}
 				defer release()
-				expr, _ := j.def.exprFor(j.kind, j.sel, rate)
-				// Each place has a few series of a measure (one per direction, per dscp); the limit is far above that, and an answer
+				expr, _ := j.def.exprFor(j.kind, j.sel, times)
+				// Each place has a few series of a measure (one per direction, dscp, reason or claim); the limit is far above that, and an answer
 				// that reaches it says so.
-				j.series, j.trunc, j.err = r.c.promRange(r.ctx, j.scope, expr, r.window, step, min(len(j.places)*8, hardMaxSeries*4))
+				j.series, j.trunc, j.err = r.c.promRange(r.ctx, j.scope, expr, r.window, step, min(len(j.places)*16, hardMaxSeries*4))
 			}()
 		}
 		wg.Wait()
@@ -424,10 +484,11 @@ func (r *fuseRun) measures() {
 				truncated = append(truncated, j.def.id)
 			}
 			for _, p := range j.places {
+				at := p.middle(r.f.Trace)
 				var own []MeasureSeries
 				for _, m := range j.series {
 					if p.owns(j.def.group, m.Labels) {
-						own = append(own, measureSeries(j.def.group, p, m, mid))
+						own = append(own, measureSeries(j.def.group, p, m, at))
 					}
 				}
 				if len(own) == 0 {
@@ -435,7 +496,7 @@ func (r *fuseRun) measures() {
 				}
 				found[j.def.id] = true
 				sort.SliceStable(own, func(a, b int) bool { return labelKey(own[a].Labels) < labelKey(own[b].Labels) })
-				q, _ := j.def.exprFor(j.kind, measureSelector(j.def.group, []*mplace{p}), rate)
+				q, _ := j.def.exprFor(j.kind, measureSelector(j.def.group, []*mplace{p}), times)
 				p.measures = append(p.measures, Measure{ID: j.def.id, Label: j.def.label, Unit: j.def.unit, Dashboard: j.def.dashboard, Query: q, Series: own})
 			}
 		}
@@ -489,16 +550,16 @@ func (fm *FusedMeasures) add(group string, p *mplace) {
 	k := p.keys
 	switch group {
 	case MeasurePod:
-		fm.Pods = append(fm.Pods, PodMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Pod: k[lblPod], Resources: p.resources, Measures: p.measures})
+		fm.Pods = append(fm.Pods, PodMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Pod: k[lblPod], Resources: p.resources, SpanTime: p.spanTime(), Measures: p.measures})
 	case MeasureWorkload:
 		fm.Workloads = append(fm.Workloads, WorkloadMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Kind: workloadKindNames[p.kind],
-			Name: k[workloadKinds[p.kind].label], Resources: p.resources, Measures: p.measures})
+			Name: k[workloadKinds[p.kind].label], Resources: p.resources, SpanTime: p.spanTime(), Measures: p.measures})
 	case MeasureNode:
-		fm.Nodes = append(fm.Nodes, NodeMeasures{Cluster: k[lblCluster], Node: k[lblNode], Resources: p.resources, Measures: p.measures})
+		fm.Nodes = append(fm.Nodes, NodeMeasures{Cluster: k[lblCluster], Node: k[lblNode], Resources: p.resources, SpanTime: p.spanTime(), Measures: p.measures})
 	case MeasureCluster:
-		fm.Clusters = append(fm.Clusters, ClusterMeasures{Cluster: k[lblCluster], Resources: p.resources, Measures: p.measures})
+		fm.Clusters = append(fm.Clusters, ClusterMeasures{Cluster: k[lblCluster], Resources: p.resources, SpanTime: p.spanTime(), Measures: p.measures})
 	case MeasureLinks:
-		fm.Links = append(fm.Links, LinkMeasures{A: k[lblLinkCluster], B: k[lblLinkPeer], Calls: p.calls, Measures: p.measures})
+		fm.Links = append(fm.Links, LinkMeasures{A: k[lblLinkCluster], B: k[lblLinkPeer], Calls: p.calls, SpanTime: p.spanTime(), Measures: p.measures})
 	}
 }
 

@@ -114,7 +114,7 @@ func TestFusedMeasuresAreTheDashboardsFiguresForWhereTheTraceRan(t *testing.T) {
 	want := len(measuresOf(MeasurePod)) + len(measuresOf(MeasureNode)) + len(measuresOf(MeasureCluster)) + len(measuresOf(MeasureLinks))
 	for _, d := range measuresOf(MeasureWorkload) {
 		for kind := range 2 { // a Deployment and a StatefulSet
-			if _, ok := d.exprFor(kind, "", "1m"); ok {
+			if _, ok := d.exprFor(kind, "", exampleTimes); ok {
 				want++
 			}
 		}
@@ -137,6 +137,9 @@ func TestFusedMeasuresAreTheDashboardsFiguresForWhereTheTraceRan(t *testing.T) {
 		t.Fatalf("pods: %+v", fm.Pods)
 	}
 	cart := fm.Pods[0]
+	if st := cart.SpanTime; st == nil || !st.From.Equal(time.Date(2026, 10, 5, 11, 30, 0, 0, time.UTC)) || st.To.Sub(st.From) != 90*time.Millisecond {
+		t.Errorf("cart's pod ran its spans %+v", cart.SpanTime)
+	}
 	if len(cart.Resources) != 1 || len(cart.Measures) != 2 || cart.Measures[0].ID != "pod.cpu" || cart.Measures[1].ID != "pod.network" {
 		t.Fatalf("cart's pod: %+v", cart)
 	}
@@ -145,7 +148,7 @@ func TestFusedMeasuresAreTheDashboardsFiguresForWhereTheTraceRan(t *testing.T) {
 		cpu.Unit != unitCores || cpu.Dashboard != "Namespaces and workloads › CPU by pod" {
 		t.Errorf("cart's CPU: %+v", cpu)
 	}
-	if len(cpu.Series) != 1 || cpu.Series[0].Labels != nil || cpu.Series[0].AtTrace == nil || *cpu.Series[0].AtTrace != 0.4 || *cpu.Series[0].Max != 0.4 {
+	if len(cpu.Series) != 1 || cpu.Series[0].Labels != nil || cpu.Series[0].AtSpans == nil || *cpu.Series[0].AtSpans != 0.4 || *cpu.Series[0].Max != 0.4 {
 		t.Errorf("cart's CPU series: %+v", cpu.Series)
 	}
 	if net := cart.Measures[1]; len(net.Series) != 2 || net.Series[0].Labels["direction"] != "receive" || len(net.Series[0].Labels) != 1 {
@@ -256,6 +259,39 @@ func TestFusedMeasuresFollowTheToken(t *testing.T) {
 	}
 }
 
+// A place's value is taken when the trace was there: in an asynchronous trace whose consumer ran ten minutes after the
+// producer, each pod's figure is the one of its own spans' time, not of the middle of the trace, when neither ran. A link's is
+// the time of the calls that crossed it.
+func TestAPlacesValueIsTakenWhenTheTraceWasThere(t *testing.T) {
+	t0 := time.Date(2026, 10, 5, 11, 30, 0, 0, time.UTC)
+	prod := &Resource{Key: "r1", Pod: "producer-1", Namespace: "shop", Cluster: "cl-1"}
+	cons := &Resource{Key: "r2", Pod: "consumer-1", Namespace: "shop", Cluster: "cl-2"}
+	tr := &Trace{Start: t0, End: t0.Add(10*time.Minute + time.Second), Resources: []*Resource{prod, cons}, Spans: []*Span{
+		{SpanID: "a", Resource: "r1", Start: t0, End: t0.Add(200 * time.Millisecond)},
+		{SpanID: "b", ParentSpanID: "a", Resource: "r2", Start: t0.Add(10 * time.Minute), End: t0.Add(10*time.Minute + time.Second)},
+	}}
+	pods := measurePlaces(MeasurePod, tr, tr.Resources)
+	if len(pods) != 2 || pods[0].keys[lblPod] != "producer-1" || !pods[0].from.Equal(t0) || !pods[1].from.Equal(t0.Add(10*time.Minute)) {
+		t.Fatalf("pods: %+v %+v", pods[0], pods[1])
+	}
+	at := func(s float64) Point { return Point{float64(t0.Unix()) + s, s} } // a point's value is its offset in seconds
+	m := MetricSeries{Points: []Point{at(0), at(300), at(600)}}
+	if v := *measureSeries(MeasurePod, pods[0], m, pods[0].middle(tr)).AtSpans; v != 0 {
+		t.Errorf("the producer's value is the one at %vs", v)
+	}
+	if v := *measureSeries(MeasurePod, pods[1], m, pods[1].middle(tr)).AtSpans; v != 600 {
+		t.Errorf("the consumer's value is the one at %vs", v)
+	}
+	links := measurePlaces(MeasureLinks, tr, tr.Resources)
+	if len(links) != 1 || links[0].calls != 1 || !links[0].from.Equal(t0) || links[0].spanTime() == nil {
+		t.Errorf("the link: %+v", links)
+	}
+	// A place none of whose spans says when it ran is taken at the middle of the trace.
+	if mid := (&mplace{}).middle(tr); mid != float64(t0.Unix())+300.5 {
+		t.Errorf("no time of its own: %v", mid)
+	}
+}
+
 func TestMeasuresParams(t *testing.T) {
 	for _, c := range []struct {
 		q    url.Values
@@ -340,12 +376,12 @@ func TestEveryMeasureReadsWhatItsDashboardPanelReads(t *testing.T) {
 		}
 		read := 0
 		for kind := range workloadKinds {
-			e, ok := d.exprFor(kind, `x="y"`, "2m")
+			e, ok := d.exprFor(kind, `x="y"`, exampleTimes)
 			if !ok {
 				continue
 			}
 			read++
-			if strings.ContainsAny(e, "{}") && strings.Contains(e, "SEL") || strings.Contains(e, "RATE") || strings.Contains(e, "{W}") || strings.Contains(e, "{M:") {
+			if strings.ContainsAny(e, "{}") && strings.Contains(e, "SEL") || strings.Contains(e, "RATE") || strings.Contains(e, "START") || strings.Contains(e, "{W}") || strings.Contains(e, "{M:") {
 				t.Errorf("%s: a placeholder left in %s", d.id, e)
 			}
 			if _, err := parser.ParseExpr(e); err != nil {
@@ -366,7 +402,7 @@ func TestEveryMeasureReadsWhatItsDashboardPanelReads(t *testing.T) {
 			t.Errorf("%s: no panel %q", d.id, d.dashboard)
 			continue
 		}
-		e, _ := d.exprFor(0, `x="y"`, "2m") // a workload measure's panel shows Deployments
+		e, _ := d.exprFor(0, `x="y"`, exampleTimes) // a workload measure's panel shows Deployments
 		for _, name := range uniqueInOrder(metric.FindAllString(e, -1)) {
 			if labels[name] || name == "ikhnos_cluster_id" {
 				continue
