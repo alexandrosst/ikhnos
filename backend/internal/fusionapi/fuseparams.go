@@ -39,13 +39,14 @@ const (
 	ParamMaxChanges       = "max_changes"
 	ParamShape            = "shape"
 	ParamMeasures         = "measures"
+	ParamMaxK8sEvents     = "max_k8s_events"
 )
 
 // FuseParamNames lists every parameter ParseFuseParams reads (the API description and its tests use it).
 var FuseParamNames = []string{ParamFused, ParamInclude, ParamPad, ParamSpanPad, ParamMetric, ParamMetricScope, ParamMaxLogs,
 	ParamMaxContextLogs, ParamMaxSystemLogs, ParamMaxSeries, ParamPoints, ParamSystemNamespaces, ParamLogSeverity, ParamLogContains,
 	ParamOmit, ParamSpanService, ParamSpanStatus, ParamSpanMinDuration, ParamPromQL, ParamPromQLSpans, ParamPromQLStep, ParamPromQLPad,
-	ParamPromQLServices, ParamPromQLAsWritten, ParamChangesBefore, ParamMaxChanges, ParamShape, ParamMeasures}
+	ParamPromQLServices, ParamPromQLAsWritten, ParamChangesBefore, ParamMaxChanges, ParamShape, ParamMeasures, ParamMaxK8sEvents}
 
 // The shapes a fused read takes (shape=). Full is every span with its own copy of where it ran, as a plain trace read gives it;
 // compact gives where it ran once, on the resource the span's resource key names.
@@ -63,6 +64,7 @@ const (
 	IncludeTopology    = "topology"
 	IncludeChanges     = "changes"
 	IncludeMeasures    = "measures"
+	IncludeK8sEvents   = "k8s_events"
 	IncludeAll         = "all"
 	IncludeNone        = "none"
 )
@@ -164,11 +166,13 @@ func ParseFuseOptions(q url.Values) (opts FuseOptions, err error) {
 			opts.Changes = true
 		case IncludeMeasures:
 			measures = true
+		case IncludeK8sEvents:
+			opts.K8sEvents = true
 		case IncludeAll:
 			opts.Logs, opts.ContextLogs, opts.SystemLogs, opts.Metrics = true, true, true, true
-			opts.Topology, opts.Changes, measures = true, true, true
+			opts.Topology, opts.Changes, measures, opts.K8sEvents = true, true, true, true
 		default:
-			return opts, badRequest("include takes logs, context_logs, system_logs, metrics, topology, changes, measures, all or none")
+			return opts, badRequest("include takes logs, context_logs, system_logs, k8s_events, metrics, topology, changes, measures, all or none")
 		}
 	}
 	// measures= picks the groups, and asks for them with or without include=measures; include=measures alone is every group.
@@ -221,7 +225,7 @@ func ParseFuseOptions(q url.Values) (opts FuseOptions, err error) {
 		max int
 	}{{ParamMaxLogs, &opts.MaxLogs, hardMaxLogs}, {ParamMaxContextLogs, &opts.MaxContextLogs, hardMaxContextLogs},
 		{ParamMaxSystemLogs, &opts.MaxSystemLogs, hardMaxSystemLogs}, {ParamMaxSeries, &opts.MaxSeries, hardMaxSeries}, {ParamPoints, &opts.Points, 500},
-		{ParamMaxChanges, &opts.MaxChanges, hardMaxChanges}} {
+		{ParamMaxChanges, &opts.MaxChanges, hardMaxChanges}, {ParamMaxK8sEvents, &opts.MaxK8sEvents, hardMaxK8sEvents}} {
 		if v := q.Get(p.key); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 {

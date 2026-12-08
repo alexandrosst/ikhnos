@@ -257,12 +257,12 @@ func TestTheServicesAndAFusedReadAreChargedTheReadsTheyMake(t *testing.T) {
 	}
 	g, who, key = setup()
 	served(g, who, g.Trace, trace(fused))
-	if !charged(g, key, 7) { // the trace, three log reads, the metrics and two queries
+	if !charged(g, key, 8) { // the trace, four log reads (system_logs is two: the system lines and the kernel's), the metrics and two queries
 		t.Fatal("a fused read was not charged the trace and each part it asks for")
 	}
 	g, who, key = setup(fusionapi.SignalTraces, fusionapi.SignalLogs)
 	served(g, who, g.Trace, trace(fused))
-	if !charged(g, key, 4) {
+	if !charged(g, key, 5) {
 		t.Fatal("a caller without metrics was charged for the metrics and the queries")
 	}
 	g, who, key = setup()

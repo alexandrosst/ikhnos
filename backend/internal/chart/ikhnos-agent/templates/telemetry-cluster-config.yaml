@@ -212,6 +212,13 @@ data:
         collection_interval: {{ .Values.telemetry.kubernetesState.metrics.interval | quote }}
         auth_type: serviceAccount
         allocatable_types_to_report: [cpu, memory]
+        # Why each container's previous run ended (OOMKilled, Error, Completed ...), as a resource attribute of its series
+        # (k8s_container_restarts and the rest): the one reliable way to tell an OOM kill from a crash or a failed probe, which
+        # a restart count, an exit code (137 is any SIGKILL) and the pod's own events do not. One word per container, so it
+        # adds no series, only a label; FUSION promotes it (k8s_container_status_last_terminated_reason).
+        resource_attributes:
+          k8s.container.status.last_terminated_reason:
+            enabled: true
       {{- end }}
       {{- if .Values.telemetry.kubernetesEvents.logs.enabled }}
       k8s_objects:

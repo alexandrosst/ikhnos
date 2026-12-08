@@ -216,3 +216,23 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 		t.Errorf("measures of a trace in one cluster, with no Kubernetes figures: %+v", f.Measures)
 	}
 }
+
+// The Kubernetes events and the nodes' kernel lines of a fused read, against the real Loki: both queries are ones it takes
+// (this telemetry has neither, so both come back empty, and read).
+func checkEventsAndKernel(t *testing.T, ctx context.Context, c *fusionapi.Client, s sent) {
+	f, err := c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{K8sEvents: true, SystemLogs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Sources[fusionapi.SourceK8sEvents] != fusionapi.SourceOK || f.K8sEvents == nil {
+		t.Errorf("k8s events: %v %+v, warnings %v", f.Sources, f.K8sEvents, f.Warnings)
+	}
+	for _, w := range f.Warnings {
+		if strings.HasPrefix(w, fusionapi.SourceK8sEvents) || strings.Contains(w, "kernel lines:") {
+			t.Errorf("a warning: %s", w)
+		}
+	}
+	if f.SystemLogs == nil || f.SystemLogs.Kernel == nil || len(f.SystemLogs.Nodes) == 0 {
+		t.Errorf("the system lines, with the kernel's, of the trace's nodes: %+v, warnings %v", f.SystemLogs, f.Warnings)
+	}
+}

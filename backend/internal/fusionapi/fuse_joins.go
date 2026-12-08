@@ -14,7 +14,8 @@ import "slices"
 func FusedReads(s Scope, opts FuseOptions) int {
 	n := 1
 	if s.Allows(SignalLogs) {
-		for _, asked := range []bool{opts.Logs, opts.ContextLogs, opts.SystemLogs && !s.AppLimited} {
+		// (system_logs reads the system namespaces' lines and the kernel's: two)
+		for _, asked := range []bool{opts.Logs, opts.ContextLogs, opts.SystemLogs && !s.AppLimited, opts.SystemLogs && !s.AppLimited, opts.K8sEvents && !s.AppLimited} {
 			if asked {
 				n++
 			}
@@ -156,14 +157,53 @@ func (r *fuseRun) systemLogs() {
 		if err != nil {
 			r.warn(SourceSystemLogs, err) // (the read of all the nodes failed, or, read one by one, every one of them did)
 		}
+		var kernel []LogEntry
+		var kernelCut bool
+		var kerr error
+		if err == nil && len(sl.Nodes) > 0 { // (no node read: the system namespaces are not the token's, or the trace names none)
+			kernel, kernelCut, kerr = r.kernel(nodesOf)
+		}
 		r.apply(func() {
 			if err == nil {
 				r.f.Sources[SourceSystemLogs] = SourceOK
+				if kernel == nil {
+					kernel = []LogEntry{}
+				}
+				sl.Kernel, sl.KernelTruncated = kernel, kernelCut
 				r.f.SystemLogs = sl
 			}
 			r.f.Warnings = append(r.f.Warnings, warns...)
+			if kerr != nil {
+				r.f.Warnings = append(r.f.Warnings, "system_logs: the nodes' kernel lines: "+kerr.Error())
+			}
 		})
 	})
+}
+
+// kernel reads the kernel's lines of the nodes the resources ran on (at most maxSystemNodes of them, as their system lines).
+func (r *fuseRun) kernel(resources []*Resource) ([]LogEntry, bool, error) {
+	if len(r.s.Namespaces) > 0 {
+		r.note(kernelNote)
+		return nil, false, nil
+	}
+	var locs []sysLoc
+	for _, res := range resources {
+		if res.Node != "" {
+			locs = append(locs, sysLoc{res.Cluster, res.Node})
+		}
+	}
+	if locs = uniqueInOrder(locs); len(locs) > maxSystemNodes {
+		locs = locs[:maxSystemNodes]
+	}
+	if len(locs) == 0 {
+		return nil, false, nil
+	}
+	release, err := acquire(r.ctx, r.sem)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	return r.c.kernelLines(r.ctx, r.s, locs, r.opts, r.window)
 }
 
 // systemLogsAllowed says whether the system lines were asked for and may be read, recording why not when they may not: the

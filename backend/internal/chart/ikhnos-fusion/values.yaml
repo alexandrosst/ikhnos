@@ -179,6 +179,8 @@ prometheus:
     - k8s.hpa.name
     - k8s.resourcequota.name
     - k8s.container.name
+    # Why a container's previous run ended (OOMKilled, Error, ...), which the agent's cluster-state receiver puts on its series.
+    - k8s.container.status.last_terminated_reason
     - k8s.volume.name
     - k8s.persistentvolumeclaim.name
     - ikhnos.org.id

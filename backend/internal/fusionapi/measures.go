@@ -42,13 +42,14 @@ const (
 // What telemetry each measure needs, in the agent chart's words, for the answer to say what would give a measure that
 // came back empty.
 const (
-	needUsage      = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
-	needState      = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
-	needUsageState = needUsage + ", and " + needState
-	needVolumes    = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
-	needFlows      = "the agent's telemetry.clusterLinks metrics (with flowObserver), and the pair turned on in ikhnos"
-	needProbe      = "the agent's telemetry.clusterLinks.probe, and the pair turned on in ikhnos"
-	needCapacity   = "the agent's telemetry.clusterLinks.probe.capacity (throughput tests), and the pair asking for them in ikhnos"
+	needUsage       = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
+	needState       = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
+	needUsageState  = needUsage + ", and " + needState
+	needTermination = needState + ", from an agent of this release or later (it puts why each container's last run ended on its series)"
+	needVolumes     = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
+	needFlows       = "the agent's telemetry.clusterLinks metrics (with flowObserver), and the pair turned on in ikhnos"
+	needProbe       = "the agent's telemetry.clusterLinks.probe, and the pair turned on in ikhnos"
+	needCapacity    = "the agent's telemetry.clusterLinks.probe.capacity (throughput tests), and the pair asking for them in ikhnos"
 )
 
 // The labels the measures are read by.
@@ -90,6 +91,8 @@ var measureDefs = []measureDef{
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_restarts{SEL}) - sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_restarts{SEL} @ START)`},
 	{"pod.restarts", "Container restarts in the last hour", unitCount, MeasurePod, "Namespaces and workloads › Restarts in the last hour", needState,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (increase(k8s_container_restarts{SEL}[1h]))`},
+	{"pod.last_termination", "Container restarts, by container and why its last run ended (OOMKilled, Error, Completed ...)", unitCount, MeasurePod, "", needTermination,
+		`max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name, k8s_container_status_last_terminated_reason) (k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""})`},
 	{"pod.phase", "Phase: 1 pending, 2 running, 3 succeeded, 4 failed, 5 unknown", unitState, MeasurePod, "Clusters and nodes › Pods by phase", needState,
 		`max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{SEL})`},
 	{"pod.containers_not_ready", "Containers not ready", unitCount, MeasurePod, "", needState,
@@ -110,6 +113,8 @@ var measureDefs = []measureDef{
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_pod_cpu_usage{SEL})`},
 	{"workload.memory", "Memory in use, all its pods", unitBytes, MeasureWorkload, "Namespaces and workloads › Memory in use", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_pod_memory_working_set_bytes{SEL})`},
+	{"workload.oom_killed", "Containers whose last run ended in an OOM kill, all its pods", unitCount, MeasureWorkload, "", needTermination,
+		`count by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason="OOMKilled"}) or 0 * count by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""})`},
 	{"workload.restarts", "Container restarts in the last hour, all its pods", unitCount, MeasureWorkload, "Namespaces and workloads › Restarts in the last hour", needState,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (increase(k8s_container_restarts{SEL}[1h]))`},
 

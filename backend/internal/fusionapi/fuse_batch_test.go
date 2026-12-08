@@ -932,9 +932,9 @@ func TestALongQuestionOfTheMetricViewsIsSentAsAForm(t *testing.T) {
 	}
 }
 
-// A fused read of everything on a trace of ten resources on three nodes asks Loki three times (the trace's lines, the
-// context lines of all the resources, the system lines of all the nodes) and Prometheus once, where it asked Loki
-// fourteen times and Prometheus twenty.
+// A fused read of everything on a trace of ten resources on three nodes asks Loki four times (the trace's lines, the
+// context lines of all the resources, the system lines of all the nodes and their kernel lines) and Prometheus once, where
+// it asked Loki fourteen times and Prometheus twenty.
 func TestAFusedReadOfEverythingAsksEachStoreForEachPartOnce(t *testing.T) {
 	f := newFake(t)
 	var res []testRes
@@ -956,7 +956,7 @@ func TestAFusedReadOfEverythingAsksEachStoreForEachPartOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked, _ := ps.reads()
-	if len(ls.asked()) != 3 || len(asked) != 1 {
+	if len(ls.asked()) != 4 || len(asked) != 1 {
 		t.Fatalf("Loki was asked %d times, Prometheus %d: %v %v", len(ls.asked()), len(asked), ls.asked(), asked)
 	}
 	for _, k := range []string{SignalLogs, SourceContextLogs, SourceSystemLogs, SignalMetrics, SourceTopology, SourceChanges} {

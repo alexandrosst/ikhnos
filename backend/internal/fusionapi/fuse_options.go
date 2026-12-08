@@ -31,6 +31,10 @@ type FuseOptions struct {
 	SystemLogs       bool
 	SystemNamespaces []string
 	MaxSystemLogs    int
+	// K8sEvents also reads the Kubernetes events about the trace's pods, their workloads and nodes, from ChangesBefore
+	// before the trace to Pad after it (fuse_events.go). They sit on the fused object. MaxK8sEvents is the most (default 100).
+	K8sEvents    bool
+	MaxK8sEvents int
 	// LogSeverity ("error" or "error,warn") and LogContains narrow every log read of this fused read.
 	LogSeverity string
 	LogContains string
@@ -82,7 +86,7 @@ type FuseOptions struct {
 
 // joinsResources says whether the read joins anything to the resources (and so has a use for the callees it infers).
 func (o *FuseOptions) joinsResources() bool {
-	return o.Metrics || o.ContextLogs || o.SystemLogs || len(o.PromQL) > 0 || len(o.Measures) > 0 || o.Topology || o.Changes
+	return o.Metrics || o.ContextLogs || o.SystemLogs || o.K8sEvents || len(o.PromQL) > 0 || len(o.Measures) > 0 || o.Topology || o.Changes
 }
 
 // MetricViews picks which metric series a resource carries. None set means the default, App and Pod.
@@ -125,6 +129,8 @@ const (
 	hardMaxContextLogs    = 500
 	defaultMaxSystemLogs  = 100
 	hardMaxSystemLogs     = 1000
+	defaultMaxK8sEvents   = 100
+	hardMaxK8sEvents      = 1000
 	maxSystemNodes        = 5
 	defaultMaxSeries      = 15
 	hardMaxSeries         = 100
@@ -187,6 +193,12 @@ func (o *FuseOptions) defaults() error {
 	if o.MaxContextLogs > hardMaxContextLogs {
 		o.MaxContextLogs = hardMaxContextLogs
 	}
+	if o.MaxK8sEvents <= 0 {
+		o.MaxK8sEvents = defaultMaxK8sEvents
+	}
+	if o.MaxK8sEvents > hardMaxK8sEvents {
+		o.MaxK8sEvents = hardMaxK8sEvents
+	}
 	if o.MaxSystemLogs <= 0 {
 		o.MaxSystemLogs = defaultMaxSystemLogs
 	}
@@ -232,7 +244,7 @@ func (o *FuseOptions) checkFilters(s Scope) error {
 			return err
 		}
 	}
-	if o.Logs || o.ContextLogs || o.SystemLogs {
+	if o.Logs || o.ContextLogs || o.SystemLogs || o.K8sEvents {
 		if _, err := (LogFilter{Severity: o.LogSeverity, Contains: o.LogContains}).logQL(s); err != nil {
 			return err
 		}

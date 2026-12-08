@@ -121,6 +121,15 @@ func (f LogFilter) pipeline(s Scope, q string) (string, error) {
 	if f.NoTrace {
 		q += " | " + lokiTraceID + `=""`
 	}
+	if f.source != "" {
+		q += " | " + lblSource + "=" + quote(f.source)
+	}
+	if len(f.anyOf) > 0 {
+		q += " | (" + strings.Join(f.anyOf, " or ") + ")"
+	}
+	if f.lineHas != "" {
+		q += " |= " + quote(f.lineHas)
+	}
 	if f.Node != "" {
 		if err := checkValue("node", f.Node); err != nil {
 			return "", err

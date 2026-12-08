@@ -1,0 +1,262 @@
+package fusionapi
+
+// The Kubernetes events of a fused read (include=k8s_events), and the kernel lines of its nodes (with system_logs).
+//
+// The agent stores each Event the cluster records as a log line (telemetry.kubernetesEvents, ikhnos.source k8s-events), with
+// the pod, node or workload it is about on its resource. Read here for the places the trace ran on, apart from the
+// applications' own lines, they say what Kubernetes did around the trace: a pod evicted, a container backed off, a node not
+// ready, the kubelet's "System OOM encountered" on the node. The kernel's own lines (the OOM killer's "Killed process ...")
+// are in the node's journal (telemetry.systemLogs with journaling), and the system lines of a fused read carry them.
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+)
+
+// SourceK8sEvents is the key of Fused.Sources (and Joins) for the Kubernetes events.
+const SourceK8sEvents = "k8sEvents"
+
+// JoinEventsWindow: what Kubernetes recorded about the trace's pods, their workloads and nodes, from changes_before before
+// the trace to pad after it (include=k8s_events).
+const JoinEventsWindow = "events_window"
+
+// K8sEvent is one event Kubernetes recorded about a place the trace ran on.
+type K8sEvent struct {
+	// Time is when it was last seen (a repeating event is recorded again, with its count, each time it recurs).
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type,omitempty"` // Normal or Warning
+	Reason  string    `json:"reason,omitempty"`
+	Message string    `json:"message,omitempty"`
+	// Kind, Name and Namespace are what it is about: a Pod, a Node, a Deployment, a ReplicaSet ...
+	Kind      string `json:"kind,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Cluster   string `json:"cluster,omitempty"`
+	// Count is how many times it happened, as Kubernetes counts it; Reporter the component that recorded it (kubelet,
+	// default-scheduler, ...).
+	Count    int    `json:"count,omitempty"`
+	Reporter string `json:"reporter,omitempty"`
+	// Resources are the keys of the trace's resources it is about (their pod, node or workload).
+	Resources []string `json:"resources"`
+}
+
+// K8sEvents are the events of a fused read, oldest first: the newest max_k8s_events of them when there were more (Truncated).
+type K8sEvents struct {
+	Entries   []K8sEvent `json:"entries"`
+	Truncated bool       `json:"truncated,omitempty"`
+}
+
+// eventPlaces are what the events are read for: the looked-up resources' pods, nodes and workloads (and a Deployment's
+// ReplicaSet), each name under the label the agent puts it on an event's resource.
+func eventPlaces(resources []*Resource) (conds []string, err error) {
+	var pods, nodes []string
+	byLabel := map[string][]string{}
+	for _, r := range resources {
+		if r.Pod != "" {
+			pods = append(pods, r.Pod)
+		}
+		if r.Node != "" {
+			nodes = append(nodes, r.Node)
+		}
+		for _, a := range append(slices.Clone(workloadAttrs), "k8s.replicaset.name") {
+			if v := strAttr(r.Attributes, a); v != "" {
+				byLabel[strings.ReplaceAll(a, ".", "_")] = append(byLabel[strings.ReplaceAll(a, ".", "_")], v)
+			}
+		}
+	}
+	add := func(label, what string, vals []string) {
+		if err != nil {
+			return
+		}
+		var c string
+		if c, err = labelAnyOf(label, what, vals); c != "" {
+			conds = append(conds, c)
+		}
+	}
+	add(lblPod, "pod", pods)
+	add(lblNode, "node", nodes)
+	for _, a := range append(slices.Clone(workloadAttrs), "k8s.replicaset.name") {
+		l := strings.ReplaceAll(a, ".", "_")
+		add(l, "workload", byLabel[l])
+	}
+	return conds, err
+}
+
+// k8sEvents reads the events about the looked-up resources' places (include=k8s_events).
+func (r *fuseRun) k8sEvents() {
+	if !r.allowed(r.opts.K8sEvents, SourceK8sEvents, SignalLogs) {
+		return
+	}
+	if r.s.AppLimited {
+		// A node's events, and a workload's, are about everything on it, not about an application's services.
+		r.setSource(SourceK8sEvents, SourceNotAllowed)
+		r.note("k8s_events: a token limited to ikhnos applications sees only its applications' own telemetry, and Kubernetes events are about pods, nodes and workloads, so they are not read")
+		return
+	}
+	r.setSource(SourceK8sEvents, SourceOK)
+	ev := &K8sEvents{Entries: []K8sEvent{}}
+	r.apply(func() { r.f.K8sEvents = ev })
+	conds, err := eventPlaces(r.looked)
+	if err != nil {
+		r.warn(SourceK8sEvents, err)
+		return
+	}
+	if len(conds) == 0 {
+		r.note("k8s_events: no resource of the trace (of those looked up) names its pod, node or workload, so there are no events to read")
+		return
+	}
+	f := LogFilter{source: "k8s-events", anyOf: conds, Contains: r.opts.LogContains, Backward: true}
+	if cl := clustersOf(r.looked); len(cl) == 1 {
+		f.Cluster = cl[0]
+	}
+	// From changes_before before the trace (an OOM kill or an eviction comes before the failures it causes) to pad after it.
+	w := r.window
+	if before := r.f.Start.Add(-r.opts.ChangesBefore); before.Before(w.From) {
+		w.From = before
+	}
+	r.start(func() {
+		release, err := acquire(r.ctx, r.sem)
+		if err != nil {
+			r.warn(SourceK8sEvents, err)
+			return
+		}
+		// Events repeat: Kubernetes records an event again, with its count, each time it recurs, and only the newest record of
+		// each is kept. Twice the limit is read so that repeats do not crowd the others out.
+		lines, truncated, err := r.c.Logs(r.ctx, r.s, f, w, 2*r.opts.MaxK8sEvents)
+		release()
+		if err != nil {
+			r.warn(SourceK8sEvents, err)
+			return
+		}
+		entries := eventsOf(lines, r.looked)
+		if len(entries) > r.opts.MaxK8sEvents {
+			entries, truncated = entries[:r.opts.MaxK8sEvents], true
+		}
+		slices.Reverse(entries) // newest first out of the store, oldest first in the answer
+		r.apply(func() { ev.Entries, ev.Truncated = entries, truncated })
+	})
+}
+
+// clustersOf is the clusters the resources name, once each; empty when one of them names none.
+func clustersOf(resources []*Resource) []string {
+	var out []string
+	for _, r := range resources {
+		if r.Cluster == "" {
+			return nil
+		}
+		out = append(out, r.Cluster)
+	}
+	return uniqueInOrder(out)
+}
+
+// eventsOf reads events from their lines (newest first), keeping the newest record of each event and only those about one of
+// the resources' places, by the place's whole identity: a pod of the same name in another namespace or cluster is not one.
+func eventsOf(lines []LogEntry, resources []*Resource) []K8sEvent {
+	var out []K8sEvent
+	seen := map[string]bool{}
+	for _, l := range lines {
+		var rec struct {
+			Object struct {
+				Metadata struct {
+					Name, Namespace, UID string
+				} `json:"metadata"`
+				Type, Reason, Message string
+				Count                 int
+				Source                struct{ Component string }             `json:"source"`
+				ReportingComponent    string                                 `json:"reportingComponent"`
+				InvolvedObject        struct{ Kind, Name, Namespace string } `json:"involvedObject"`
+			} `json:"object"`
+		}
+		if json.Unmarshal([]byte(l.Line), &rec) != nil || rec.Object.InvolvedObject.Kind == "" {
+			continue
+		}
+		o := rec.Object
+		cluster := l.Cluster
+		id := cluster + "\x00" + o.Metadata.Namespace + "\x00" + o.Metadata.Name
+		if o.Metadata.UID != "" {
+			id = o.Metadata.UID
+		}
+		if seen[id] {
+			continue // an older record of an event already kept
+		}
+		e := K8sEvent{Time: l.Time, Type: o.Type, Reason: o.Reason, Message: o.Message, Kind: o.InvolvedObject.Kind,
+			Name: o.InvolvedObject.Name, Namespace: o.InvolvedObject.Namespace, Cluster: cluster, Count: o.Count,
+			Reporter: firstNonEmpty(o.Source.Component, o.ReportingComponent), Resources: []string{}}
+		for _, r := range resources {
+			if eventAbout(e, r) {
+				e.Resources = append(e.Resources, r.Key)
+			}
+		}
+		if len(e.Resources) == 0 {
+			continue
+		}
+		seen[id] = true
+		out = append(out, e)
+	}
+	return out
+}
+
+// eventAbout says whether an event is about a resource's pod, node or workload.
+func eventAbout(e K8sEvent, r *Resource) bool {
+	if e.Cluster != "" && r.Cluster != "" && e.Cluster != r.Cluster {
+		return false
+	}
+	inNS := e.Namespace == r.Namespace || r.Namespace == ""
+	switch e.Kind {
+	case "Pod":
+		return r.Pod != "" && e.Name == r.Pod && inNS
+	case "Node":
+		return r.Node != "" && e.Name == r.Node
+	case "ReplicaSet":
+		return inNS && e.Name == strAttr(r.Attributes, "k8s.replicaset.name")
+	}
+	if a := workloadAttrOfKind[e.Kind]; a != "" {
+		return inNS && e.Name == strAttr(r.Attributes, a)
+	}
+	return false
+}
+
+// workloadAttrOfKind is the resource attribute that names a workload of each kind.
+var workloadAttrOfKind = map[string]string{"Deployment": "k8s.deployment.name", "StatefulSet": "k8s.statefulset.name",
+	"DaemonSet": "k8s.daemonset.name", "Job": "k8s.job.name", "CronJob": "k8s.cronjob.name"}
+
+// kernelLines reads the kernel's lines in the journal of the nodes (the OOM killer's "Killed process ...", a driver's
+// errors), newest limit of them in all, oldest first. They are there when the agent reads the nodes' journals
+// (telemetry.systemLogs with journaling); each line is the journal entry's MESSAGE.
+func (c *Client) kernelLines(ctx context.Context, s Scope, nodes []sysLoc, opts FuseOptions, w TimeRange) ([]LogEntry, bool, error) {
+	var names, clusters []string
+	for _, l := range nodes {
+		names = append(names, l.node)
+		clusters = append(clusters, l.cluster)
+	}
+	cond, err := labelAnyOf(lblNode, "node", names)
+	if err != nil || cond == "" {
+		return nil, false, err
+	}
+	// The journal entry is stored as its JSON (the journald receiver's body is the entry's fields), and only the kernel's
+	// entries carry this transport.
+	f := LogFilter{source: "journald", anyOf: []string{cond}, lineHas: `"_TRANSPORT":"kernel"`, Contains: opts.LogContains, Backward: true}
+	if cl := uniqueInOrder(clusters); len(cl) == 1 && cl[0] != "" {
+		f.Cluster = cl[0]
+	}
+	lines, truncated, err := c.Logs(ctx, s, f, w, opts.MaxSystemLogs)
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range lines {
+		var entry map[string]any
+		if json.Unmarshal([]byte(lines[i].Line), &entry) == nil {
+			if m, ok := entry["MESSAGE"].(string); ok {
+				lines[i].Line = m
+			}
+		}
+	}
+	reverseLogs(lines)
+	return lines, truncated, nil
+}
+
+// kernelNote is the warning a system_logs read gives a token whose namespaces leave the nodes' journals out.
+const kernelNote = "system_logs: the nodes' kernel lines belong to no namespace, so a token limited to namespaces does not read them"

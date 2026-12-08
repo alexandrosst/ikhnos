@@ -1277,6 +1277,7 @@ export interface Fused {
   truncated?: boolean
   logs: FusedLogs
   systemLogs?: SystemLogs
+  k8sEvents?: K8sEvents
   queries?: QueryResult[]
   changes?: ChangeEvent[]
   spansOmitted?: number
@@ -1636,6 +1637,25 @@ export interface IssuedCertDoc {
   notBefore: string
   notAfter: string
   state: CertValidity
+}
+
+export interface K8sEvent {
+  time: string
+  type?: string
+  reason?: string
+  message?: string
+  kind?: string
+  name?: string
+  namespace?: string
+  cluster?: string
+  count?: number
+  reporter?: string
+  resources: string[]
+}
+
+export interface K8sEvents {
+  entries: K8sEvent[]
+  truncated?: boolean
 }
 
 export interface LabelDoc {
@@ -3124,6 +3144,8 @@ export interface SystemLogs {
   nodes: string[]
   entries: LogEntry[]
   truncated?: boolean
+  kernel: LogEntry[]
+  kernelTruncated?: boolean
 }
 
 export type TLSHandshake = 'ok' | 'failed'

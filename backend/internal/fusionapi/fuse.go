@@ -62,6 +62,11 @@ type SystemLogs struct {
 	Nodes      []string   `json:"nodes"`
 	Entries    []LogEntry `json:"entries"`
 	Truncated  bool       `json:"truncated,omitempty"`
+	// Kernel are the kernel's lines in the nodes' journals (the OOM killer, drivers), oldest first, max_system_logs of them:
+	// there when the agent reads the nodes' journals (telemetry.systemLogs with journaling). KernelTruncated says there were
+	// more.
+	Kernel          []LogEntry `json:"kernel"`
+	KernelTruncated bool       `json:"kernelTruncated,omitempty"`
 }
 
 // Fused is a trace with the logs and metrics saved around it: each span carries the log lines written under its id,
@@ -72,6 +77,8 @@ type Fused struct {
 	Logs FusedLogs `json:"logs"`
 	// SystemLogs is set when include=system_logs was asked for and the logs could be read.
 	SystemLogs *SystemLogs `json:"systemLogs,omitempty"`
+	// K8sEvents are the Kubernetes events about the trace's pods, workloads and nodes (include=k8s_events).
+	K8sEvents *K8sEvents `json:"k8sEvents,omitempty"`
 	// Queries are the caller's own queries that are not about one resource (promql); the others sit on the resources.
 	Queries []QueryResult `json:"queries,omitempty"`
 	// Changes are events ikhnos recorded about the trace's services, nodes and clusters around the trace (include=changes).
@@ -135,11 +142,12 @@ const (
 	// (include=changes).
 	JoinChangesWindow = "changes_window"
 	// JoinPlacesWindow (fuse_measures.go): the dashboards' figures for the places the trace ran on (include=measures).
+	// JoinEventsWindow (fuse_events.go): the Kubernetes events about them (include=k8s_events).
 )
 
 // JoinWords is every value Fused.JoinedBy may hold.
 var JoinWords = []string{JoinTraceID, JoinResourceWindow, JoinNodeWindow, JoinWindow, JoinResourceOrWindow,
-	JoinTopology, JoinChangesWindow, JoinPlacesWindow}
+	JoinTopology, JoinChangesWindow, JoinPlacesWindow, JoinEventsWindow}
 
 // join says how a source was tied to the trace, in words and in the Join* words, so that the two cannot drift apart.
 func (f *Fused) join(source, by, how string) {
@@ -196,6 +204,7 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 			source, signal string
 		}{{opts.Logs, SignalLogs, SignalLogs}, {opts.ContextLogs, SourceContextLogs, SignalLogs}, {opts.Metrics, SignalMetrics, SignalMetrics},
 			{len(opts.PromQL) > 0, SourcePromQL, SignalMetrics}, {len(opts.Measures) > 0, SourceMeasures, SignalMetrics},
+			{opts.K8sEvents, SourceK8sEvents, SignalLogs},
 			{opts.Changes, SourceChanges, ""}} {
 			if k.asked && (k.signal == "" || run.allowed(true, k.source, k.signal)) {
 				run.setSource(k.source, SourceOK)
@@ -214,6 +223,7 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 		run.traceLogs()
 		run.contextLogs()
 		run.systemLogs()
+		run.k8sEvents()
 		run.metrics()
 		run.promQL()
 		run.measures()
@@ -292,7 +302,11 @@ func (c *Client) newFuseRun(ctx context.Context, s Scope, tr *Trace, opts FuseOp
 	}
 	if opts.SystemLogs {
 		f.Sources[SourceSystemLogs] = SourceNotRequested
-		f.join(SourceSystemLogs, JoinNodeWindow, "associated, not proven: lines of "+strings.Join(opts.SystemNamespaces, ", ")+" on the nodes the trace's pods ran on, in the trace's window (padded by pad)")
+		f.join(SourceSystemLogs, JoinNodeWindow, "associated, not proven: lines of "+strings.Join(opts.SystemNamespaces, ", ")+" on the nodes the trace's pods ran on, and the kernel's lines in their journals, in the trace's window (padded by pad)")
+	}
+	if opts.K8sEvents {
+		f.Sources[SourceK8sEvents] = SourceNotRequested
+		f.join(SourceK8sEvents, JoinEventsWindow, "associated, not proven: the events Kubernetes recorded about the pods the trace's resources ran in, their workloads and nodes, from changes_before before the trace to pad after it")
 	}
 	if opts.Metrics {
 		f.join(SignalMetrics, JoinResourceWindow, "associated, not proven: series saved for the same service, namespace and pod (the service's own series of that pod, or naming no pod); each resource carries them over the trace's time and each span the points inside its own time (plus span_pad, or the step when it is longer, either side); a metric sample carries no trace id")
@@ -397,7 +411,7 @@ func (r *fuseRun) chooseResources() {
 		looked = mostTelling(looked, tr.Spans, opts.Spans, maxFusedResources)
 	}
 	r.looked = looked
-	if opts.Metrics || opts.ContextLogs || len(opts.PromQL) > 0 || len(opts.Measures) > 0 || opts.Topology || opts.Changes {
+	if opts.Metrics || opts.ContextLogs || opts.K8sEvents || len(opts.PromQL) > 0 || len(opts.Measures) > 0 || opts.Topology || opts.Changes {
 		// Each resource says whether it was looked up, so that one left out (by the cap, the span_* filters, application=, or
 		// for naming neither a service nor a pod) is not taken for one that was searched and had nothing.
 		in := make(map[*Resource]bool, len(looked))

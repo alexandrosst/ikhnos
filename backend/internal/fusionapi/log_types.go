@@ -58,4 +58,24 @@ type LogFilter struct {
 	// pods keeps lines of any of these pods (Pod, when set, narrows it further). It is for the read of several resources'
 	// context lines at once, so that Loki opens only their pods' streams; a caller cannot set it.
 	pods []string
+	// source keeps the lines of one extractor (ikhnos.source: k8s-events, journald); anyOf keeps a line that meets any of these
+	// label conditions (built by labelAnyOf, whose values are checked); lineHas keeps a line holding this text. They are for
+	// the fused read's Kubernetes events and kernel lines; a caller cannot set them.
+	source  string
+	anyOf   []string
+	lineHas string
+}
+
+// labelAnyOf is a label condition for anyOf: the label holds one of the values. An empty list gives none.
+func labelAnyOf(label, what string, vals []string) (string, error) {
+	vals = uniqueInOrder(vals)
+	if len(vals) == 0 {
+		return "", nil
+	}
+	for _, v := range vals {
+		if err := checkValue(what, v); err != nil {
+			return "", err
+		}
+	}
+	return label + "=~" + quote(regexAny(vals)), nil
 }

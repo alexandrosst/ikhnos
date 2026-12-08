@@ -46,6 +46,7 @@ var Vocabulary = []Label{
 	{Attr: "k8s.cluster.name", Promote: true, Index: true},
 	{Attr: "k8s.replicaset.name", Promote: true, Index: true},
 	{Attr: "k8s.container.name", Promote: true, Index: true},
+	{Attr: "k8s.container.status.last_terminated_reason", Promote: true},
 	{Attr: "k8s.hpa.name", Promote: true},
 	{Attr: "k8s.resourcequota.name", Promote: true},
 	{Attr: "k8s.volume.name", Promote: true},
@@ -65,6 +66,7 @@ var (
 
 	lblService, lblNamespace, lblPod, lblNode, lblCluster = vocService.Name(), vocNamespace.Name(), vocPod.Name(), vocNode.Name(), vocCluster.Name()
 	lblVolumeClaim                                        = vocVolumeClaim.Name()
+	lblSource                                             = "ikhnos_source"
 	// lblWorkloads name the workload a pod belongs to (k8sattributes puts them on every pod's records:
 	// agent.telemetryK8sAttrsMetadata in the agent chart). A pod's own metrics carry its workload's name as service_name too
 	// (the agent's transform/service_name) unless that is turned off or the data was stored before it; these labels are what
