@@ -176,7 +176,7 @@ The answer is the trace (`traceId`, `start`, `end`, `durationMs`, `services`, `s
 | `context_logs` | For each resource, the lines it wrote around the trace that carry **no** trace id (the connection pool warning that came just before the failure). On `resources[].logs`, oldest first, `max_context_logs` per resource (default 50). | Associated: same service, namespace and pod, in the trace's window. |
 | `system_logs` | The lines of the system namespaces (`system_namespaces`, default `kube-system`) on the nodes the trace's pods ran on, in `systemLogs`, `max_system_logs` of them (default 100). At most five nodes, read together in one query: the newest lines of them all, as reading each node and merging would give. Only where that one query cannot stand for the reads of each node (the store refuses it, a node name cannot be put in a query, one node is named both with and without a cluster, or a full answer holds lines you may not see) are the nodes read one by one, and then a node whose read fails is named in `warnings` and costs only its own lines. A store that is down or too slow for the joint query fails the part as a whole (`error` in `sources`). | Associated: same node, in the trace's window. A token whose namespaces exclude the system ones gets a warning, not a read. |
 | `metrics` | The series of each resource, and of each span's own time. | Associated. `metric_scope` says whose: `app` (what the service reported), `pod` (what was reported about its pod) and `node` (series that name the node and no pod). Default `app,pod`. |
-| `measures` | The figures the Grafana dashboards show, with their PromQL, for the pods, workloads, nodes and clusters the trace ran on and the links between clusters its calls crossed, in `measures`. See [below](#measures). | Associated: the same pod, workload, node, cluster or cluster pair, in the trace's window. |
+| `measures` | The figures the Grafana dashboards show, with their PromQL, for the pods, workloads, nodes and clusters the trace ran on and the links between clusters its calls crossed, in `measures`. See [below](#the-dashboards-figures-includemeasures). | Associated: the same pod, workload, node, cluster or cluster pair, in the trace's window. |
 | `all`, `none` | Everything above and below (logs, context and system lines, metrics, topology, changes and measures); or nothing, which is the trace alone, shaped by the options below. | |
 
 The same options narrow or shape the answer:
@@ -232,7 +232,7 @@ An empty namespace or cluster on either side is not a wildcard. A resource that 
 
 Neither is a token signal. They follow the token's namespaces and clusters: a token limited to namespaces sees only neighbours in those namespaces (and no external addresses), and only the events of services in them. `include=all` now includes both. If the server has no topology to read, `sources` says `unavailable` and the trace still comes back.
 
-#### The dashboards' figures (`include=measures`) {#measures}
+#### The dashboards' figures (`include=measures`)
 
 A raw series often says little on its own: a pod's CPU in cores, a counter of bytes. The dashboards put it the way a person reads it (a share of the node, a rate, retransmits as a share of segments sent), and `include=measures` gives a fused trace those same figures for the places it ran on, each with the PromQL that computes it:
 
