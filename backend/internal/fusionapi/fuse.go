@@ -163,9 +163,26 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 	if err != nil {
 		return nil, err
 	}
+	var unanswered []string
+	if opts.joinsResources() && !tr.Start.IsZero() && len(unansweredCalls(tr)) > 0 {
+		// The services the trace called that sent no span (fuse_inferred.go), before anything is joined to the resources.
+		var view *TopologyView
+		if opts.Extras != nil {
+			if _, shared := opts.Extras.(*topologyOnce); !shared {
+				opts.Extras = &topologyOnce{Extras: opts.Extras} // read once, for the callees and the topology's own join
+			}
+			view, _ = opts.Extras.Topology(ctx) // (a topology that cannot be read is reported by the topology's own join)
+		}
+		w, _ := windowAround(tr, opts.Pad, MaxLogWindow)
+		unanswered = inferCallees(tr, s, view, c.inferredPods(ctx, s, w))
+	}
 	run, err := c.newFuseRun(ctx, s, tr, opts)
 	if err != nil {
 		return nil, err
+	}
+	if len(unanswered) > 0 {
+		run.note("callees: %d call(s) got no span from the service they went to, and nothing in them names a service ikhnos knows (spans %s), "+
+			"so nothing of their callee is joined", len(unanswered), strings.Join(firstOf(unanswered, 3, func(rest int) string { return fmt.Sprintf("and %d more", rest) }), ", "))
 	}
 	if tr.Start.IsZero() {
 		// No span says when it ran, so there is no window to read anything in (it would be read around the year 1). Only what
@@ -363,6 +380,9 @@ func (r *fuseRun) chooseResources() {
 		for _, sp := range tr.Spans {
 			if opts.Spans.keeps(sp) {
 				kept[sp.Resource] = true
+				for _, k := range sp.Callees { // a service that sent no span is kept with the calls that went to it
+					kept[k] = true
+				}
 			}
 		}
 		looked = slices.DeleteFunc(slices.Clone(looked), func(res *Resource) bool { return !kept[res.Key] })

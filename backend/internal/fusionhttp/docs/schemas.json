@@ -189,7 +189,8 @@
     "attributes": {"type": "object"}, "events": {"type": "array", "items": {"$ref": "#/components/schemas/SpanEvent"}},
     "logs": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "Fused: the lines written under this span's id (exact)."},
     "metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricSeries"}, "description": "Fused: the points of the resource's series inside this span's own time, widened by span_pad, or by the series' step when that is longer (associated, not proven)."},
-    "queries": {"type": "array", "items": {"$ref": "#/components/schemas/QueryResult"}, "description": "Fused with promql_spans: your per-resource queries cut to this span's time."}}},
+    "queries": {"type": "array", "items": {"$ref": "#/components/schemas/QueryResult"}, "description": "Fused with promql_spans: your per-resource queries cut to this span's time."},
+    "callees": {"type": "array", "items": {"type": "string"}, "description": "Fused: on a call no span of the callee answered, the keys of the resources inferred for the service it went to (see `inferred` on a resource)."}}},
   "Resource": {"type": "object", "properties": {
     "key": {"type": "string", "description": "r1, r2 ... numbered in the order of service, namespace, pod, instance and cluster, so the same trace has the same keys on every read."}, "service": {"type": "string"}, "namespace": {"type": "string"}, "pod": {"type": "string"}, "node": {"type": "string"}, "cluster": {"type": "string"},
     "clusterName": {"type": "string", "description": "The name the cluster was given in ikhnos, when it knows it and you may see the cluster; `cluster` is its id, which the telemetry carries."},
@@ -200,6 +201,10 @@
     "topology": {"$ref": "#/components/schemas/ResourceTopology"},
     "applications": {"type": "array", "description": "Fused: the ikhnos applications this resource is part of.", "items": {"$ref": "#/components/schemas/AppRef"}},
     "looked": {"type": "boolean", "description": "Fused, when anything is joined to the resources (metrics, context_logs, promql, topology, changes): whether this resource was among those looked up. false: nothing was read for it (past the 20 a read looks up, none of its spans kept by the span_* filters, not part of `application`, or naming neither a service nor a pod), which is not the same as read and empty."},
+    "inferred": {"type": "object", "description": "Fused, when anything is joined to the resources: set on a resource that sent no span, a service calls of the trace went to and no span of it answered (it died before its handler ran, or has no tracing). Its logs, metrics and measures are joined like any other's.", "properties": {
+      "calls": {"type": "array", "items": {"type": "string"}, "description": "The ids of the client or producer spans that called it."},
+      "by": {"type": "array", "items": {"type": "string", "enum": ["peer.service", "server.address", "url", "rpc.method", "topology.port"]}, "description": "What named it: the call's peer.service, the DNS name it called, its URL's host, its gRPC service matched with a service ikhnos knows in the caller's namespace, and the port ikhnos saw the caller call this service on."},
+      "note": {"type": "string", "description": "The same in words, and what is uncertain (which of the workload's pods the call reached)."}}},
     "errors": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Fused: why this resource's own read of a part failed, by part (`metrics`, `contextLogs`), so that it is not taken for a resource with nothing to read. Absent when every read of it went through."}}},
   "FusedMeasures": {"type": "object", "description": "Fused with include=measures: the figures the Grafana dashboards show, with their PromQL, for the places the trace ran on. A place is listed with the figures the store had for it; a figure it had for no place is in `missing`.", "properties": {
     "groups": {"type": "array", "items": {"type": "string", "enum": ["pod", "workload", "node", "cluster", "links"]}, "description": "The groups asked for."},

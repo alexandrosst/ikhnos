@@ -117,8 +117,8 @@ type ClusterMeasures struct {
 }
 
 // LinkMeasures are the measures of the link between two clusters that calls of the trace crossed. A sorts before B; Calls
-// is how many of the trace's calls (a span whose parent ran in the other cluster) crossed it, either way, and SpanTime
-// from the first start to the last end of those calls (the parent spans that made them).
+// is how many of the trace's calls (a span whose parent ran in the other cluster, or a call to a service inferred in the other
+// cluster) crossed it, either way, and SpanTime from the first start to the last end of those calls (the spans that made them).
 type LinkMeasures struct {
 	A        string      `json:"a"`
 	AName    string      `json:"aName,omitempty"`
@@ -238,6 +238,28 @@ func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
 			p := add(map[string]string{lblLinkCluster: a, lblLinkPeer: b}, "", 0)
 			p.calls++
 			p.during(parent)
+		}
+		// A call to a service that sent no span crossed the link to the cluster that service runs in (fuse_inferred.go).
+		for _, sp := range tr.Spans {
+			from := in[sp.Resource]
+			if from == nil || from.Cluster == "" {
+				continue
+			}
+			var to []string
+			for _, k := range sp.Callees {
+				if r := in[k]; r != nil && r.Cluster != "" && r.Cluster != from.Cluster {
+					to = append(to, r.Cluster)
+				}
+			}
+			for _, b := range uniqueInOrder(to) {
+				a := from.Cluster
+				if b < a {
+					a, b = b, a
+				}
+				p := add(map[string]string{lblLinkCluster: a, lblLinkPeer: b}, "", 0)
+				p.calls++
+				p.during(sp)
+			}
 		}
 	default:
 		for _, r := range looked {

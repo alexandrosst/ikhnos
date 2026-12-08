@@ -1538,6 +1538,12 @@ export interface ImageConfig {
   digest: string
 }
 
+export interface Inferred {
+  calls: string[]
+  by: string[]
+  note: string
+}
+
 export interface InfoDoc {
   agentAddress: string
   agentExposure: string
@@ -2517,6 +2523,7 @@ export interface Resource {
   topology?: ResourceTopology
   applications?: AppRef[]
   looked?: boolean
+  inferred?: Inferred
   errors?: Record<string, string>
 }
 
@@ -3029,6 +3036,7 @@ export interface Span {
   logs?: LogEntry[]
   metrics?: MetricSeries[]
   queries?: QueryResult[]
+  callees?: string[]
 }
 
 export interface SpanEvent {

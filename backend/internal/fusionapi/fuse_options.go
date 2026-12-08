@@ -80,6 +80,11 @@ type FuseOptions struct {
 	Names *Names
 }
 
+// joinsResources says whether the read joins anything to the resources (and so has a use for the callees it infers).
+func (o *FuseOptions) joinsResources() bool {
+	return o.Metrics || o.ContextLogs || o.SystemLogs || len(o.PromQL) > 0 || len(o.Measures) > 0 || o.Topology || o.Changes
+}
+
 // MetricViews picks which metric series a resource carries. None set means the default, App and Pod.
 type MetricViews struct{ App, Pod, Node bool }
 

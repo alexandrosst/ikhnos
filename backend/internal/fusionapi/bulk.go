@@ -85,7 +85,7 @@ func (c *Client) FuseMany(ctx context.Context, s Scope, ids []string, opts FuseO
 		}
 		return out
 	}
-	if opts.Extras != nil && (opts.Topology || opts.Changes) {
+	if opts.Extras != nil && opts.joinsResources() { // (the callees of a trace are worked out with the topology too)
 		opts.Extras = &topologyOnce{Extras: opts.Extras} // one topology for the whole batch, not one per trace
 	}
 	var mu sync.Mutex

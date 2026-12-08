@@ -40,6 +40,9 @@ type Span struct {
 	// Queries are the caller's own PromQL queries (a fused read's promql parameter) cut to this span's time, when
 	// promql_spans asked for it. Only queries evaluated per resource can be cut to a span.
 	Queries []QueryResult `json:"queries,omitempty"`
+	// Callees are, for a call no span of the callee answered, the keys of the resources inferred for the service it went to (a
+	// fused read; see Resource.Inferred).
+	Callees []string `json:"callees,omitempty"`
 }
 
 // Resource is what produced spans: a service in a pod in a namespace of a cluster. Metrics are the series saved for
@@ -70,6 +73,10 @@ type Resource struct {
 	// spans kept by the span_* filters, not part of application=, or naming neither a service nor a pod - has nothing joined
 	// because nothing was read for it, not because nothing was found.
 	Looked *bool `json:"looked,omitempty"`
+	// Inferred is set on a resource that sent no span: a service calls of the trace went to and no span of it answered (it
+	// died before its handler ran, or has no tracing), worked out from the calls and what ikhnos knows (a fused read that joins
+	// anything to the resources; see fuse_inferred.go). Its logs, metrics and measures are joined like any other's.
+	Inferred *Inferred `json:"inferred,omitempty"`
 	// Errors says, by part (metrics, contextLogs), why this resource's own read of it failed, so that a resource whose read
 	// failed is not taken for one that had nothing to read (a fused read; the warnings name the resources too).
 	Errors map[string]string `json:"errors,omitempty"`
