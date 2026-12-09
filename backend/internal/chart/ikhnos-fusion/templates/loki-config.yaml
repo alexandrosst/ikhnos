@@ -88,6 +88,20 @@ data:
       {{- else }}
       retention_period: {{ $l.retention }}
       {{- end }}
+    # The ingester keeps each active stream's newest chunk in memory until it flushes it to the volume. Loki's defaults
+    # (30 minutes idle, 2 hours at most) suit a few streams; here every pod of every connected cluster is one, and a
+    # burst of traffic held hours of all of them in memory. Flushed sooner, the same lines take a fraction of it (the
+    # chunks are as easily read from the volume). On a restart Loki replays its write-ahead log into memory, by default up
+    # to 4GB, more than the container may have: a pod killed for memory was killed again replaying, and so on. The ceiling
+    # is held to about half the memory limit, past which the replay flushes to the volume as it goes.
+    ingester:
+      chunk_idle_period: 15m
+      max_chunk_age: 1h
+      {{- $gml := include "fusion.gomemlimit" $l.resources }}
+      {{- if $gml }}
+      wal:
+        replay_memory_ceiling: {{ printf "%.0fMB" (divf (mulf (float64 $gml) 0.6) 1048576.0) }}
+      {{- end }}
     # What Grafana's Drilldown > Logs needs for its patterns view; off by default. (The volume view it also uses is on.)
     pattern_ingester:
       enabled: true

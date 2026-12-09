@@ -1328,6 +1328,7 @@ export interface FusionComponent {
   desired: number
   ready: number
   reason?: string
+  warning?: string
 }
 
 export interface FusionCreateTokenRequest {

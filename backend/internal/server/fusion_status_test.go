@@ -301,8 +301,8 @@ func TestTheTokenStatusRouteDoesNotReadTheCluster(t *testing.T) {
 
 // ---- why a part is not ready ----
 
-// Only a part that is not ready is looked into, with the pod and claim the chart names; a part that is ready costs no
-// extra call.
+// Only a part that is not ready is looked into for why, with the pod and claim the chart names. A store that is ready
+// costs a pod read at most every five minutes, for a recent OOM kill (recentOOM); the central operator, a Deployment, none.
 func TestStatusNamesWhyAPartIsNotReady(t *testing.T) {
 	f, k, now := cachedFusion(t)
 	f.StatusTTL = -1
@@ -322,21 +322,27 @@ func TestStatusNamesWhyAPartIsNotReady(t *testing.T) {
 			t.Errorf("%s reason = %q, want %q", c.Component, c.Reason, want)
 		}
 	}
-	if k.podReads != 1 || k.claimReads != 1 {
-		t.Errorf("%d pod and %d claim reads for one part that is not ready", k.podReads, k.claimReads)
+	if k.podReads != 3 || k.claimReads != 1 { // Prometheus's why; Loki's and Tempo's look for an OOM kill
+		t.Errorf("%d pod and %d claim reads for one part that is not ready and two that are", k.podReads, k.claimReads)
 	}
 	// The reason goes out with the status.
 	b, _ := json.Marshal(st)
 	if !strings.Contains(string(b), `"reason":"Waiting for a volume"`) {
 		t.Errorf("json = %s", b)
 	}
-	// Once it is up, no reason and no reads.
+	// Once it is up, no reason, and only its own first look for an OOM kill (Loki's and Tempo's were a minute ago).
 	*now = now.Add(time.Minute)
 	k.allReady()
 	k.podReads, k.claimReads = 0, 0
 	st = f.Status(context.Background())
-	if st.Components[0].Reason != "" || k.podReads != 0 {
-		t.Errorf("a part that is ready was looked into: %+v (%d pod reads)", st.Components, k.podReads)
+	if st.Components[0].Reason != "" || k.podReads != 1 {
+		t.Errorf("parts that are ready were looked into: %+v (%d pod reads)", st.Components, k.podReads)
+	}
+	// Within five minutes of their last look, none.
+	*now = now.Add(time.Minute)
+	k.podReads = 0
+	if f.Status(context.Background()); k.podReads != 0 {
+		t.Errorf("%d pod reads within five minutes of the last", k.podReads)
 	}
 }
 

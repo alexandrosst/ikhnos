@@ -97,6 +97,15 @@ type FusionControl struct {
 	// period counts from here, not from `since`: a pod that restarts a month into a healthy run is "starting"
 	// again, not "attention after 43,200 minutes".
 	notReady time.Time
+	// oomLooks is, per store that is up, when its pod was last read for a recent OOM kill and what that found (see
+	// recentOOM): at most every oomLookEvery, so that a part that is up costs a pod read only that often.
+	oomLooks map[string]oomLook
+}
+
+// oomLook is one store's last look for a recent OOM kill.
+type oomLook struct {
+	at      time.Time
+	warning string
 }
 
 // Clock is the time as this control reads it: the Now it was given, or the wall clock.

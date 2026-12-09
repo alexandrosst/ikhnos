@@ -132,6 +132,7 @@ export function FusionOverview({ fusion, problems, retention, hops, now, onOpenD
                   <span className="order-3 w-full min-w-0 text-nb-500 sm:order-none sm:w-auto sm:flex-1">
                     {PART_NOTE[c.component]}
                     {c.reason && c.ready < c.desired && <span className="ml-2 text-nb-400" data-testid={`fusion-reason-${c.component}`}>{c.reason}</span>}
+                    {c.warning && c.ready >= c.desired && <span className="mt-1 block text-warn" data-testid={`fusion-warning-${c.component}`}>{c.warning}</span>}
                   </span>
                   {s && <span className="order-3 flex w-full flex-wrap items-center gap-x-4 gap-y-1 sm:order-none sm:w-auto"><FillsIn s={s} /><DiskBar s={s} /></span>}
                   <span className="ml-auto sm:ml-0 sm:flex sm:w-32 sm:justify-end"><StatusChip status={partHealth(c, sentence.kind, problems)} data-testid={`fusion-part-${c.component}`} /></span>

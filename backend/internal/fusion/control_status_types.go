@@ -65,6 +65,9 @@ type FusionComponent struct {
 	// Reason is, in plain words, why this part is not ready ("Cannot download the image", "Waiting for a volume"); empty
 	// while it is ready, and when the cause cannot be told (no permission to read the pod, the pod does not exist yet).
 	Reason string `json:"reason,omitempty"`
+	// Warning is, for a part that is up, what should still be seen to: it was killed for memory not long ago, and will be
+	// again under the same load (with what to change).
+	Warning string `json:"warning,omitempty"`
 
 	hard     bool // Reason names a fault that will not clear by itself, so waiting longer will not help
 	optional bool // not part of whether FUSION is up (Grafana)

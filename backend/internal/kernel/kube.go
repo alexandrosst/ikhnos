@@ -56,8 +56,11 @@ type KubePod struct {
 	// WaitingReason is the Kubernetes reason a container is waiting ("ImagePullBackOff", "CrashLoopBackOff",
 	// "ContainerCreating", ...), init containers first; "" when none is.
 	WaitingReason string
-	// LastTerminatedReason is why that container's previous run ended ("OOMKilled", "Error", ...).
+	// LastTerminatedReason is why that container's previous run ended ("OOMKilled", "Error", ...), and LastTerminatedAt
+	// when. For a pod that runs again (no container waiting), they are of the container whose previous run ended last: a
+	// store killed for memory and restarted is ready again a minute later, and this is how that is still told.
 	LastTerminatedReason string
+	LastTerminatedAt     time.Time
 	// Unschedulable is PodScheduled=False: no node was found for it. ScheduleMessage is the scheduler's own sentence.
 	Unschedulable   bool
 	ScheduleMessage string
@@ -239,7 +242,10 @@ func (k *kubeClient) Pod(ctx context.Context, name string) (KubePod, error) {
 			Waiting struct{ Reason string } `json:"waiting"`
 		} `json:"state"`
 		LastState struct {
-			Terminated struct{ Reason string } `json:"terminated"`
+			Terminated struct {
+				Reason     string
+				FinishedAt time.Time `json:"finishedAt"`
+			} `json:"terminated"`
 		} `json:"lastState"`
 	}
 	var p struct {
@@ -275,12 +281,20 @@ func (k *kubeClient) Pod(ctx context.Context, name string) (KubePod, error) {
 				}
 			default:
 				out.WaitingReason, out.LastTerminatedReason = r, c.LastState.Terminated.Reason
+				out.LastTerminatedAt = c.LastState.Terminated.FinishedAt
 				return out, nil
 			}
 		}
 	}
 	if fallback != nil {
 		out.WaitingReason, out.LastTerminatedReason = fallback.State.Waiting.Reason, fallback.LastState.Terminated.Reason
+		out.LastTerminatedAt = fallback.LastState.Terminated.FinishedAt
+		return out, nil
+	}
+	for _, c := range p.Status.ContainerStatuses {
+		if t := c.LastState.Terminated; t.Reason != "" && t.FinishedAt.After(out.LastTerminatedAt) {
+			out.LastTerminatedReason, out.LastTerminatedAt = t.Reason, t.FinishedAt
+		}
 	}
 	return out, nil
 }

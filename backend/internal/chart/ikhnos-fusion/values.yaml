@@ -203,9 +203,13 @@ loki:
     pullPolicy: IfNotPresent
   retention: 168h     # whole days, in hours (24h, 48h, ...): Loki deletes by day
   storage: 10Gi
+  # 1Gi was too little: a burst of traffic across the connected clusters had Loki OOM-killed, and every log line of
+  # those minutes was lost with it. Loki holds the newest chunks of every active stream in memory until they flush (see
+  # the ingester settings in loki-config.yaml), and the queries' own working set on top. The WAL replay ceiling and
+  # GOMEMLIMIT follow this limit.
   resources:
-    requests: {cpu: 100m, memory: 256Mi}
-    limits: {memory: 1Gi}
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 2Gi}
 
 tempo:
   enabled: true

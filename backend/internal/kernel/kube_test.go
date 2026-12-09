@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testKube(t *testing.T, h http.HandlerFunc) *kubeClient {
@@ -108,6 +109,11 @@ func TestKubeClientReadsAPodsReason(t *testing.T) {
 			KubePod{Phase: "Pending", WaitingReason: "ContainerCreating"}},
 		"running": {`{"status":{"phase":"Running","conditions":[{"type":"PodScheduled","status":"True"}],"containerStatuses":[{"state":{"running":{}}}]}}`,
 			KubePod{Phase: "Running"}},
+		// Running again after an OOM kill: nothing waits, and the last run of the container that ended last says why.
+		"running again after an OOM kill": {`{"status":{"phase":"Running","containerStatuses":[
+			{"state":{"running":{}},"lastState":{"terminated":{"reason":"Error","finishedAt":"2026-12-09T10:00:00Z"}}},
+			{"state":{"running":{}},"lastState":{"terminated":{"reason":"OOMKilled","finishedAt":"2026-12-09T11:00:00Z"}}}]}}`,
+			KubePod{Phase: "Running", LastTerminatedReason: "OOMKilled", LastTerminatedAt: time.Date(2026, 12, 9, 11, 0, 0, 0, time.UTC)}},
 	} {
 		k := testKube(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != "GET" || r.URL.Path != "/api/v1/namespaces/obs/pods/f-fusion-loki-0" {

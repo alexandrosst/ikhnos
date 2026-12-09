@@ -720,3 +720,34 @@ func TestEnsureCentralOperatorReusesTheOneARivalCreatedFirst(t *testing.T) {
 		t.Errorf("the certificate does not verify against the existing CA: %v", err)
 	}
 }
+
+// A store killed for memory restarts and is ready again a minute later: its count of ready pods says nothing of it, so the
+// status says so for a day after, with what to change; an older kill, or another reason, says nothing.
+func TestAStoreThatRanOutOfMemoryLatelySaysSoThoughItIsUp(t *testing.T) {
+	a := newAdminRig(t)
+	f, k := newFusion(t, a)
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	f.Now = func() time.Time { return now }
+	for n := range k.replicas {
+		k.replicas[n], k.ready[n] = 1, 1
+	}
+	k.pods["ikhnos-fusion-loki-0"] = kernel.KubePod{Phase: "Running", LastTerminatedReason: "OOMKilled", LastTerminatedAt: now.Add(-12 * time.Minute)}
+	k.pods["ikhnos-fusion-tempo-0"] = kernel.KubePod{Phase: "Running", LastTerminatedReason: "Error", LastTerminatedAt: now.Add(-time.Minute)}
+	k.pods["ikhnos-fusion-prometheus-0"] = kernel.KubePod{Phase: "Running", LastTerminatedReason: "OOMKilled", LastTerminatedAt: now.Add(-25 * time.Hour)}
+	st := f.Status(context.Background())
+	if st.State != "running" {
+		t.Fatalf("state %s: %+v", st.State, st)
+	}
+	for _, c := range st.Components {
+		switch c.Component {
+		case "logs":
+			if !strings.Contains(c.Warning, "Ran out of memory 12 minutes ago") || !strings.Contains(c.Warning, "fusion.loki.resources.limits.memory") {
+				t.Errorf("Loki: %q", c.Warning)
+			}
+		default:
+			if c.Warning != "" {
+				t.Errorf("%s: %q", c.Component, c.Warning)
+			}
+		}
+	}
+}

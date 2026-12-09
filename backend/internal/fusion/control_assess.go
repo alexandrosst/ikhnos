@@ -14,10 +14,11 @@ import (
 
 // storeRead is what one workload's reads found.
 type storeRead struct {
-	w      kernel.KubeWorkload
-	err    error
-	reason string
-	hard   bool
+	w       kernel.KubeWorkload
+	err     error
+	reason  string
+	hard    bool
+	warning string
 }
 
 // readStatus reads the workloads, all at once, and works out the state. Anything it cannot read - no permission, the
@@ -52,7 +53,7 @@ func (f *FusionControl) readStatus(ctx context.Context) FusionStatus {
 			return st
 		}
 		comps = append(comps, FusionComponent{Component: s.Component, Label: s.Label, Desired: r.w.Desired, Ready: r.w.Ready,
-			Reason: r.reason, hard: r.hard, optional: s.Optional})
+			Reason: r.reason, Warning: r.warning, hard: r.hard, optional: s.Optional})
 	}
 	st = f.assess(comps)
 	if st.ComponentUp(ComponentMetrics) || st.ComponentUp(ComponentLogs) || st.ComponentUp(ComponentTraces) {
@@ -72,7 +73,68 @@ func (f *FusionControl) readStore(ctx context.Context, s fusionStore) storeRead 
 		defer dcancel()
 		r.reason, r.hard = f.whyNotReady(dctx, s)
 	}
+	if err == nil && w.Desired > 0 && w.Ready >= w.Desired && s.Kind == "statefulsets" {
+		dctx, dcancel := context.WithTimeout(ctx, fusionKubeTimeout)
+		defer dcancel()
+		r.warning = f.recentOOM(dctx, s)
+	}
 	return r
+}
+
+// recentOOM says, for a store that is up, whether it was killed for running out of memory within oomRecent: it restarts
+// and is ready again a minute later, so its count of ready pods says nothing, and what it held in memory then (the newest
+// lines, spans or samples of every stream) was lost. The same load will kill it again. "" when it was not, or the pod
+// cannot be read.
+func (f *FusionControl) recentOOM(ctx context.Context, s fusionStore) string {
+	now := f.Clock()
+	f.mu.Lock()
+	look, ok := f.oomLooks[s.Name]
+	f.mu.Unlock()
+	if ok && now.Sub(look.at) < oomLookEvery {
+		return look.warning
+	}
+	warning := f.readOOM(ctx, s, now)
+	f.mu.Lock()
+	if f.oomLooks == nil {
+		f.oomLooks = map[string]oomLook{}
+	}
+	f.oomLooks[s.Name] = oomLook{at: now, warning: warning}
+	f.mu.Unlock()
+	return warning
+}
+
+// oomLookEvery is how often a store that is up has its pod read for a recent OOM kill.
+const oomLookEvery = 5 * time.Minute
+
+// readOOM reads a store's pod for an OOM kill within oomRecent before now.
+func (f *FusionControl) readOOM(ctx context.Context, s fusionStore, now time.Time) string {
+	pod, err := f.Kube.Pod(ctx, storePod(s))
+	if err != nil || pod.LastTerminatedReason != "OOMKilled" || pod.LastTerminatedAt.IsZero() {
+		return ""
+	}
+	ago := now.Sub(pod.LastTerminatedAt)
+	if ago < 0 || ago > oomRecent {
+		return ""
+	}
+	return fmt.Sprintf("Ran out of memory %s ago and was restarted; what it held then was lost, and the same load will do it again. "+
+		"Give it more memory: fusion.%s.resources.limits.memory in the server chart's values.", agoWords(ago), storeValuesKey[s.Component])
+}
+
+// oomRecent is how long after an OOM kill a store that is up again still says so.
+const oomRecent = 24 * time.Hour
+
+// storeValuesKey is the FUSION chart's values key of each store.
+var storeValuesKey = map[Component]string{"metrics": "prometheus", "logs": "loki", "traces": "tempo", "grafana": "grafana"}
+
+// agoWords is a short duration in words: "4 minutes", "3 hours".
+func agoWords(d time.Duration) string {
+	switch {
+	case d < 2*time.Minute:
+		return "a minute"
+	case d < 2*time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + " minutes"
+	}
+	return strconv.Itoa(int(d.Hours())) + " hours"
 }
 
 // A store's one pod, and its volume, are named by the chart's own rule (a StatefulSet's pod is <name>-0, its claim
