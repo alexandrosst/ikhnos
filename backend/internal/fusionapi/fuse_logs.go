@@ -243,7 +243,7 @@ func (r *fuseRun) contextLogsAtOnce() (rest []*Resource) {
 	if err != nil {
 		return r.looked // (each own read then waits for a slot in its turn, and fails as it would have)
 	}
-	lines, err := r.c.lokiRaw(r.ctx, r.s, q, true, r.window, limit)
+	lines, err := r.c.lokiRaw(r.ctx, r.s, q, true, r.around(), limit)
 	release()
 	if err != nil && !batchRefused(err) {
 		for _, res := range batch {

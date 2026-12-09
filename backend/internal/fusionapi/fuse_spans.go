@@ -3,7 +3,11 @@ package fusionapi
 // What is done to a fused read once everything is read: each resource's series cut to each span's own time, from one point
 // budget, and the options that only narrow the answer applied.
 
-import "time"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // windowAround is the trace's time widened by pad either side: at least a second long, and at most max (its newest part, with
 // cut set).
@@ -83,12 +87,35 @@ type spanCuts struct {
 // take more than is left gets none, and nor does any span after it: a series without its points would still be repeated on
 // every one of thousands of spans, and the answer would grow with the trace however small the budget. omitted counts the spans
 // that would have had series and were given none; their resources still carry the series whole.
+// cutSignature tells two spans' cuts of the same resource's series apart: the same series, from the same first point to the
+// same last, are the same points.
+func cutSignature(ms []MetricSeries) string {
+	var b strings.Builder
+	for _, m := range ms {
+		first, last := m.Points[0][0], m.Points[len(m.Points)-1][0]
+		fmt.Fprintf(&b, "%s{%s}%v-%v;", m.Name, labelKey(m.Labels), first, last)
+	}
+	return b.String()
+}
+
+func metricPoints(ms []MetricSeries) int {
+	n := 0
+	for _, m := range ms {
+		n += len(m.Points)
+	}
+	return n
+}
+
 func attachToSpans(f *Fused, opts FuseOptions, cuts spanCuts) (omitted int) {
 	byKey := make(map[string]*Resource, len(f.Resources))
 	for _, r := range f.Resources {
 		byKey[r.Key] = r
 	}
 	left, spent := maxSpanPoints, false
+	// The cut a resource's previous span got, and that span: the spans of a request a few seconds long all fall between the
+	// same samples, and each would carry the same points again (most of a short trace's answer). A span whose cut is its
+	// previous span's says so (metricsAsSpan) instead.
+	lastCut, lastSpan := map[string]string{}, map[string]string{}
 	for _, sp := range f.Spans {
 		r := byKey[sp.Resource]
 		if r == nil || (opts.Spans.active() && !opts.Spans.keeps(sp)) {
@@ -129,6 +156,19 @@ func attachToSpans(f *Fused, opts FuseOptions, cuts spanCuts) (omitted int) {
 		}
 		if points == 0 && len(queries) == 0 {
 			continue
+		}
+		if len(metrics) > 0 {
+			sig := cutSignature(metrics)
+			if lastCut[r.Key] == sig {
+				sp.MetricsAsSpan = lastSpan[r.Key]
+				points -= metricPoints(metrics)
+				metrics = nil
+				if points == 0 && len(queries) == 0 {
+					continue
+				}
+			} else {
+				lastCut[r.Key], lastSpan[r.Key] = sig, sp.SpanID
+			}
 		}
 		if spent || points > left {
 			spent = true

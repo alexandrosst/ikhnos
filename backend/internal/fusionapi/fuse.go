@@ -298,11 +298,11 @@ func (c *Client) newFuseRun(ctx context.Context, s Scope, tr *Trace, opts FuseOp
 	}
 	if opts.ContextLogs {
 		f.Sources[SourceContextLogs] = SourceNotRequested
-		f.join(SourceContextLogs, JoinResourceWindow, "associated, not proven: lines with no trace id from the same service, namespace and pod, in the trace's window (padded by pad); on the resource, not on a span")
+		f.join(SourceContextLogs, JoinResourceWindow, "associated, not proven: lines with no trace id from the same service, namespace and pod, from pad before the trace to 10 seconds after it (the newest kept, so those during and just before it); on the resource, not on a span")
 	}
 	if opts.SystemLogs {
 		f.Sources[SourceSystemLogs] = SourceNotRequested
-		f.join(SourceSystemLogs, JoinNodeWindow, "associated, not proven: lines of "+strings.Join(opts.SystemNamespaces, ", ")+" on the nodes the trace's pods ran on, and the kernel's lines in their journals, in the trace's window (padded by pad)")
+		f.join(SourceSystemLogs, JoinNodeWindow, "associated, not proven: lines of "+strings.Join(opts.SystemNamespaces, ", ")+" on the nodes the trace's pods ran on, and the kernel's lines in their journals, from pad before the trace to 10 seconds after it")
 	}
 	if opts.K8sEvents {
 		f.Sources[SourceK8sEvents] = SourceNotRequested
@@ -461,6 +461,14 @@ func mostTelling(resources []*Resource, spans []*Span, filter SpanFilter, n int)
 		if sp.Status == "error" {
 			errs[sp.Resource]++
 		}
+		// A service that sent no span (inferred from the calls to it) has the calls' errors: a callee that died mid-request
+		// is what the read is most about, and must not be the first left out of a large trace.
+		for _, k := range sp.Callees {
+			count[k]++
+			if sp.Status == "error" {
+				errs[k]++
+			}
+		}
 	}
 	order := make(map[*Resource]int, len(resources))
 	for i, res := range resources {
@@ -545,6 +553,24 @@ func (r *fuseRun) note(format string, a ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.f.Warnings = append(r.f.Warnings, fmt.Sprintf(format, a...))
+}
+
+// linesAfter is how far past the trace's end the lines around it (context_logs, system_logs and the kernel's) are read.
+const linesAfter = 10 * time.Second
+
+// around is the window the lines around the trace are read over: from pad before it to linesAfter after its end (pad, when
+// that is shorter). They are read newest first and cut to their limit, so over the whole window a busy service's lines would
+// all be from the minutes after the trace ended, and none from the request itself or what led up to it; read to just after
+// the end, the newest are the lines during the trace and before it, which is what context means.
+func (r *fuseRun) around() TimeRange {
+	w := r.window
+	if r.f.End.IsZero() {
+		return w
+	}
+	if end := r.f.End.Add(min(linesAfter, r.opts.Pad)); end.Before(w.To) && end.After(w.From) {
+		w.To = end
+	}
+	return w
 }
 
 // apply runs fn holding the answer's lock.

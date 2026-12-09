@@ -40,6 +40,9 @@ type Span struct {
 	// Queries are the caller's own PromQL queries (a fused read's promql parameter) cut to this span's time, when
 	// promql_spans asked for it. Only queries evaluated per resource can be cut to a span.
 	Queries []QueryResult `json:"queries,omitempty"`
+	// MetricsAsSpan names, instead of the same points again, the span (of the same resource, earlier) whose metrics are this
+	// span's: the spans of a short request all fall between the same samples (a fused read).
+	MetricsAsSpan string `json:"metricsAsSpan,omitempty"`
 	// Callees are, for a call no span of the callee answered, the keys of the resources inferred for the service it went to (a
 	// fused read; see Resource.Inferred).
 	Callees []string `json:"callees,omitempty"`

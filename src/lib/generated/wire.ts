@@ -3056,6 +3056,7 @@ export interface Span {
   logs?: LogEntry[]
   metrics?: MetricSeries[]
   queries?: QueryResult[]
+  metricsAsSpan?: string
   callees?: string[]
 }
 

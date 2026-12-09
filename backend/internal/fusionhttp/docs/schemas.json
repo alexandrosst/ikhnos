@@ -190,6 +190,7 @@
     "logs": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "Fused: the lines written under this span's id (exact)."},
     "metrics": {"type": "array", "items": {"$ref": "#/components/schemas/MetricSeries"}, "description": "Fused: the points of the resource's series inside this span's own time, widened by span_pad, or by the series' step when that is longer (associated, not proven)."},
     "queries": {"type": "array", "items": {"$ref": "#/components/schemas/QueryResult"}, "description": "Fused with promql_spans: your per-resource queries cut to this span's time."},
+    "metricsAsSpan": {"type": "string", "description": "Fused: instead of the same points again, the id of the earlier span of the same resource whose `metrics` are this span's (the spans of a short request fall between the same samples)."},
     "callees": {"type": "array", "items": {"type": "string"}, "description": "Fused: on a call no span of the callee answered, the keys of the resources inferred for the service it went to (see `inferred` on a resource)."}}},
   "Resource": {"type": "object", "properties": {
     "key": {"type": "string", "description": "r1, r2 ... numbered in the order of service, namespace, pod, instance and cluster, so the same trace has the same keys on every read."}, "service": {"type": "string"}, "namespace": {"type": "string"}, "pod": {"type": "string"}, "node": {"type": "string"}, "cluster": {"type": "string"},

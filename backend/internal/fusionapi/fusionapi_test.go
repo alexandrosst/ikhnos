@@ -835,19 +835,20 @@ func TestFuseTraceCutsEachResourcesSeriesToEachSpansOwnTime(t *testing.T) {
 
 // Spans of one resource that overlap repeat the same samples; once the budget is spent the later spans carry no series at
 // all (a summary without points, repeated on thousands of spans, would still grow the answer with the trace), and the read
-// counts them.
+// counts them. (Each span here is a second later than the one before, so no two cuts are the same points.)
 func TestSpanMetricsStayWithinAPointBudget(t *testing.T) {
+	n := maxSpanPoints/100 + 5
 	r := &Resource{Key: "k", Metrics: []MetricSeries{{Name: "m", Points: func() []Point {
 		var p []Point
-		for i := 0; i < 100; i++ {
+		for i := 0; i < 100+n; i++ {
 			p = append(p, Point{float64(1000 + i), float64(i)})
 		}
 		return p
 	}()}}}
 	f := &Fused{Trace: &Trace{Resources: []*Resource{r}}}
-	start := time.Unix(1000, 0)
-	for i := 0; i < maxSpanPoints/100+5; i++ {
-		f.Spans = append(f.Spans, &Span{Resource: "k", Start: start, End: start.Add(100 * time.Second)})
+	for i := 0; i < n; i++ {
+		start := time.Unix(int64(1000+i), 0)
+		f.Spans = append(f.Spans, &Span{SpanID: strconv.Itoa(i), Resource: "k", Start: start, End: start.Add(99 * time.Second)})
 	}
 	omitted := attachToSpans(f, FuseOptions{}, spanCuts{metrics: true})
 	if omitted != 5 {
@@ -866,6 +867,29 @@ func TestSpanMetricsStayWithinAPointBudget(t *testing.T) {
 	}
 	if points > maxSpanPoints {
 		t.Fatalf("points = %d (budget %d)", points, maxSpanPoints)
+	}
+}
+
+// The spans of a short request all fall between the same samples: the first of a resource's spans carries the points, and
+// the next ones with the same cut name it instead of carrying them again. A span with other points carries its own.
+func TestSpansWithTheSameCutNameTheFirstOne(t *testing.T) {
+	r := &Resource{Key: "k", Metrics: []MetricSeries{{Name: "m", Points: []Point{{1000, 1}, {1015, 2}, {1030, 3}, {1200, 4}}}}}
+	f := &Fused{Trace: &Trace{Resources: []*Resource{r}}}
+	at := func(id string, s int) *Span {
+		return &Span{SpanID: id, Resource: "k", Start: time.Unix(int64(s), 0), End: time.Unix(int64(s), 5e6)}
+	}
+	f.Spans = []*Span{at("a", 1010), at("b", 1011), at("c", 1012), at("d", 1200)}
+	attachToSpans(f, FuseOptions{}, spanCuts{metrics: true, metricsPad: 15 * time.Second})
+	if len(f.Spans[0].Metrics) != 1 || f.Spans[0].MetricsAsSpan != "" {
+		t.Fatalf("the first span: %+v", f.Spans[0])
+	}
+	for _, sp := range f.Spans[1:3] {
+		if len(sp.Metrics) != 0 || sp.MetricsAsSpan != "a" {
+			t.Errorf("span %s: %+v, as %q", sp.SpanID, sp.Metrics, sp.MetricsAsSpan)
+		}
+	}
+	if d := f.Spans[3]; len(d.Metrics) != 1 || d.MetricsAsSpan != "" || d.Metrics[0].Points[0][1] != 4 {
+		t.Errorf("a span with points of its own: %+v", d)
 	}
 }
 

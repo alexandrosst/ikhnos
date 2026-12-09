@@ -89,9 +89,17 @@ func (r *fuseRun) traceLogs() {
 		r.apply(func() {
 			r.f.Sources[SignalLogs] = SourceOK
 			attachLogs(r.f, lines, truncated)
+			if len(lines) == 0 {
+				// The commonest reason, said so that an empty list is not read as a quiet request.
+				r.f.Warnings = append(r.f.Warnings, noTraceLines)
+			}
 		})
 	})
 }
+
+// noTraceLines is the warning of a trace none of whose services wrote a line with its id.
+const noTraceLines = "logs: no line carries this trace's id. Its services may log without their trace context (an " +
+	"OpenTelemetry logging bridge, or trace_id in the log record, adds it); context_logs gives each resource's lines around the trace by time"
 
 // fromOneOf says whether a line is from one of the resources: the same service, in the same namespace and cluster where both say one.
 func fromOneOf(l LogEntry, resources []*Resource) bool {
@@ -130,7 +138,7 @@ func (r *fuseRun) contextFilter(res *Resource) LogFilter {
 
 // contextLogsOf reads one resource's context lines on their own.
 func (r *fuseRun) contextLogsOf(res *Resource) error {
-	lines, truncated, err := r.c.Logs(r.ctx, r.s, r.contextFilter(res), r.window, r.opts.MaxContextLogs)
+	lines, truncated, err := r.c.Logs(r.ctx, r.s, r.contextFilter(res), r.around(), r.opts.MaxContextLogs)
 	if err != nil {
 		return err
 	}
@@ -153,7 +161,7 @@ func (r *fuseRun) systemLogs() {
 		nodesOf = r.appResources
 	}
 	r.start(func() {
-		sl, warns, err := r.c.systemLogs(r.ctx, r.s, nodesOf, r.opts, r.window, r.sem)
+		sl, warns, err := r.c.systemLogs(r.ctx, r.s, nodesOf, r.opts, r.around(), r.sem)
 		if err != nil {
 			r.warn(SourceSystemLogs, err) // (the read of all the nodes failed, or, read one by one, every one of them did)
 		}
@@ -203,7 +211,7 @@ func (r *fuseRun) kernel(resources []*Resource) ([]LogEntry, bool, error) {
 		return nil, false, err
 	}
 	defer release()
-	return r.c.kernelLines(r.ctx, r.s, locs, r.opts, r.window)
+	return r.c.kernelLines(r.ctx, r.s, locs, r.opts, r.around())
 }
 
 // systemLogsAllowed says whether the system lines were asked for and may be read, recording why not when they may not: the

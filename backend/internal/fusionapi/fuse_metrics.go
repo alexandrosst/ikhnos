@@ -62,13 +62,22 @@ func (m *metricReads) get(ctx context.Context, f MetricFilter) ([]MetricSeries, 
 // The app view of a resource that names its pod is held to that pod (MetricFilter.PodOrNone): the service's other replicas
 // report under the same service name, namespace and cluster, and their series are not about the pod the spans ran in. A
 // series of the service with no pod label at all is kept, since nothing ties it to another replica.
+//
+// When the pod view is read too, the app view leaves out the cluster's figures of the pod (k8s_*, container_*: the
+// kubernetes category). The agents put the pod's workload name on them as service_name, so the app view read them as well
+// as the pod view; and sorted first by name, container_* took the whole max_series and left the service's own metrics (its
+// requests, its runtime) out of every answer. The pod view has them, and measures has them as the dashboards put them.
 func metricFilters(r *Resource, opts FuseOptions) []MetricFilter {
 	var filters []MetricFilter
 	views := opts.MetricViews.orDefault()
 	noBookkeeping := opts.MetricRegex == ""
 	if views.App && r.Service != "" {
-		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Service: r.Service, Namespace: r.Namespace, Cluster: r.Cluster,
-			PodOrNone: r.Pod, NoBookkeeping: noBookkeeping})
+		f := MetricFilter{NameRegex: opts.MetricRegex, Service: r.Service, Namespace: r.Namespace, Cluster: r.Cluster,
+			PodOrNone: r.Pod, NoBookkeeping: noBookkeeping}
+		if views.Pod && r.Pod != "" && opts.MetricRegex == "" {
+			f.Categories = []string{CategoryApplication, CategorySystem}
+		}
+		filters = append(filters, f)
 	}
 	if views.Pod && r.Pod != "" {
 		filters = append(filters, MetricFilter{NameRegex: opts.MetricRegex, Pod: r.Pod, Namespace: r.Namespace, Cluster: r.Cluster, NoBookkeeping: noBookkeeping})
