@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -66,9 +67,12 @@ func TestTheServicesATraceCalledThatSentNoSpanAreJoinedToo(t *testing.T) {
 	f := newFake(t)
 	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, boutiqueTrace()) }
 	var sels []string
+	var mu sync.Mutex // (the stores are asked from several reads at once)
 	f.prom = func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/series") {
+			mu.Lock()
 			sels = append(sels, r.Form["match[]"]...)
+			mu.Unlock()
 			writeJSON(w, map[string]any{"status": "success", "data": []any{
 				map[string]string{"__name__": "k8s_pod_phase", "ikhnos_cluster_id": "cl-1", "k8s_namespace_name": "boutique",
 					"k8s_deployment_name": "emailservice", "k8s_pod_name": "emailservice-7d9-x2", "k8s_node_name": "alex-nuc"},
@@ -81,7 +85,9 @@ func TestTheServicesATraceCalledThatSentNoSpanAreJoinedToo(t *testing.T) {
 	}
 	var lokiQueries []string
 	f.loki = func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		lokiQueries = append(lokiQueries, r.Form.Get("query"))
+		mu.Unlock()
 		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{}}})
 	}
 	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex,

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -17,13 +18,16 @@ func TestTheLinesAroundATraceEndJustAfterIt(t *testing.T) {
 	f := newFake(t)
 	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, measuresTrace()) }
 	ends := map[string]string{}
+	var mu sync.Mutex // (the context lines of the resources are read at the same time)
 	f.loki = func(w http.ResponseWriter, r *http.Request) {
 		q := r.Form.Get("query")
 		kind := "context"
 		if strings.Contains(q, "trace_id=\"0af") {
 			kind = "trace"
 		}
+		mu.Lock()
 		ends[kind] = r.Form.Get("end")
+		mu.Unlock()
 		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "streams", "result": []any{}}})
 	}
 	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Logs: true, ContextLogs: true})
