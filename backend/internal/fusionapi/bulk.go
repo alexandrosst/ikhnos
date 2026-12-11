@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Bulk reads: many fused traces in one request without that request starving anyone else.
@@ -143,6 +144,14 @@ type topologyOnce struct {
 func (t *topologyOnce) Topology(ctx context.Context) (*TopologyView, error) {
 	t.once.Do(func() { t.view, t.err = t.Extras.Topology(ctx) })
 	return t.view, t.err
+}
+
+// TopologyAsOf passes the history on, when the Extras keep one (each trace has a time of its own, so it is not shared).
+func (t *topologyOnce) TopologyAsOf(ctx context.Context, at time.Time) (*TopologyView, error) {
+	if h, ok := t.Extras.(TopologyHistory); ok {
+		return h.TopologyAsOf(ctx, at)
+	}
+	return nil, errf(http.StatusNotFound, "no history")
 }
 
 // bulkFailure is the status and the words for one trace's failure.

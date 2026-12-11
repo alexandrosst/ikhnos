@@ -79,6 +79,8 @@ type Fused struct {
 	SystemLogs *SystemLogs `json:"systemLogs,omitempty"`
 	// K8sEvents are the Kubernetes events about the trace's pods, workloads and nodes (include=k8s_events).
 	K8sEvents *K8sEvents `json:"k8sEvents,omitempty"`
+	// Dependencies are the services the trace's services were seen talking to that it does not show (include=dependencies).
+	Dependencies *FusedDependencies `json:"dependencies,omitempty"`
 	// Queries are the caller's own queries that are not about one resource (promql); the others sit on the resources.
 	Queries []QueryResult `json:"queries,omitempty"`
 	// Changes are events ikhnos recorded about the trace's services, nodes and clusters around the trace (include=changes).
@@ -143,11 +145,12 @@ const (
 	JoinChangesWindow = "changes_window"
 	// JoinPlacesWindow (fuse_measures.go): the dashboards' figures for the places the trace ran on (include=measures).
 	// JoinEventsWindow (fuse_events.go): the Kubernetes events about them (include=k8s_events).
+	// JoinTopologyNeighbours (fuse_deps.go): the services they were seen talking to that the trace does not show.
 )
 
 // JoinWords is every value Fused.JoinedBy may hold.
 var JoinWords = []string{JoinTraceID, JoinResourceWindow, JoinNodeWindow, JoinWindow, JoinResourceOrWindow,
-	JoinTopology, JoinChangesWindow, JoinPlacesWindow, JoinEventsWindow}
+	JoinTopology, JoinChangesWindow, JoinPlacesWindow, JoinEventsWindow, JoinTopologyNeighbours}
 
 // join says how a source was tied to the trace, in words and in the Join* words, so that the two cannot drift apart.
 func (f *Fused) join(source, by, how string) {
@@ -171,22 +174,63 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 	if err != nil {
 		return nil, err
 	}
-	var unanswered []string
-	if opts.joinsResources() && !tr.Start.IsZero() && len(unansweredCalls(tr)) > 0 {
-		// The services the trace called that sent no span (fuse_inferred.go), before anything is joined to the resources.
+	var unanswered, depWarns []string
+	var deps *FusedDependencies
+	depsSource := ""
+	if opts.Extras != nil && opts.joinsResources() {
+		if _, shared := opts.Extras.(*topologyOnce); !shared {
+			opts.Extras = &topologyOnce{Extras: opts.Extras} // read once, for the callees, the dependencies and the topology's own join
+		}
+	}
+	if opts.joinsResources() && !tr.Start.IsZero() && (len(unansweredCalls(tr)) > 0 || opts.Dependencies) {
+		// The services the trace called that sent no span (fuse_inferred.go), and with include=dependencies those it was seen
+		// talking to that it does not show (fuse_deps.go), before anything is joined to the resources. Both read the topology
+		// as it was when the trace ran, where the server keeps its history and the dependencies were asked for.
 		var view *TopologyView
+		asOfNow := true
+		var verr error
 		if opts.Extras != nil {
-			if _, shared := opts.Extras.(*topologyOnce); !shared {
-				opts.Extras = &topologyOnce{Extras: opts.Extras} // read once, for the callees and the topology's own join
+			if opts.Dependencies {
+				view, asOfNow, verr = dependencyTopology(ctx, tr, opts.Extras, c.now())
+			} else {
+				view, verr = opts.Extras.Topology(ctx) // (a topology that cannot be read is reported by the topology's own join)
 			}
-			view, _ = opts.Extras.Topology(ctx) // (a topology that cannot be read is reported by the topology's own join)
 		}
 		w, _ := windowAround(tr, opts.Pad, MaxLogWindow)
 		unanswered = inferCallees(tr, s, view, c.inferredPods(ctx, s, w))
+		switch {
+		case !opts.Dependencies:
+		case s.AppLimited:
+			depsSource = SourceNotAllowed
+			depWarns = append(depWarns, "dependencies: a token limited to ikhnos applications sees only its applications' own services, so the services they talk to are not read")
+		case opts.Extras == nil:
+			depsSource = SourceUnavailable
+			depWarns = append(depWarns, "dependencies: this server has no topology to read")
+		case verr != nil || view == nil:
+			depsSource = SourceUnavailable
+			depWarns = append(depWarns, fmt.Sprintf("dependencies: the topology could not be read: %v", verr))
+		default:
+			deps, depWarns = c.findDependencies(ctx, s, tr, opts, view, asOfNow)
+			depsSource = SourceOK
+		}
 	}
 	run, err := c.newFuseRun(ctx, s, tr, opts)
 	if err != nil {
 		return nil, err
+	}
+	if opts.Dependencies {
+		if depsSource == "" { // (no span has a start time: there is no time to read the topology or the health at)
+			depsSource = SourceUnavailable
+			depWarns = append(depWarns, "dependencies: no span of the trace has a start time, so there is no time to read them at")
+		}
+		run.f.Sources[SourceDependencies] = depsSource
+		run.f.Dependencies = deps
+		run.f.join(SourceDependencies, JoinTopologyNeighbours, "associated, not proven: services the trace's services were seen talking to "+
+			"(ikhnos's topology, made of the traffic the agents observed, as of the trace's time) that the trace does not show, "+
+			"joined as resources marked as a dependency. The topology says the services talk, not that this request went there")
+		for _, w := range depWarns {
+			run.note("%s", w)
+		}
 	}
 	if len(unanswered) > 0 {
 		run.note("callees: %d call(s) got no span from the service they went to, and nothing in them names a service ikhnos knows (spans %s), "+
@@ -381,10 +425,21 @@ func (r *fuseRun) chooseResources() {
 		ref := opts.Application.Ref()
 		r.f.Application = &ref
 		var warns []string
-		looked, warns = focusResources(opts.Application, tr.Resources)
+		// (the dependencies are kept with the application's resources they are tied to, and are no part of its warnings)
+		own := slices.DeleteFunc(slices.Clone(tr.Resources), func(res *Resource) bool { return res.Dependency != nil })
+		looked, warns = focusResources(opts.Application, own)
 		r.f.Warnings = append(r.f.Warnings, warns...)
+		r.logServices = servicesOf(looked) // (the trace's own lines are of its own services)
+		in := map[string]bool{}
+		for _, res := range looked {
+			in[res.Key] = true
+		}
+		for _, res := range tr.Resources {
+			if res.Dependency != nil && slices.ContainsFunc(res.Dependency.Via, func(k string) bool { return in[k] }) {
+				looked = append(looked, res)
+			}
+		}
 		r.appResources = looked
-		r.logServices = servicesOf(looked)
 	}
 	if opts.Spans.active() {
 		// Only the spans the span_* filters keep are returned, so what is joined to the resources is what those spans ran on: a
@@ -399,19 +454,34 @@ func (r *fuseRun) chooseResources() {
 				}
 			}
 		}
-		looked = slices.DeleteFunc(slices.Clone(looked), func(res *Resource) bool { return !kept[res.Key] })
+		looked = slices.DeleteFunc(slices.Clone(looked), func(res *Resource) bool {
+			// (a dependency is kept with the kept resources it is tied to)
+			return !kept[res.Key] && (res.Dependency == nil || !slices.ContainsFunc(res.Dependency.Via, func(k string) bool { return kept[k] }))
+		})
 		if len(looked) == 0 {
 			r.note("no span matches the span_* filters, so nothing is joined")
 		}
 	}
 	looked = slices.DeleteFunc(slices.Clone(looked), func(res *Resource) bool { return res.Service == "" && res.Pod == "" })
+	// The dependencies are looked up on top of the trace's own resources, never in their place: they are bounded already
+	// (maxDepsJoined, maxDepPods), and a large trace must not lose its own services to them.
+	var deps []*Resource
+	looked = slices.DeleteFunc(looked, func(res *Resource) bool {
+		if res.Dependency != nil {
+			deps = append(deps, res)
+			return true
+		}
+		return false
+	})
 	if len(looked) > maxFusedResources {
 		r.note("the trace has more than %d resources; those with the most error spans, then the most spans, are looked up, and the rest "+
 			"have no metrics, context logs, queries or topology here", maxFusedResources)
 		looked = mostTelling(looked, tr.Spans, opts.Spans, maxFusedResources)
 	}
+	looked = append(looked, deps...)
 	r.looked = looked
-	if opts.Metrics || opts.ContextLogs || opts.K8sEvents || len(opts.PromQL) > 0 || len(opts.Measures) > 0 || opts.Topology || opts.Changes {
+	if opts.Metrics || opts.ContextLogs || opts.K8sEvents || len(opts.PromQL) > 0 || len(opts.Measures) > 0 || opts.Topology || opts.Changes ||
+		opts.Dependencies {
 		// Each resource says whether it was looked up, so that one left out (by the cap, the span_* filters, application=, or
 		// for naming neither a service nor a pod) is not taken for one that was searched and had nothing.
 		in := make(map[*Resource]bool, len(looked))

@@ -70,6 +70,10 @@ type FuseOptions struct {
 	MaxChanges    int
 	Extras        Extras
 
+	// Dependencies also reads, from ikhnos's topology as of the trace's time, the services the trace's services were seen
+	// talking to that the trace does not show, with their health, and joins the most telling of them (fuse_deps.go).
+	Dependencies bool
+
 	// Measures are the groups of the dashboards' figures to read for the places the trace ran on (measures.go), in
 	// MeasureGroups' order; none when not asked for.
 	Measures []string
@@ -86,7 +90,8 @@ type FuseOptions struct {
 
 // joinsResources says whether the read joins anything to the resources (and so has a use for the callees it infers).
 func (o *FuseOptions) joinsResources() bool {
-	return o.Metrics || o.ContextLogs || o.SystemLogs || o.K8sEvents || len(o.PromQL) > 0 || len(o.Measures) > 0 || o.Topology || o.Changes
+	return o.Metrics || o.ContextLogs || o.SystemLogs || o.K8sEvents || len(o.PromQL) > 0 || len(o.Measures) > 0 || o.Topology || o.Changes ||
+		o.Dependencies
 }
 
 // MetricViews picks which metric series a resource carries. None set means the default, App and Pod.

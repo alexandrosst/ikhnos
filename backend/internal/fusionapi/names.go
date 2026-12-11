@@ -127,6 +127,9 @@ func nameFused(f *Fused, s Scope, n *Names) {
 	if f.Measures != nil {
 		f.Measures.name(s, n)
 	}
+	if f.Dependencies != nil {
+		f.Dependencies.name(s, n)
+	}
 	f.Context = fusedContext(f, s, n)
 	if n != nil && n.Unavailable && !slices.Contains(f.Warnings, namesUnavailable) {
 		f.Warnings = append(f.Warnings, namesUnavailable)

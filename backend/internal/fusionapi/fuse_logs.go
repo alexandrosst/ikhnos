@@ -221,8 +221,8 @@ func (r *fuseRun) contextLogsAtOnce() (rest []*Resource) {
 	most := r.opts.MaxContextLogs
 	var batch []*Resource
 	for _, res := range r.looked {
-		if res.Service == "" || res.Namespace == "" {
-			rest = append(rest, res)
+		if f := r.contextFilter(res); f.Service == "" || res.Namespace == "" {
+			rest = append(rest, res) // (and one read by its pod alone, see contextFilter)
 			continue
 		}
 		if _, err := r.contextFilter(res).logQL(r.s); err != nil {

@@ -51,3 +51,25 @@ func topologyAt(ctx context.Context, c *Core, appID string, at time.Time) (*fusi
 	}
 	return topologyView(landscape.StateDoc{GeneratedAt: p.At.UTC().Format(time.RFC3339), Topology: topo}), members, nil
 }
+
+// TopologyAsOf is the topology as recorded at or before a moment (fusionapi.TopologyHistory), for a fused read's dependencies:
+// the services a trace's services were talking to then, not now. The applications are those of now (a recording keeps no
+// membership), which only annotate the services.
+func (e fusionExtras) TopologyAsOf(ctx context.Context, at time.Time) (*fusionapi.TopologyView, error) {
+	t, err := e.tenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, data, err := t.C.Store.GetHistory(ctx, t.C.OrgID, at)
+	if err != nil {
+		return nil, &fusionapi.Error{Status: 404, Msg: "nothing was recorded at or before that time"}
+	}
+	topo, err := history.Decode(data)
+	if err != nil {
+		return nil, &fusionapi.Error{Status: 503, Msg: "the recorded topology is not available"}
+	}
+	v := topologyView(landscape.StateDoc{GeneratedAt: p.At.UTC().Format(time.RFC3339), Topology: topo})
+	groups, _ := e.Applications(ctx)
+	annotateApplications(v, groups)
+	return v, nil
+}

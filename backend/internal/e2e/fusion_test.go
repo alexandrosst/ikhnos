@@ -328,4 +328,5 @@ func TestFusionEndToEnd(t *testing.T) {
 	t.Run("dashboards", func(t *testing.T) { checkDashboards(t, st) })
 	t.Run("measures", func(t *testing.T) { checkMeasures(t, ctx, c, st, s) })
 	t.Run("events and kernel lines", func(t *testing.T) { checkEventsAndKernel(t, ctx, c, s) })
+	t.Run("dependencies", func(t *testing.T) { checkDependencies(t, ctx, c, s) })
 }

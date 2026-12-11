@@ -65,6 +65,7 @@ const (
 	IncludeChanges     = "changes"
 	IncludeMeasures    = "measures"
 	IncludeK8sEvents   = "k8s_events"
+	IncludeDeps        = "dependencies"
 	IncludeAll         = "all"
 	IncludeNone        = "none"
 )
@@ -168,11 +169,13 @@ func ParseFuseOptions(q url.Values) (opts FuseOptions, err error) {
 			measures = true
 		case IncludeK8sEvents:
 			opts.K8sEvents = true
+		case IncludeDeps:
+			opts.Dependencies = true
 		case IncludeAll:
 			opts.Logs, opts.ContextLogs, opts.SystemLogs, opts.Metrics = true, true, true, true
-			opts.Topology, opts.Changes, measures, opts.K8sEvents = true, true, true, true
+			opts.Topology, opts.Changes, measures, opts.K8sEvents, opts.Dependencies = true, true, true, true, true
 		default:
-			return opts, badRequest("include takes logs, context_logs, system_logs, k8s_events, metrics, topology, changes, measures, all or none")
+			return opts, badRequest("include takes logs, context_logs, system_logs, k8s_events, metrics, topology, changes, measures, dependencies, all or none")
 		}
 	}
 	// measures= picks the groups, and asks for them with or without include=measures; include=measures alone is every group.

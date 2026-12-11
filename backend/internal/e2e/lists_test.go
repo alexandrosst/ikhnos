@@ -236,3 +236,46 @@ func checkEventsAndKernel(t *testing.T, ctx context.Context, c *fusionapi.Client
 		t.Errorf("the system lines, with the kernel's, of the trace's nodes: %+v, warnings %v", f.SystemLogs, f.Warnings)
 	}
 }
+
+// depExtras is a topology in which the trace's frontend calls a cache of each workload kind, which the trace does not show.
+type depExtras struct{}
+
+func (depExtras) Topology(context.Context) (*fusionapi.TopologyView, error) {
+	svc := func(id, name, ns, kind string) fusionapi.TopoService {
+		return fusionapi.TopoService{ID: id, Name: name, Namespace: ns, Cluster: clusterID, Kind: kind}
+	}
+	link := func(from, to string) fusionapi.TopoLink {
+		return fusionapi.TopoLink{From: from, To: to, FromKind: "service", ToKind: "service", Protocol: "tcp", Port: 6379}
+	}
+	return &fusionapi.TopologyView{At: time.Now(), Services: []fusionapi.TopoService{
+		svc("fe", "frontend", "shop", "Deployment"), svc("co", "checkout", "payments", "StatefulSet"),
+		svc("c1", "cache", "shop", "Deployment"), svc("c2", "store", "shop", "StatefulSet"), svc("c3", "agent", "shop", "DaemonSet"),
+	}, Links: []fusionapi.TopoLink{link("fe", "c1"), link("fe", "c2"), link("fe", "c3")}}, nil
+}
+func (depExtras) Applications(context.Context) ([]fusionapi.AppGroup, error) { return nil, nil }
+func (depExtras) Changes(context.Context, time.Time, time.Time, []string, []string, int) ([]fusionapi.ChangeEvent, error) {
+	return nil, nil
+}
+
+// The dependencies of a fused read, against the real stores: one of each kind of workload, each joined like the trace's own
+// services, with every read going through.
+func checkDependencies(t *testing.T, ctx context.Context, c *fusionapi.Client, s sent) {
+	f, err := c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Dependencies: true, ContextLogs: true,
+		K8sEvents: true, Measures: fusionapi.MeasureGroups, Extras: depExtras{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Sources[fusionapi.SourceDependencies] != fusionapi.SourceOK || f.Dependencies == nil || len(f.Dependencies.Entries) != 3 {
+		t.Fatalf("dependencies: %v %+v, warnings %v", f.Sources, f.Dependencies, f.Warnings)
+	}
+	for _, w := range f.Warnings {
+		if strings.HasPrefix(w, "dependencies") || strings.HasPrefix(w, "measures") || strings.HasPrefix(w, "k8s_events") || strings.HasPrefix(w, "context_logs") {
+			t.Errorf("a warning: %s", w)
+		}
+	}
+	for _, d := range f.Dependencies.Entries {
+		if len(d.Resources) != 1 || d.Case != fusionapi.DepUntraced {
+			t.Errorf("%+v", d)
+		}
+	}
+}

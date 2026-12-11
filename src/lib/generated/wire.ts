@@ -1278,6 +1278,7 @@ export interface Fused {
   logs: FusedLogs
   systemLogs?: SystemLogs
   k8sEvents?: K8sEvents
+  dependencies?: FusedDependencies
   queries?: QueryResult[]
   changes?: ChangeEvent[]
   spansOmitted?: number
@@ -1299,6 +1300,14 @@ export interface FusedContext {
   org?: OrgName
   clusters?: ClusterName[]
   applications?: AppRef[]
+}
+
+export interface FusedDependencies {
+  topologyAt: string
+  asOfNow?: boolean
+  entries: TraceDependency[]
+  omitted?: number
+  tracedElsewhere?: string[]
 }
 
 export interface FusedLogs {
@@ -2545,7 +2554,13 @@ export interface Resource {
   applications?: AppRef[]
   looked?: boolean
   inferred?: Inferred
+  dependency?: ResourceDependency
   errors?: Record<string, string>
+}
+
+export interface ResourceDependency {
+  of: string
+  via: string[]
 }
 
 export interface ResourceTopology {
@@ -3335,6 +3350,26 @@ export interface Trace {
 export interface TraceBatchDoc {
   results: BulkItem[]
   summary: BulkSummary
+}
+
+export interface TraceDependency {
+  key: string
+  service: string
+  namespace?: string
+  cluster?: string
+  clusterName?: string
+  kind?: string
+  case: string
+  strength: string
+  via: TraceDependencyEdge[]
+  resources: string[]
+}
+
+export interface TraceDependencyEdge {
+  resource: string
+  direction: string
+  protocol?: string
+  port?: number
 }
 
 export interface TraceSummary {

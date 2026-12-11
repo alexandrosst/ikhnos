@@ -80,7 +80,8 @@ type PodMeasures struct {
 	Namespace   string   `json:"namespace,omitempty"`
 	Pod         string   `json:"pod"`
 	Resources   []string `json:"resources"`
-	// SpanTime is from the first start to the last end of the trace's spans that ran here.
+	// SpanTime is from the first start to the last end of the trace's spans that ran here; for a service that sent no span,
+	// of the calls made to it; for a dependency, of the spans of the resources it is tied to.
 	SpanTime *ReadWindow `json:"spanTime,omitempty"`
 	Measures []Measure   `json:"measures"`
 }
@@ -195,6 +196,33 @@ func measureRateWindow(step time.Duration) string {
 	return strconv.Itoa(int(w.Seconds())) + "s"
 }
 
+// resourceTimes are, for each resource, the spans that say when the trace was there: its own; for a service that sent no
+// span (fuse_inferred.go), the calls made to it; for a dependency (fuse_deps.go), those of the trace's resources it is tied to.
+func resourceTimes(tr *Trace, looked []*Resource) map[string][]*Span {
+	out := map[string][]*Span{}
+	for _, sp := range tr.Spans {
+		out[sp.Resource] = append(out[sp.Resource], sp)
+		for _, k := range uniqueInOrder(sp.Callees) {
+			out[k] = append(out[k], sp)
+		}
+	}
+	for _, r := range looked {
+		if r.Dependency == nil {
+			continue
+		}
+		var sps []*Span
+		for _, v := range r.Dependency.Via {
+			for _, sp := range out[v] {
+				if !slices.Contains(sps, sp) {
+					sps = append(sps, sp)
+				}
+			}
+		}
+		out[r.Key] = sps
+	}
+	return out
+}
+
 // measurePlaces are the places of a group the trace ran on: those of the looked-up resources, and for links the cluster pairs
 // a call between two of them crossed.
 func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
@@ -290,9 +318,11 @@ func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
 				byRes[k] = append(byRes[k], p)
 			}
 		}
-		for _, sp := range tr.Spans {
-			for _, p := range byRes[sp.Resource] {
-				p.during(sp)
+		for k, sps := range resourceTimes(tr, looked) {
+			for _, p := range byRes[k] {
+				for _, sp := range sps {
+					p.during(sp)
+				}
 			}
 		}
 	}

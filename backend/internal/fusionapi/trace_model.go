@@ -80,6 +80,9 @@ type Resource struct {
 	// died before its handler ran, or has no tracing), worked out from the calls and what ikhnos knows (a fused read that joins
 	// anything to the resources; see fuse_inferred.go). Its logs, metrics and measures are joined like any other's.
 	Inferred *Inferred `json:"inferred,omitempty"`
+	// Dependency is set on a resource made of a dependency the trace does not show (include=dependencies; fuse_deps.go): a
+	// service the trace's services were seen talking to. Its joins are like any other resource's.
+	Dependency *ResourceDependency `json:"dependency,omitempty"`
 	// Errors says, by part (metrics, contextLogs), why this resource's own read of it failed, so that a resource whose read
 	// failed is not taken for one that had nothing to read (a fused read; the warnings name the resources too).
 	Errors map[string]string `json:"errors,omitempty"`

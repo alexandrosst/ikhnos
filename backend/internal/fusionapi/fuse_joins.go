@@ -27,6 +27,9 @@ func FusedReads(s Scope, opts FuseOptions) int {
 		}
 		if !s.AppLimited { // (refused before any read, see checkFilters; the measures are not read for such a caller)
 			n += len(opts.PromQL) + len(opts.Measures)
+			if opts.Dependencies {
+				n++ // whether they send traces of their own
+			}
 		}
 	}
 	return n
@@ -130,9 +133,16 @@ func (r *fuseRun) contextLogs() {
 	r.start(func() { r.forEach(r.contextLogsAtOnce(), SourceContextLogs, r.contextLogsOf) })
 }
 
-// contextFilter is what a resource's own read of its context lines asks for.
+// contextFilter is what a resource's own read of its context lines asks for. A resource that sent no telemetry of its own (a
+// service inferred from the calls to it, a dependency) is named after its workload, which need not be the service_name its
+// lines carry: an uninstrumented container's lines take one from its labels (app, ...) or none at all. So where its pod is
+// known, its lines are read by the pod alone.
 func (r *fuseRun) contextFilter(res *Resource) LogFilter {
-	return LogFilter{Service: res.Service, Namespace: res.Namespace, Pod: res.Pod, Cluster: res.Cluster, NoTrace: true,
+	svc := res.Service
+	if res.Pod != "" && (res.Inferred != nil || res.Dependency != nil) {
+		svc = ""
+	}
+	return LogFilter{Service: svc, Namespace: res.Namespace, Pod: res.Pod, Cluster: res.Cluster, NoTrace: true,
 		Severity: r.opts.LogSeverity, Contains: r.opts.LogContains, Backward: true}
 }
 
