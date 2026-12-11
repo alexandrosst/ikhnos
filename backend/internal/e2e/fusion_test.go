@@ -124,7 +124,7 @@ func sendTelemetry(t *testing.T, ctx context.Context, conn *grpc.ClientConn) sen
 			span(ids[0], nil, "GET /cart", tracepb.Span_SPAN_KIND_SERVER, 0, 300*time.Millisecond, nil, str("http.route", "/cart")),
 			// A sender that writes provenance on the span itself: the gateway drops it (transform/provenance).
 			span(ids[1], ids[0], "POST checkout", tracepb.Span_SPAN_KIND_CLIENT, 20*time.Millisecond, 280*time.Millisecond, nil,
-				str("ikhnos.cluster.id", "spoofed")),
+				str("ikhnos.cluster.id", "spoofed"), str("peer.service", "checkout")),
 		}}}},
 		{Resource: checkout.resource("otlp"), ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
 			span(ids[2], ids[1], "POST /checkout", tracepb.Span_SPAN_KIND_SERVER, 30*time.Millisecond, 270*time.Millisecond,

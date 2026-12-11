@@ -1322,6 +1322,7 @@ export interface FusedMeasures {
   groups: string[]
   stepSeconds: number
   rateWindow: string
+  services?: ServiceMeasures[]
   pods?: PodMeasures[]
   workloads?: WorkloadMeasures[]
   nodes?: NodeMeasures[]
@@ -2868,6 +2869,16 @@ export interface ServiceDoc {
 export type ServiceExposure = 'internal' | 'node-port' | 'load-balancer' | 'ingress'
 
 export type ServiceKind = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job'
+
+export interface ServiceMeasures {
+  cluster?: string
+  clusterName?: string
+  namespace?: string
+  service: string
+  resources: string[]
+  spanTime?: ReadWindow
+  measures: Measure[]
+}
 
 export interface ServiceMesh {
   mesh: string

@@ -1,0 +1,259 @@
+package fusionapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// tempoRate is a series of Tempo's metrics answer: a rate by status, at the trace's minute, with the labels given (a value
+// of zero is left out, as Tempo does).
+func tempoRate(labels map[string]string, values ...float64) map[string]any {
+	var ls []any
+	for _, k := range slices.Sorted(func(yield func(string) bool) {
+		for k := range labels {
+			if !yield(k) {
+				return
+			}
+		}
+	}) {
+		ls = append(ls, map[string]any{"key": k, "value": map[string]any{"stringValue": labels[k]}})
+	}
+	var samples []any
+	base := int64(1791199800000) // 2026-10-05 11:30 UTC, in ms
+	for i, v := range values {
+		s := map[string]any{"timestampMs": strconv.FormatInt(base+int64(i)*15000, 10)}
+		if v != 0 {
+			s["value"] = v
+		}
+		samples = append(samples, s)
+	}
+	return map[string]any{"labels": ls, "samples": samples}
+}
+
+// The services of a trace get their requests and their callers' calls, with the share of each that did not end in an error:
+// checkoutservice handled 3 requests a second, one in four of them failing at the trace's time; emailservice, which died
+// mid-request and sent no span, handled none, and its callers' calls to it all failed.
+func TestEachServiceOfATraceHasItsRequestsAndItsCallersCalls(t *testing.T) {
+	f := newFake(t)
+	var mu sync.Mutex
+	var asked []string
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/api/metrics/query_range") {
+			writeJSON(w, boutiqueTrace())
+			return
+		}
+		q := r.Form.Get("q")
+		mu.Lock()
+		asked = append(asked, q)
+		mu.Unlock()
+		if r.Form.Get("step") == "" || r.Form.Get("start") == "" || r.Form.Get("end") == "" {
+			t.Errorf("a metrics query without its range: %v", r.Form)
+		}
+		svc := func(name, status string) map[string]string {
+			return map[string]string{"resource.service.name": name, "resource.k8s.namespace.name": "boutique", "resource.ikhnos.cluster.id": "cl-1", "status": status}
+		}
+		var series []any
+		switch {
+		case strings.HasPrefix(q, "{ kind = server"):
+			series = []any{tempoRate(svc("checkoutservice", "unset"), 2, 2.25, 3), tempoRate(svc("checkoutservice", "error"), 0, 0.75, 0),
+				tempoRate(svc("productcatalogservice", "unset"), 1, 1, 1)}
+		case strings.Contains(q, `span.peer.service = "emailservice"`):
+			series = []any{tempoRate(map[string]string{"status": "error"}, 0, 0.5, 0.5)}
+		case strings.Contains(q, `span.peer.service = "checkoutservice"`):
+			series = []any{tempoRate(map[string]string{"status": "unset"}, 1, 1, 1)}
+		}
+		writeJSON(w, map[string]any{"series": series})
+	}
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"status": "success", "data": []any{}})
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Measures: []string{MeasureService}, Extras: &fakeExtras{view: boutiqueView()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm := got.Measures
+	if fm == nil || got.Sources[SourceMeasures] != SourceOK {
+		t.Fatalf("%v %v", got.Sources, got.Warnings)
+	}
+	by := map[string]ServiceMeasures{}
+	for _, s := range fm.Services {
+		by[s.Service] = s
+	}
+	measure := func(s, id string) *Measure {
+		for i, m := range by[s].Measures {
+			if m.ID == id {
+				return &by[s].Measures[i]
+			}
+		}
+		return nil
+	}
+	co := measure("checkoutservice", "service.requests")
+	cs := measure("checkoutservice", "service.request_success")
+	if co == nil || cs == nil || *co.Series[0].Max != 3 || len(co.Series[0].Points) != 3 {
+		t.Fatalf("checkoutservice: %+v", by["checkoutservice"])
+	}
+	// The share over the window is of all its requests (7.25 of 8 succeeded), not the mean of the three points.
+	if a := *cs.Series[0].Avg; a != 7.25/8 || *cs.Series[0].Min != 0.75 || cs.Unit != unitRatio {
+		t.Errorf("checkoutservice's share: %+v", cs.Series[0])
+	}
+	if cs.Query != `{ kind = server && resource.service.name = "checkoutservice" && resource.k8s.namespace.name = "boutique" && resource.ikhnos.cluster.id = "cl-1" } | rate() by (status)` {
+		t.Errorf("its query: %s", cs.Query)
+	}
+	if c := measure("checkoutservice", "service.call_success"); c == nil || *c.Series[0].Avg != 1 {
+		t.Errorf("checkoutservice's callers: %+v", c)
+	}
+	// emailservice: no request of its own, every call to it failed; and the minute with no call to it has no share.
+	if measure("emailservice", "service.requests") != nil {
+		t.Errorf("emailservice handled requests: %+v", by["emailservice"])
+	}
+	es := measure("emailservice", "service.call_success")
+	if es == nil || *es.Series[0].Avg != 0 || len(es.Series[0].Points) != 2 || !strings.Contains(es.Query, `span.rpc.service =~ "^(.+\\.)?(?i:emailservice)$"`) {
+		t.Errorf("emailservice's callers: %+v", es)
+	}
+	if !slices.Contains(by["emailservice"].Resources, "r3") && len(by["emailservice"].Resources) == 0 {
+		t.Errorf("emailservice's resources: %v", by["emailservice"].Resources)
+	}
+	// Their own spans in one query, their callers' in one each.
+	if server := slices.IndexFunc(asked, func(q string) bool { return strings.HasPrefix(q, "{ kind = server") }); server < 0 || len(asked) != 5 {
+		t.Errorf("asked: %v", asked)
+	}
+
+	// A token limited to namespaces: its limits are in every query, and the services are still read.
+	mu.Lock()
+	asked = nil
+	mu.Unlock()
+	scope := Scope{Signals: Signals, Namespaces: []string{"boutique"}}
+	got, err = f.client().FuseTrace(context.Background(), scope, traceHex, FuseOptions{Measures: []string{MeasureService}, Extras: &fakeExtras{view: boutiqueView()}})
+	if err != nil || len(got.Measures.Services) == 0 {
+		t.Fatalf("%v %+v", err, got.Measures)
+	}
+	for _, q := range asked {
+		if !strings.Contains(q, `resource.k8s.namespace.name`) || !strings.Contains(q, "boutique") {
+			t.Errorf("a query without the token's namespaces: %s", q)
+		}
+	}
+}
+
+// A call names its callee by its peer.service, the DNS name it called, or its gRPC service: as Tempo reads the regular
+// expressions (Go's, whole value), these match the service's and not another's.
+func TestACallNamesItsCalleeOnlyByItsOwnName(t *testing.T) {
+	cond := calleeCond(map[string]string{lblService: "emailservice", lblNamespace: "shop"})
+	res := regexp.MustCompile(`=~ ("(?:[^"\\]|\\.)*")`).FindAllStringSubmatch(cond, -1)
+	if len(res) != 2 {
+		t.Fatalf("%s", cond)
+	}
+	unq := func(s string) *regexp.Regexp {
+		u, err := strconv.Unquote(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return regexp.MustCompile(u)
+	}
+	dns, rpc := unq(res[0][1]), unq(res[1][1])
+	for _, a := range []string{"emailservice", "emailservice.shop", "emailservice.shop.svc.cluster.local"} {
+		if !dns.MatchString(a) {
+			t.Errorf("%s does not name it", a)
+		}
+	}
+	for _, a := range []string{"emailservice2", "emailservice.other", "myemailservice.shop"} {
+		if dns.MatchString(a) {
+			t.Errorf("%s names it", a)
+		}
+	}
+	if !rpc.MatchString("hipstershop.EmailService") || !rpc.MatchString("emailservice") || rpc.MatchString("hipstershop.NotEmailService") {
+		t.Errorf("rpc: %s", rpc)
+	}
+}
+
+// Many services are read in several queries of their own spans, each short enough for Tempo (maxTraceQL).
+func TestManyServicesAreReadInQueriesTempoCanParse(t *testing.T) {
+	f := newFake(t)
+	var mu sync.Mutex
+	var asked []string
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Form.Get("q"))
+		mu.Unlock()
+		writeJSON(w, map[string]any{"series": []any{}})
+	}
+	var places []*mplace
+	var looked []*Resource
+	for i := range 30 {
+		key := "r" + strconv.Itoa(i)
+		places = append(places, &mplace{keys: map[string]string{lblService: "service-number-" + strconv.Itoa(i), lblNamespace: "a-long-namespace", lblCluster: "cl-0123456789"},
+			resources: []string{key}})
+		res := &Resource{Key: key}
+		if i >= 27 { // the last three sent no span: their callers' view is read first
+			res.Inferred = &Inferred{}
+		}
+		looked = append(looked, res)
+	}
+	r := &fuseRun{c: f.client(), s: AllSignals(), ctx: context.Background(), sem: make(chan struct{}, 4), f: &Fused{Trace: &Trace{}}, looked: looked}
+	ran, found, failed := r.serviceMeasures(places, 15e9)
+	server := 0
+	for _, q := range asked {
+		if len(q) > maxTraceQL {
+			t.Errorf("%d bytes: %s", len(q), q)
+		}
+		if strings.HasPrefix(q, "{ kind = server") {
+			server++
+		}
+	}
+	if server < 2 || len(asked)-server != maxCallPlaces || len(failed) != 0 || !ran["service.requests"] || len(found) != 0 {
+		t.Errorf("%d server queries, %d of callers, failed %v", server, len(asked)-server, failed)
+	}
+	for _, n := range []string{"27", "28", "29", "0"} {
+		if !slices.ContainsFunc(asked, func(q string) bool { return strings.Contains(q, `span.peer.service = "service-number-`+n+`"`) }) {
+			t.Errorf("the callers of service-number-%s were not read", n)
+		}
+	}
+}
+
+// Each service measure names the panel it is taken from, and that panel reads the same spans, as a rate by status.
+func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "chart", "ikhnos-fusion", "files", "dashboards", "applications.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Title  string
+		Panels []struct {
+			Title   string
+			Repeat  string
+			Targets []struct{ Query string }
+		}
+	}
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range serviceMeasureDefs {
+		i := slices.IndexFunc(d.Panels, func(p struct {
+			Title   string
+			Repeat  string
+			Targets []struct{ Query string }
+		}) bool {
+			return d.Title+" › "+p.Title == m.dashboard
+		})
+		if i < 0 {
+			t.Errorf("%s: no panel %q", m.id, m.dashboard)
+			continue
+		}
+		q := d.Panels[i].Targets[0].Query
+		kind := strings.Fields(m.expr)[3] // server or client
+		if !strings.HasPrefix(q, "{ kind = "+kind+" && ") || !strings.HasSuffix(q, " | rate() by (status)") {
+			t.Errorf("%s: its panel reads %s", m.id, q)
+		}
+		if m.label == "" || m.unit == "" || m.needs == "" || !strings.HasPrefix(m.id, MeasureService+".") {
+			t.Errorf("%s: says too little", m.id)
+		}
+	}
+}

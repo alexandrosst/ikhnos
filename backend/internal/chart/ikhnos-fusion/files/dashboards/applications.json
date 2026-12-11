@@ -999,6 +999,277 @@
       }
     },
     {
+      "id": 104,
+      "type": "row",
+      "title": "Success: $service",
+      "collapsed": false,
+      "repeat": "service",
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Requests it handled, by outcome",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "query": "{ kind = server && resource.service.name = \"${service}\" } | rate() by (status)",
+          "step": "1m"
+        }
+      ],
+      "description": "The service's server spans per second, stacked as shares: the red share is the requests that ended in an error (for HTTP a 5xx; a 4xx is not an error of the server under OpenTelemetry's conventions), the rest succeeded. Only a service with tracing has any. A service that died mid-request records none of the requests it never handled: see its callers' view, beside. The same figures, for each service of a trace, are in a fused trace's measures (service.requests, service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "percent",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          },
+          "noValue": "None in this time range",
+          "unit": "suffix: /s"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*error.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "error"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*unset.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "no error (unset)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*\"ok\".*|.*=ok.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-green"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "ok"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Calls to it from its callers, by outcome",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "query": "{ kind = client && (span.peer.service = \"${service}\" || span.server.address =~ \"^${service}(\\\\..+)?$\" || span.rpc.service =~ \"^(.+\\\\.)?(?i:${service})$\") } | rate() by (status)",
+          "step": "1m"
+        }
+      ],
+      "description": "Its callers' client spans that name it, per second, stacked as shares: a call names it by peer.service, by the DNS name it called (server.address: the service, or the service and its namespace), or by its gRPC service (rpc.service, as hipstershop.EmailService for emailservice). It counts the calls that never reached it (a dead pod, a refused connection), which the service's own spans cannot. A call to a bare IP names nothing and is not counted. The same figures are in a fused trace's measures (service.calls, service.call_success). The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "percent",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          },
+          "noValue": "None in this time range",
+          "unit": "suffix: /s"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*error.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "error"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*unset.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "no error (unset)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*\"ok\".*|.*=ok.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-green"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "ok"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 105,
+      "type": "row",
+      "title": "Logs",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
       "id": 11,
       "type": "timeseries",
       "title": "Log lines per minute, by service",
@@ -1008,7 +1279,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 47,
         "w": 12,
         "h": 7
       },
@@ -1069,7 +1340,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 37,
+        "y": 47,
         "w": 12,
         "h": 7
       },
@@ -1130,7 +1401,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 54,
         "w": 24,
         "h": 12
       },

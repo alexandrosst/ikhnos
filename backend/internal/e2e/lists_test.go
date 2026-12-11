@@ -187,6 +187,10 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 			queries++
 			u := st.prometheus + "/api/v1/query_range?" + url.Values{"query": {q}, "start": {strconv.FormatInt(now-600, 10)},
 				"end": {strconv.FormatInt(now, 10)}, "step": {"15"}}.Encode()
+			if m.Store == "tempo" {
+				u = st.tempo + "/api/metrics/query_range?" + url.Values{"q": {q}, "start": {strconv.FormatInt(now-600, 10)},
+					"end": {strconv.FormatInt(now, 10)}, "step": {"15s"}}.Encode()
+			}
 			r, err := http.Get(u)
 			if err != nil {
 				t.Fatal(err)
@@ -215,6 +219,36 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 	if len(f.Measures.Missing) == 0 || f.Measures.Skipped[fusionapi.MeasureLinks] == "" {
 		t.Errorf("measures of a trace in one cluster, with no Kubernetes figures: %+v", f.Measures)
 	}
+
+	// The services' requests and their callers' calls, from the real Tempo's TraceQL metrics: checkout's one request ended in
+	// an error; frontend's call to it (peer.service) did not, as frontend saw it.
+	share := func(f *fusionapi.Fused, svc, id string) *float64 {
+		for _, sm := range f.Measures.Services {
+			if sm.Service != svc {
+				continue
+			}
+			for _, m := range sm.Measures {
+				if m.ID == id && len(m.Series) == 1 {
+					return m.Series[0].Avg
+				}
+			}
+		}
+		return nil
+	}
+	eventually(t, "Tempo counts the services' spans", 60*time.Second, func() string {
+		f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasureService}})
+		if err != nil {
+			return err.Error()
+		}
+		req, call := share(f, "checkout", "service.request_success"), share(f, "checkout", "service.call_success")
+		if req == nil || call == nil {
+			return fmt.Sprintf("not yet: %+v, warnings %v", f.Measures.Services, f.Warnings)
+		}
+		if *req != 0 || *call != 1 {
+			return fmt.Sprintf("checkout's requests %v, calls to it %v", *req, *call)
+		}
+		return ""
+	})
 }
 
 // The Kubernetes events and the nodes' kernel lines of a fused read, against the real Loki: both queries are ones it takes

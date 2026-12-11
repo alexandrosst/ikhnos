@@ -61,6 +61,7 @@ type FusedMeasures struct {
 	StepSeconds float64 `json:"stepSeconds"`
 	RateWindow  string  `json:"rateWindow"`
 
+	Services  []ServiceMeasures  `json:"services,omitempty"`
 	Pods      []PodMeasures      `json:"pods,omitempty"`
 	Workloads []WorkloadMeasures `json:"workloads,omitempty"`
 	Nodes     []NodeMeasures     `json:"nodes,omitempty"`
@@ -71,6 +72,19 @@ type FusedMeasures struct {
 	Missing []MissingMeasure `json:"missing,omitempty"`
 	// Skipped says, by group, why a group asked for was not read: the trace has no such place, or the token may not.
 	Skipped map[string]string `json:"skipped,omitempty"`
+}
+
+// ServiceMeasures are the measures of a service the trace ran in (or called): its requests and its callers' calls to it.
+type ServiceMeasures struct {
+	Cluster     string   `json:"cluster,omitempty"`
+	ClusterName string   `json:"clusterName,omitempty"`
+	Namespace   string   `json:"namespace,omitempty"`
+	Service     string   `json:"service"`
+	Resources   []string `json:"resources"`
+	// SpanTime is from the first start to the last end of the trace's spans that ran here; for a service that sent no span,
+	// of the calls made to it; for a dependency, of the spans of the resources it is tied to.
+	SpanTime *ReadWindow `json:"spanTime,omitempty"`
+	Measures []Measure   `json:"measures"`
 }
 
 // PodMeasures are the measures of a pod the trace ran in. Resources are the keys of the trace's resources in it.
@@ -292,6 +306,10 @@ func measurePlaces(group string, tr *Trace, looked []*Resource) []*mplace {
 	default:
 		for _, r := range looked {
 			switch group {
+			case MeasureService:
+				if r.Service != "" {
+					add(map[string]string{lblService: r.Service, lblNamespace: r.Namespace, lblCluster: r.Cluster}, r.Key, 0)
+				}
 			case MeasurePod:
 				if r.Pod != "" {
 					add(map[string]string{lblCluster: r.Cluster, lblNamespace: r.Namespace, lblPod: r.Pod}, r.Key, 0)
@@ -455,7 +473,21 @@ func (r *fuseRun) measures() {
 	}
 	var jobs []*job
 	placesOf := map[string][]*mplace{}
+	var svcPlaces []*mplace
 	for _, g := range groups {
+		if g == MeasureService {
+			// (Tempo's TraceQL metrics, not Prometheus: fuse_service_measures.go)
+			if !r.s.Allows(SignalTraces) {
+				fm.Skipped[g] = "these figures are counted from traces, which this token may not read"
+				continue
+			}
+			if svcPlaces = measurePlaces(g, r.f.Trace, r.looked); len(svcPlaces) == 0 {
+				fm.Skipped[g] = noPlaces[g]
+				continue
+			}
+			placesOf[g] = svcPlaces
+			continue
+		}
 		if len(r.s.Namespaces) > 0 && g != MeasurePod && g != MeasureWorkload {
 			fm.Skipped[g] = "these figures belong to no namespace, so a token limited to namespaces cannot read them"
 			continue
@@ -497,11 +529,20 @@ func (r *fuseRun) measures() {
 			}
 		}
 	}
-	if len(jobs) == 0 {
+	if len(jobs) == 0 && len(svcPlaces) == 0 {
 		return
 	}
 	r.start(func() {
+		var svcRan, svcFound map[string]bool
+		var svcFailed map[string]error
 		var wg sync.WaitGroup
+		if len(svcPlaces) > 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				svcRan, svcFound, svcFailed = r.serviceMeasures(svcPlaces, step)
+			}()
+		}
 		for _, j := range jobs {
 			wg.Add(1)
 			go func() {
@@ -523,6 +564,9 @@ func (r *fuseRun) measures() {
 		found := map[string]bool{} // measure id -> some place had a series of it
 		ran := map[string]bool{}
 		failed := map[string]error{}
+		maps.Copy(found, svcFound)
+		maps.Copy(ran, svcRan)
+		maps.Copy(failed, svcFailed)
 		var truncated []string
 		for _, j := range jobs {
 			if j.err != nil {
@@ -564,7 +608,7 @@ func (r *fuseRun) measures() {
 					fm.add(g, p)
 				}
 			}
-			for _, d := range measureDefs {
+			for _, d := range allMeasureDefs() {
 				if ran[d.id] && !found[d.id] {
 					fm.Missing = append(fm.Missing, MissingMeasure{ID: d.id, Group: d.group, Needs: d.needs})
 				}
@@ -590,17 +634,21 @@ var noPlaces = map[string]string{
 	MeasureNode:     "no resource of the trace (of those looked up) names its node",
 	MeasureCluster:  "no resource of the trace (of those looked up) names its cluster",
 	MeasureLinks:    "no call of the trace crosses from one cluster to another (that you may see both of)",
+	MeasureService:  "no resource of the trace (of those looked up) names its service",
 }
 
 // measureIndex is a measure's place in the list.
 func measureIndex(id string) int {
-	return slices.IndexFunc(measureDefs, func(d measureDef) bool { return d.id == id })
+	return slices.IndexFunc(allMeasureDefs(), func(d measureDef) bool { return d.id == id })
 }
 
 // add puts a place's measures in the answer, under its group.
 func (fm *FusedMeasures) add(group string, p *mplace) {
 	k := p.keys
 	switch group {
+	case MeasureService:
+		fm.Services = append(fm.Services, ServiceMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Service: k[lblService], Resources: p.resources,
+			SpanTime: p.spanTime(), Measures: p.measures})
 	case MeasurePod:
 		fm.Pods = append(fm.Pods, PodMeasures{Cluster: k[lblCluster], Namespace: k[lblNamespace], Pod: k[lblPod], Resources: p.resources, SpanTime: p.spanTime(), Measures: p.measures})
 	case MeasureWorkload:
@@ -617,6 +665,9 @@ func (fm *FusedMeasures) add(group string, p *mplace) {
 
 // name gives the places the names of their clusters, where ikhnos knows them and the Scope may see them.
 func (fm *FusedMeasures) name(s Scope, n *Names) {
+	for i := range fm.Services {
+		fm.Services[i].ClusterName = n.cluster(s, fm.Services[i].Cluster)
+	}
 	for i := range fm.Pods {
 		fm.Pods[i].ClusterName = n.cluster(s, fm.Pods[i].Cluster)
 	}

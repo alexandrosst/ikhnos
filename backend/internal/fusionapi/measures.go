@@ -22,8 +22,8 @@ const (
 	MeasureLinks    = "links"
 )
 
-// MeasureGroups is every group, in the order the answer gives them.
-var MeasureGroups = []string{MeasurePod, MeasureWorkload, MeasureNode, MeasureCluster, MeasureLinks}
+// MeasureGroups is every group, in the order the answer gives them (MeasureService: fuse_service_measures.go).
+var MeasureGroups = []string{MeasurePod, MeasureWorkload, MeasureNode, MeasureCluster, MeasureLinks, MeasureService}
 
 // The units of the measures: what a value of each is in.
 const (
@@ -265,7 +265,7 @@ func (d measureDef) exprFor(kind int, sel string, t measureTimes) (string, bool)
 // measuresOf is the measures of a group, in their order.
 func measuresOf(group string) []measureDef {
 	var out []measureDef
-	for _, d := range measureDefs {
+	for _, d := range allMeasureDefs() {
 		if d.group == group {
 			out = append(out, d)
 		}
@@ -294,7 +294,9 @@ func ParseMeasureGroups(v string) ([]string, error) {
 // for gives one query).
 type MeasureInfo struct {
 	ID, Group, Label, Unit, Dashboard, Needs string
-	Queries                                  []string
+	// Store is the store the queries are for: prometheus (PromQL), or tempo (TraceQL metrics, the service group's).
+	Store   string
+	Queries []string
 }
 
 // exampleTimes are the times of MeasureCatalogue's queries.
@@ -310,7 +312,7 @@ func MeasureCatalogue() []MeasureInfo {
 	}
 	var out []MeasureInfo
 	for _, d := range measureDefs {
-		mi := MeasureInfo{ID: d.id, Group: d.group, Label: d.label, Unit: d.unit, Dashboard: d.dashboard, Needs: d.needs}
+		mi := MeasureInfo{ID: d.id, Group: d.group, Label: d.label, Unit: d.unit, Dashboard: d.dashboard, Needs: d.needs, Store: "prometheus"}
 		for kind, k := range workloadKinds {
 			sel := example[d.group]
 			if d.group == MeasureWorkload {
@@ -324,6 +326,15 @@ func MeasureCatalogue() []MeasureInfo {
 			}
 		}
 		out = append(out, mi)
+	}
+	place := map[string]string{lblService: "cart", lblNamespace: "shop", lblCluster: "cl-1"}
+	for _, d := range serviceMeasureDefs {
+		cond := serverCond(place)
+		if d.expr == callersQuery {
+			cond = calleeCond(place)
+		}
+		out = append(out, MeasureInfo{ID: d.id, Group: d.group, Label: d.label, Unit: d.unit, Dashboard: d.dashboard, Needs: d.needs, Store: "tempo",
+			Queries: []string{strings.Replace(d.expr, "PLACE", cond, 1)}})
 	}
 	return out
 }
