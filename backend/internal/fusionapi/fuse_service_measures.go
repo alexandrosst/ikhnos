@@ -101,7 +101,7 @@ func withScope(q, sc string) string {
 	if sc == "" {
 		return q
 	}
-	return strings.Replace(q, "{ ", "{ "+sc+" && ", 1)
+	return strings.Replace(q, "{ ", "{ ("+sc+") && ", 1) // (in parentheses: whatever its own operators, it holds as a whole)
 }
 
 // tempoSeries is one series of Tempo's metrics answer: its labels, as Tempo names them (resource.service.name, status), and
@@ -227,7 +227,7 @@ func (r *fuseRun) serviceMeasures(places []*mplace, step time.Duration) (ran, fo
 	by := " | rate() by (resource." + attrService + ", resource." + attrNamespace + ", resource." + attrCluster + ", status)"
 	head := "{ kind = server && "
 	if sc != "" {
-		head += sc + " && "
+		head += "(" + sc + ") && "
 	}
 	var queries []string
 	var alts []string

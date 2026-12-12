@@ -249,6 +249,21 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 		}
 		return ""
 	})
+	// A token limited to namespaces: its limits are on every TraceQL query, which the real Tempo takes, and it counts the callers
+	// it may see (frontend is in shop, checkout in payments).
+	limited := fusionapi.Scope{Signals: fusionapi.Signals, Namespaces: []string{"payments"}}
+	f, err = c.FuseTrace(ctx, limited, s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasureService}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range f.Warnings {
+		if strings.HasPrefix(w, "measures") {
+			t.Errorf("a warning: %s", w)
+		}
+	}
+	if share(f, "checkout", "service.request_success") == nil || share(f, "checkout", "service.call_success") != nil {
+		t.Errorf("a token limited to payments: %+v", f.Measures.Services)
+	}
 }
 
 // The Kubernetes events and the nodes' kernel lines of a fused read, against the real Loki: both queries are ones it takes

@@ -274,11 +274,14 @@ type fakeExtras struct {
 	cls    []string
 	ids    []string
 	limit  int
+	mu     sync.Mutex // (a bulk read asks for the changes of several traces at once)
 }
 
 func (f *fakeExtras) Topology(context.Context) (*TopologyView, error)  { return f.view, f.err }
 func (f *fakeExtras) Applications(context.Context) ([]AppGroup, error) { return f.groups, f.err }
 func (f *fakeExtras) Changes(_ context.Context, since, until time.Time, clusters, ids []string, limit int) ([]ChangeEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.since, f.until, f.cls, f.ids, f.limit = since, until, clusters, ids, limit
 	return f.events, f.err
 }
