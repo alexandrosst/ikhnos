@@ -7,6 +7,7 @@ package fusionapi
 // at all: a pod that died mid-request records nothing of the requests it never handled, its callers record every failed call.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -41,7 +42,11 @@ const (
 	serverQuery  = `{ kind = server && PLACE } | rate() by (status)`
 	rootQuery    = `{ nestedSetParent < 0 && PLACE } | rate() by (status)`
 	callersQuery = `{ kind = client && (PLACE) } | rate() by (status)`
+	latencyQuery = `{ kind = server && PLACE } | quantile_over_time(duration, .5, .9, .95)`
 )
+
+// latencyQuantiles are the quantiles of the latency figures, as Tempo labels their series (p) and as the answer does.
+var latencyQuantiles = [][2]string{{"0.5", "p50"}, {"0.9", "p90"}, {"0.95", "p95"}}
 
 // traceMeasureDefs are the figures counted from traces (Tempo's TraceQL metrics, not Prometheus), in the order the answer
 // gives them within their groups.
@@ -50,6 +55,8 @@ var traceMeasureDefs = []measureDef{
 		dashboard: "Applications › Requests handled per second, by service", needs: needServerSpans, expr: serverQuery},
 	{id: "service.request_success", label: "Requests it handled that did not end in an error (for HTTP, not a 5xx), share", unit: unitRatio, group: MeasureService,
 		dashboard: "Applications › Requests that did not end in an error, share, by service", needs: needServerSpans, expr: serverQuery},
+	{id: "service.latency", label: "Request latency (its server spans' duration), p50, p90 and p95: Tempo's estimate, from power-of-two buckets of durations, close at p50 and often a few tens of percent high at p90 and p95; good for a change over time or between services, not for a tight objective", unit: unitSeconds, group: MeasureService,
+		dashboard: "Applications › Request latency p50 / p90 / p95, by service", needs: needServerSpans, expr: latencyQuery},
 	{id: "service.calls", label: "Calls its callers made to it (their client spans that name it), per second", unit: unitPerSec, group: MeasureService,
 		needs: needCallerSpans, expr: callersQuery},
 	{id: "service.call_success", label: "Calls its callers made to it that did not end in an error, share", unit: unitRatio, group: MeasureService,
@@ -60,6 +67,8 @@ var traceMeasureDefs = []measureDef{
 		needs: needRootSpans, expr: rootQuery},
 	{id: "pod.requests", label: "Requests it handled (the server spans of its service in this pod), per second", unit: unitPerSec, group: MeasurePod,
 		dashboard: "Applications › Requests that did not end in an error, share, by pod", needs: needPodSpans, expr: serverQuery},
+	{id: "pod.latency", label: "Request latency (the server spans of its service in this pod), p50, p90 and p95: Tempo's estimate, as its service's; one slow replica shows here", unit: unitSeconds, group: MeasurePod,
+		dashboard: "Applications › Request latency p95, by pod", needs: needPodSpans, expr: latencyQuery},
 	{id: "pod.request_success", label: "Requests it handled that did not end in an error, share: one bad replica among good ones shows here, not in its service's share", unit: unitRatio, group: MeasurePod,
 		dashboard: "Applications › Requests that did not end in an error, share, by pod", needs: needPodSpans, expr: serverQuery},
 }
@@ -139,15 +148,16 @@ func withScope(q, sc string) string {
 // parameter is ignored: the hint is what Tempo 2.8 honours.)
 const noExemplars = " with (exemplars=0)"
 
-// tempoSeries is one series of Tempo's metrics answer: its labels, as Tempo names them (resource.service.name, status), and
-// its points, at the step's times (a sample with no value is zero).
+// tempoSeries is one series of Tempo's metrics answer: its labels, as Tempo names them (resource.service.name, status, p),
+// and its points, at the step's times. Tempo leaves a sample's value out when it is zero: for a rate that is none, for a
+// quantile it is a step with no span, which has no point.
 type tempoSeries struct {
 	labels map[string]string
 	points []Point
 }
 
 // tempoMetricsRange reads a TraceQL metrics query over the window at the step.
-func (c *Client) tempoMetricsRange(ctx context.Context, q string, w TimeRange, step time.Duration) ([]tempoSeries, error) {
+func (c *Client) tempoMetricsRange(ctx context.Context, q string, w TimeRange, step time.Duration, quantiles bool) ([]tempoSeries, error) {
 	var res struct {
 		Series []struct {
 			Labels []struct {
@@ -155,8 +165,8 @@ func (c *Client) tempoMetricsRange(ctx context.Context, q string, w TimeRange, s
 				Value map[string]any `json:"value"`
 			} `json:"labels"`
 			Samples []struct {
-				TimestampMs string  `json:"timestampMs"`
-				Value       float64 `json:"value"`
+				TimestampMs string   `json:"timestampMs"`
+				Value       *float64 `json:"value"`
 			} `json:"samples"`
 		} `json:"series"`
 	}
@@ -177,7 +187,12 @@ func (c *Client) tempoMetricsRange(ctx context.Context, q string, w TimeRange, s
 			if err != nil {
 				continue
 			}
-			ts.points = append(ts.points, Point{float64(ms) / 1000, p.Value})
+			switch {
+			case p.Value != nil:
+				ts.points = append(ts.points, Point{float64(ms) / 1000, *p.Value})
+			case !quantiles:
+				ts.points = append(ts.points, Point{float64(ms) / 1000, 0})
+			}
 		}
 		out = append(out, ts)
 	}
@@ -239,6 +254,38 @@ func outcomeMeasures(rate, share measureDef, p *mplace, cond string, series []te
 	return out
 }
 
+// latencyMeasures is the latency measure of a place: one series per quantile (p50, p90, p95), each with a point only where a
+// step had a span, taken at the step that holds the trace (see outcomeMeasures). None when no step had any. Its avg is the
+// mean of the steps' quantiles, not a quantile of the window.
+func latencyMeasures(d measureDef, p *mplace, cond string, series []tempoSeries, at float64, step time.Duration) []Measure {
+	at -= step.Seconds() / 2
+	m := Measure{ID: d.id, Label: d.label, Unit: d.unit, Dashboard: d.dashboard, Query: strings.Replace(d.expr, "PLACE", cond, 1)}
+	for _, q := range latencyQuantiles {
+		var of []tempoSeries
+		for _, s := range series {
+			// (by value, not by spelling: 0.95 whether Tempo writes it as a number or a string)
+			if v, err := strconv.ParseFloat(strings.Trim(s.labels["p"], `"`), 64); err == nil && strconv.FormatFloat(v, 'f', -1, 64) == q[0] {
+				of = append(of, s)
+			}
+		}
+		// (Quantiles do not add up: a place the trace does not tell from another of the same name, which has two series, has
+		// none of its own.)
+		if len(of) != 1 || len(of[0].points) == 0 {
+			continue
+		}
+		ms := MetricSeries{Points: slices.Clone(of[0].points)}
+		slices.SortFunc(ms.Points, func(a, b Point) int { return cmp.Compare(a[0], b[0]) })
+		ms.summarise()
+		out := measureSeries(d.group, p, ms, at)
+		out.Labels = map[string]string{"quantile": q[1]}
+		m.Series = append(m.Series, out)
+	}
+	if len(m.Series) == 0 {
+		return nil
+	}
+	return []Measure{m}
+}
+
 // placeRead is a rate by status of some spans of each of the places, read in as few queries as fit Tempo's length (maxTraceQL):
 // the spans pre picks, of the places as alternatives (cond), grouped by the attributes that say which place a series is about.
 type placeRead struct {
@@ -247,10 +294,13 @@ type placeRead struct {
 	cond   func(map[string]string) string
 	attrs  [][2]string // the place's key, and the TraceQL attribute that names it
 	rate   measureDef
-	share  measureDef
+	share  measureDef // (none for a latency read: its one measure is rate)
 	series []tempoSeries
 	err    error
 }
+
+// latency says whether the read is of durations' quantiles rather than a rate by status.
+func (pr *placeRead) latency() bool { return pr.rate.expr == latencyQuery }
 
 // queries are the read's queries, with the Scope's conditions sc.
 func (pr *placeRead) queries(sc string) []string {
@@ -259,6 +309,9 @@ func (pr *placeRead) queries(sc string) []string {
 		by = append(by, a[1])
 	}
 	tail := " | rate() by (" + strings.Join(append(by, "status"), ", ") + ")"
+	if pr.latency() {
+		tail = " | quantile_over_time(duration, .5, .9, .95) by (" + strings.Join(by, ", ") + ")"
+	}
 	head := "{ " + pr.pre + " && "
 	if sc != "" {
 		head += "(" + sc + ") && "
@@ -337,6 +390,12 @@ func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (r
 		reads = append(reads, &placeRead{places: pods, pre: "kind = server", cond: podCond, attrs: podAttrs,
 			rate: traceDef("pod.requests"), share: traceDef("pod.request_success")})
 	}
+	if len(services) > 0 {
+		reads = append(reads, &placeRead{places: services, pre: "kind = server", cond: serverCond, attrs: svcAttrs, rate: traceDef("service.latency")})
+	}
+	if len(pods) > 0 {
+		reads = append(reads, &placeRead{places: pods, pre: "kind = server", cond: podCond, attrs: podAttrs, rate: traceDef("pod.latency")})
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	read := func(q string, done func([]tempoSeries, error)) {
@@ -353,7 +412,7 @@ func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (r
 				return
 			}
 			defer release()
-			done(r.c.tempoMetricsRange(r.ctx, q, r.window, step))
+			done(r.c.tempoMetricsRange(r.ctx, q, r.window, step, strings.Contains(q, "quantile_over_time")))
 		}()
 	}
 	for _, pr := range reads {
@@ -414,12 +473,19 @@ func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (r
 	}
 	for _, pr := range reads {
 		note(pr.rate, pr.err)
-		note(pr.share, pr.err)
+		if !pr.latency() {
+			note(pr.share, pr.err)
+		}
 		if pr.err != nil {
 			continue
 		}
 		for _, p := range pr.places {
-			ms := outcomeMeasures(pr.rate, pr.share, p, pr.cond(p.keys), pr.of(p), p.middle(r.f.Trace), step)
+			var ms []Measure
+			if pr.latency() {
+				ms = latencyMeasures(pr.rate, p, pr.cond(p.keys), pr.of(p), p.middle(r.f.Trace), step)
+			} else {
+				ms = outcomeMeasures(pr.rate, pr.share, p, pr.cond(p.keys), pr.of(p), p.middle(r.f.Trace), step)
+			}
 			for _, m := range ms {
 				found[m.ID] = true
 			}

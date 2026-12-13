@@ -1454,6 +1454,264 @@
       }
     },
     {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Request latency p50 / p90 / p95, by service",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "step": "1m",
+          "query": "{ kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | quantile_over_time(duration, .5, .9, .95) by (resource.service.name) with (exemplars=0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns",
+            "valueLabel": "p"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "0.5",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 0
+                  }
+                }
+              },
+              {
+                "fieldName": "0.9",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 0
+                  }
+                }
+              },
+              {
+                "fieldName": "0.95",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 0
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "0.5": "p50",
+              "0.9": "p90",
+              "0.95": "p95"
+            }
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "resource.service.name"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": false
+            }
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^\"?([^\" ]*)\"? (p[0-9]+)$",
+            "renamePattern": "$1 $2"
+          }
+        }
+      ],
+      "description": "How long each service took to answer the requests it handled (its server spans' duration), minute by minute: the median, and the slowest tenth and twentieth. It includes the time it waited on the services it called. The same figures, for each service of a trace, are in a fused trace's measures (service.latency), beside the trace's own spans' durations. Tempo estimates the quantiles from power-of-two buckets of durations: p50 is close, p90 and p95 often read a few tens of percent high (in a test with durations spread evenly between 10 and 100 ms, the p95 read 121 ms for a true 95). Good to see a change over time, or between services and pods; not for a tight latency objective. A minute with no request has no point (Tempo gives it no value, which is not a latency of zero). The legend's mean is the mean of the minutes.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "axisSoftMin": 0
+          },
+          "noValue": "No requests in this time range",
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Request latency p95, by pod",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 54,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "step": "1m",
+          "query": "{ kind = server && resource.k8s.pod.name != nil && resource.service.name =~ \"^(${service:pipe})$\" } | quantile_over_time(duration, .95) by (resource.k8s.pod.name) with (exemplars=0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns",
+            "valueLabel": "p"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "0.95",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": 0
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "0.95": "p95"
+            }
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "resource.k8s.pod.name"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": false
+            }
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^\"?([^\" ]*)\"? (p[0-9]+)$",
+            "renamePattern": "$1 $2"
+          }
+        }
+      ],
+      "description": "The same p95 for each pod of the services: one slow replica among fast ones (a pod on a busy node, one running short of memory) shows here on its own. The fused trace has p50, p90 and p95 for each pod of a trace (pod.latency). Tempo estimates the quantiles from power-of-two buckets of durations: p50 is close, p90 and p95 often read a few tens of percent high (in a test with durations spread evenly between 10 and 100 ms, the p95 read 121 ms for a true 95). Good to see a change over time, or between services and pods; not for a tight latency objective. A minute with no request has no point (Tempo gives it no value, which is not a latency of zero). The legend's mean is the mean of the minutes.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "axisSoftMin": 0
+          },
+          "noValue": "No requests in this time range",
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 17,
       "type": "timeseries",
       "title": "Calls to its services that failed, per second, by the name called",
@@ -1463,7 +1721,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 62,
         "w": 24,
         "h": 8
       },
@@ -1524,7 +1782,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 70,
         "w": 24,
         "h": 1
       }
@@ -1539,7 +1797,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 63,
+        "y": 71,
         "w": 12,
         "h": 7
       },
@@ -1600,7 +1858,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 63,
+        "y": 71,
         "w": 12,
         "h": 7
       },
@@ -1661,7 +1919,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 70,
+        "y": 78,
         "w": 24,
         "h": 12
       },

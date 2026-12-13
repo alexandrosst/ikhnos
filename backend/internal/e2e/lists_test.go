@@ -254,6 +254,16 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 	if e, c := share(f, "frontend", "service.entry_success"), share(f, "checkout", "service.entry_success"); e == nil || *e != 1 || c != nil {
 		t.Errorf("the entry: frontend %v, checkout %v", e, c)
 	}
+	// frontend's latency, from its one 300 ms request: Tempo's estimate of it, in the bucket that holds 300 ms.
+	for _, sm := range f.Measures.Services {
+		for _, m := range sm.Measures {
+			if sm.Service == "frontend" && m.ID == "service.latency" {
+				if len(m.Series) != 3 || m.Series[0].AtSpans == nil || *m.Series[0].AtSpans < 0.15 || *m.Series[0].AtSpans > 0.6 {
+					t.Errorf("frontend's latency: %+v", m.Series)
+				}
+			}
+		}
+	}
 	// Its value when the trace ran is the step that holds its request (Tempo stamps a step with its start), so it is not zero.
 	for _, sm := range f.Measures.Services {
 		for _, m := range sm.Measures {
@@ -276,6 +286,15 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 	}
 	if v, ok := pods[checkout.name]; !ok || v != 0 {
 		t.Errorf("the pods' requests: %v, warnings %v", pods, f.Warnings)
+	}
+	latency := false
+	for _, p := range f.Measures.Pods {
+		for _, m := range p.Measures {
+			latency = latency || p.Pod == checkout.name && m.ID == "pod.latency" && len(m.Series) == 3
+		}
+	}
+	if !latency {
+		t.Errorf("no latency for checkout's pod: %+v", f.Measures.Pods)
 	}
 	if v, ok := pods[frontend.name]; !ok || v != 1 {
 		t.Errorf("the pods' requests: %v, warnings %v", pods, f.Warnings)

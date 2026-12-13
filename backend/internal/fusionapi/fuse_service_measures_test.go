@@ -131,7 +131,7 @@ func TestEachServiceOfATraceHasItsRequestsAndItsCallersCalls(t *testing.T) {
 		t.Errorf("emailservice's resources: %v", by["emailservice"].Resources)
 	}
 	// Their own spans in one query, their callers' in one each.
-	if server := slices.IndexFunc(asked, func(q string) bool { return strings.HasPrefix(q, "{ kind = server") }); server < 0 || len(asked) != 6 {
+	if server := slices.IndexFunc(asked, func(q string) bool { return strings.HasPrefix(q, "{ kind = server") }); server < 0 || len(asked) != 7 { // (and the latency)
 		t.Errorf("asked: %v", asked)
 	}
 	// The trace began with checkoutservice (its PlaceOrder has no parent): the traces that began with it, and the share of them
@@ -273,6 +273,12 @@ func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
 		}
 		q := d.Panels[i].Targets[0].Query
 		kind := strings.Fields(m.expr)[3] // server or client
+		if m.unit == unitSeconds {
+			if !strings.HasPrefix(q, "{ kind = server && ") || !strings.Contains(q, "| quantile_over_time(duration, ") {
+				t.Errorf("%s: its panel reads %s", m.id, q)
+			}
+			continue
+		}
 		if !strings.HasPrefix(q, "{ kind = "+kind+" && ") || !strings.Contains(q, "| rate() by (") {
 			t.Errorf("%s: its panel reads %s", m.id, q)
 		}
@@ -326,7 +332,11 @@ func TestEachPodOfATraceHasItsOwnRequests(t *testing.T) {
 	if a, b := share("checkoutservice-1"), share("productcatalogservice-1"); a == nil || b == nil || *a != 1 || *b != 0.25 {
 		t.Errorf("shares %v %v: %+v", a, b, got.Measures.Pods)
 	}
-	if len(asked) != 1 || !strings.Contains(asked[0], `resource.k8s.pod.name = "checkoutservice-1"`) || !strings.Contains(asked[0], `rate() by (resource.k8s.pod.name, resource.k8s.namespace.name, resource.ikhnos.cluster.id, status)`) {
+	// One query for the pods' requests, one for their latency.
+	rate := slices.IndexFunc(asked, func(q string) bool {
+		return strings.Contains(q, `rate() by (resource.k8s.pod.name, resource.k8s.namespace.name, resource.ikhnos.cluster.id, status)`)
+	})
+	if len(asked) != 2 || rate < 0 || !strings.Contains(asked[rate], `resource.k8s.pod.name = "checkoutservice-1"`) {
 		t.Errorf("asked: %v", asked)
 	}
 	// The Prometheus figures had nothing: they are missing; the pods' requests are not.
@@ -356,5 +366,58 @@ func TestAFigureFromTracesIsTakenFromTheStepThatHoldsTheTrace(t *testing.T) {
 	// The share has no point where there was no request: the step that holds the trace has one, and it is the one taken.
 	if len(ms[1].Series[0].Points) != 2 || *ms[1].Series[0].Avg != 6.0/11 {
 		t.Errorf("%+v", ms[1].Series[0])
+	}
+}
+
+// A service's and a pod's latency are Tempo's quantiles of their server spans' durations, one series per quantile, with a
+// point only where a step had a span (Tempo leaves an empty step's value out, which is not a latency of zero), taken at the
+// step that holds the trace.
+func TestAServicesLatencyIsItsQuantilesWhereThereWereRequests(t *testing.T) {
+	f := newFake(t)
+	var mu sync.Mutex
+	var asked []string
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/api/metrics/query_range") {
+			writeJSON(w, boutiqueTrace())
+			return
+		}
+		q := r.Form.Get("q")
+		mu.Lock()
+		asked = append(asked, q)
+		mu.Unlock()
+		var series []any
+		if strings.Contains(q, "quantile_over_time(duration, .5, .9, .95) by (resource.service.name,") {
+			for p, v := range map[string]float64{"0.5": 0.05, "0.9": 0.11, "0.95": 0.12} {
+				s := tempoRate(map[string]string{"resource.service.name": "checkoutservice", "resource.k8s.namespace.name": "boutique", "resource.ikhnos.cluster.id": "cl-1"}, v, 0, v*2)
+				s["labels"] = append(s["labels"].([]any), map[string]any{"key": "p", "value": map[string]any{"doubleValue": json.Number(p)}})
+				series = append(series, s)
+			}
+		}
+		writeJSON(w, map[string]any{"series": series})
+	}
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"status": "success", "data": []any{}})
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Measures: []string{MeasureService}, Extras: &fakeExtras{view: boutiqueView()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lat *Measure
+	for _, s := range got.Measures.Services {
+		for i, m := range s.Measures {
+			if s.Service == "checkoutservice" && m.ID == "service.latency" {
+				lat = &s.Measures[i]
+			}
+		}
+	}
+	if lat == nil || len(lat.Series) != 3 || lat.Unit != unitSeconds {
+		t.Fatalf("%+v", lat)
+	}
+	p95 := lat.Series[2]
+	if p95.Labels["quantile"] != "p95" || len(p95.Points) != 2 || *p95.AtSpans != 0.12 || *p95.Max != 0.24 || *p95.Min != 0.12 {
+		t.Errorf("p95: %+v", p95)
+	}
+	if lat.Query != `{ kind = server && resource.service.name = "checkoutservice" && resource.k8s.namespace.name = "boutique" && resource.ikhnos.cluster.id = "cl-1" } | quantile_over_time(duration, .5, .9, .95)` {
+		t.Errorf("its query: %s", lat.Query)
 	}
 }
