@@ -2,8 +2,8 @@ package fusionapi
 
 // The service measures (measures=service): how many requests each service of the trace handled around it and what share of
 // them did not end in an error, as its own server spans say; and how many calls its callers made to it and what share of those
-// did not, as their client spans say. They are Tempo's TraceQL metrics, the queries of the Applications dashboard's "Success"
-// row, read for each service of the trace. The callers' view is the one that still counts when the service could not answer
+// did not, as their client spans say. They are Tempo's TraceQL metrics, read for each service of the trace; the Applications
+// dashboard shows the first share for all its services in one panel, and its callers' failed calls in another. The callers' view is the one that still counts when the service could not answer
 // at all: a pod that died mid-request records nothing of the requests it never handled, its callers record every failed call.
 
 import (
@@ -41,13 +41,13 @@ const (
 // serviceMeasureDefs are the service measures, in the order the answer gives them.
 var serviceMeasureDefs = []measureDef{
 	{id: "service.requests", label: "Requests it handled (its server spans), per second", unit: unitPerSec, group: MeasureService,
-		dashboard: "Applications › Requests it handled, by outcome", needs: needServerSpans, expr: serverQuery},
+		needs: needServerSpans, expr: serverQuery},
 	{id: "service.request_success", label: "Requests it handled that did not end in an error (for HTTP, not a 5xx), share", unit: unitRatio, group: MeasureService,
-		dashboard: "Applications › Requests it handled, by outcome", needs: needServerSpans, expr: serverQuery},
+		dashboard: "Applications › Requests that did not end in an error, share, by service", needs: needServerSpans, expr: serverQuery},
 	{id: "service.calls", label: "Calls its callers made to it (their client spans that name it), per second", unit: unitPerSec, group: MeasureService,
-		dashboard: "Applications › Calls to it from its callers, by outcome", needs: needCallerSpans, expr: callersQuery},
+		needs: needCallerSpans, expr: callersQuery},
 	{id: "service.call_success", label: "Calls its callers made to it that did not end in an error, share", unit: unitRatio, group: MeasureService,
-		dashboard: "Applications › Calls to it from its callers, by outcome", needs: needCallerSpans, expr: callersQuery},
+		dashboard: "Applications › Calls to its services that failed, per second, by the name called", needs: needCallerSpans, expr: callersQuery},
 }
 
 // allMeasureDefs is every measure, in the answer's order.
@@ -104,6 +104,10 @@ func withScope(q, sc string) string {
 	return strings.Replace(q, "{ ", "{ ("+sc+") && ", 1) // (in parentheses: whatever its own operators, it holds as a whole)
 }
 
+// noExemplars has Tempo answer without the exemplar traces of each series, which the figures do not use. (Its exemplars
+// parameter is ignored: the hint is what Tempo 2.8 honours.)
+const noExemplars = " with (exemplars=0)"
+
 // tempoSeries is one series of Tempo's metrics answer: its labels, as Tempo names them (resource.service.name, status), and
 // its points, at the step's times (a sample with no value is zero).
 type tempoSeries struct {
@@ -125,7 +129,7 @@ func (c *Client) tempoMetricsRange(ctx context.Context, q string, w TimeRange, s
 			} `json:"samples"`
 		} `json:"series"`
 	}
-	if err := c.get(ctx, storeTempo, c.Tempo, "/api/metrics/query_range", url.Values{"q": {q}, "start": {unixSec(w.From)}, "end": {unixSec(w.To)},
+	if err := c.get(ctx, storeTempo, c.Tempo, "/api/metrics/query_range", url.Values{"q": {q + noExemplars}, "start": {unixSec(w.From)}, "end": {unixSec(w.To)},
 		"step": {strconv.Itoa(max(int(step.Seconds()), 1)) + "s"}}, nil, &res); err != nil {
 		return nil, err
 	}
@@ -239,7 +243,7 @@ func (r *fuseRun) serviceMeasures(places []*mplace, step time.Duration) (ran, fo
 	}
 	for _, p := range places {
 		alt := "(" + serverCond(p.keys) + ")"
-		if len(head)+len(strings.Join(append(slices.Clone(alts), alt), " || "))+len(by)+4 > maxTraceQL {
+		if len(head)+len(strings.Join(append(slices.Clone(alts), alt), " || "))+len(by)+4+len(noExemplars) > maxTraceQL {
 			flush()
 		}
 		alts = append(alts, alt)
@@ -250,7 +254,7 @@ func (r *fuseRun) serviceMeasures(places []*mplace, step time.Duration) (ran, fo
 	var server []tempoSeries
 	var serverErr error
 	read := func(q string, done func([]tempoSeries, error)) {
-		if len(q) > maxTraceQL { // (a token's long list of namespaces: Tempo would misread it, see maxTraceQL)
+		if len(q)+len(noExemplars) > maxTraceQL { // (a token's long list of namespaces: Tempo would misread it, see maxTraceQL)
 			done(nil, fmt.Errorf("the query is longer than the %d bytes Tempo reads", maxTraceQL))
 			return
 		}

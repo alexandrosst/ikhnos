@@ -999,30 +999,16 @@
       }
     },
     {
-      "id": 104,
-      "type": "row",
-      "title": "Success: $service",
-      "collapsed": false,
-      "repeat": "service",
-      "panels": [],
-      "gridPos": {
-        "x": 0,
-        "y": 37,
-        "w": 24,
-        "h": 1
-      }
-    },
-    {
       "id": 16,
       "type": "timeseries",
-      "title": "Requests it handled, by outcome",
+      "title": "Requests that did not end in an error, share, by service",
       "datasource": {
         "type": "tempo",
         "uid": "fusion-traces"
       },
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 37,
         "w": 12,
         "h": 8
       },
@@ -1035,85 +1021,113 @@
           },
           "queryType": "traceql",
           "metricsQueryType": "range",
-          "query": "{ kind = server && resource.service.name = \"${service}\" } | rate() by (status)",
-          "step": "1m"
+          "step": "1m",
+          "query": "{ kind = server && resource.service.name =~ \"${service:pipe}\" } | rate() by (resource.service.name, status) with (exemplars=0)"
         }
       ],
-      "description": "The service's server spans per second, stacked as shares: the red share is the requests that ended in an error (for HTTP a 5xx; a 4xx is not an error of the server under OpenTelemetry's conventions), the rest succeeded. Only a service with tracing has any. A service that died mid-request records none of the requests it never handled: see its callers' view, beside. The same figures, for each service of a trace, are in a fused trace's measures (service.requests, service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns",
+            "valueLabel": "status"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "\"error\"",
+                "\"unset\"",
+                "\"ok\""
+              ]
+            },
+            "alias": "all",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "\"unset\"",
+                "\"ok\""
+              ]
+            },
+            "alias": "succeeded",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "succeeded",
+              "operator": "/",
+              "right": "all"
+            },
+            "alias": "share",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "\"error\"": true,
+              "\"unset\"": true,
+              "\"ok\"": true,
+              "all": true,
+              "succeeded": true
+            }
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "resource.service.name"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": false
+            }
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^\"?([^\"]*)\"? share$",
+            "renamePattern": "$1"
+          }
+        }
+      ],
+      "description": "For each service, the share of the requests it handled (its server spans) that did not end in an error, minute by minute: for HTTP an error is a 5xx, not a 4xx, under OpenTelemetry's conventions. A minute with no request has no point. Only a service with tracing has any, and a service that died mid-request records none of the requests it never handled: see the failed calls beside. The same figure, for each service of a trace, is in a fused trace's measures (service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
       "fieldConfig": {
         "defaults": {
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 60,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "percent",
-              "group": "A"
-            },
+            "fillOpacity": 0,
+            "showPoints": "auto",
             "axisSoftMin": 0
           },
-          "noValue": "None in this time range",
-          "unit": "suffix: /s"
+          "noValue": "No requests in this time range",
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*error.*"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
-                }
-              },
-              {
-                "id": "displayName",
-                "value": "error"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*unset.*"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "green"
-                }
-              },
-              {
-                "id": "displayName",
-                "value": "no error (unset)"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*\"ok\".*|.*=ok.*"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "dark-green"
-                }
-              },
-              {
-                "id": "displayName",
-                "value": "ok"
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -1137,14 +1151,14 @@
     {
       "id": 17,
       "type": "timeseries",
-      "title": "Calls to it from its callers, by outcome",
+      "title": "Calls to its services that failed, per second, by the name called",
       "datasource": {
         "type": "tempo",
         "uid": "fusion-traces"
       },
       "gridPos": {
         "x": 12,
-        "y": 38,
+        "y": 37,
         "w": 12,
         "h": 8
       },
@@ -1157,85 +1171,26 @@
           },
           "queryType": "traceql",
           "metricsQueryType": "range",
-          "query": "{ kind = client && (span.peer.service = \"${service}\" || span.server.address =~ \"^${service}(\\\\..+)?$\" || span.rpc.service =~ \"^(.+\\\\.)?(?i:${service})$\") } | rate() by (status)",
-          "step": "1m"
+          "step": "1m",
+          "query": "{ kind = client && status = error && (span.peer.service =~ \"${service:pipe}\" || span.server.address =~ \"^(${service:pipe})(\\\\..+)?$\" || span.rpc.service =~ \"^(.+\\\\.)?(?i:${service:pipe})$\") } | rate() by (span.peer.service, span.rpc.service, span.server.address)"
         }
       ],
-      "description": "Its callers' client spans that name it, per second, stacked as shares: a call names it by peer.service, by the DNS name it called (server.address: the service, or the service and its namespace), or by its gRPC service (rpc.service, as hipstershop.EmailService for emailservice). It counts the calls that never reached it (a dead pod, a refused connection), which the service's own spans cannot. A call to a bare IP names nothing and is not counted. The same figures are in a fused trace's measures (service.calls, service.call_success). The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "description": "The calls other services made to these services that ended in an error, as the callers saw them (their client spans), by the name the call used: its peer.service, the DNS name it called (server.address), or its gRPC service (rpc.service, as hipstershop.EmailService for emailservice). It counts the calls that never reached the service (a dead pod, a refused connection), which the service's own spans cannot: a service that died mid-request shows here, not beside. A call to a bare IP names none of them and is not counted. The share of each service's calls that did not fail is in a fused trace's measures (service.call_success).",
       "fieldConfig": {
         "defaults": {
           "custom": {
             "lineWidth": 1,
-            "fillOpacity": 60,
+            "fillOpacity": 12,
             "showPoints": "never",
             "stacking": {
-              "mode": "percent",
-              "group": "A"
+              "mode": "none"
             },
             "axisSoftMin": 0
           },
-          "noValue": "None in this time range",
-          "unit": "suffix: /s"
+          "noValue": "No failed calls",
+          "unit": "suffix: calls/s"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*error.*"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
-                }
-              },
-              {
-                "id": "displayName",
-                "value": "error"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*unset.*"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "green"
-                }
-              },
-              {
-                "id": "displayName",
-                "value": "no error (unset)"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*\"ok\".*|.*=ok.*"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "dark-green"
-                }
-              },
-              {
-                "id": "displayName",
-                "value": "ok"
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -1257,19 +1212,6 @@
       }
     },
     {
-      "id": 105,
-      "type": "row",
-      "title": "Logs",
-      "collapsed": false,
-      "panels": [],
-      "gridPos": {
-        "x": 0,
-        "y": 46,
-        "w": 24,
-        "h": 1
-      }
-    },
-    {
       "id": 11,
       "type": "timeseries",
       "title": "Log lines per minute, by service",
@@ -1279,7 +1221,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 45,
         "w": 12,
         "h": 7
       },
@@ -1340,7 +1282,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 47,
+        "y": 45,
         "w": 12,
         "h": 7
       },
@@ -1401,7 +1343,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 52,
         "w": 24,
         "h": 12
       },

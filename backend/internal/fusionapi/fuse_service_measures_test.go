@@ -236,6 +236,12 @@ func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range serviceMeasureDefs {
+		if m.label == "" || m.unit == "" || m.needs == "" || !strings.HasPrefix(m.id, MeasureService+".") {
+			t.Errorf("%s: says too little", m.id)
+		}
+		if m.dashboard == "" {
+			continue
+		}
 		i := slices.IndexFunc(d.Panels, func(p struct {
 			Title   string
 			Repeat  string
@@ -249,11 +255,14 @@ func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
 		}
 		q := d.Panels[i].Targets[0].Query
 		kind := strings.Fields(m.expr)[3] // server or client
-		if !strings.HasPrefix(q, "{ kind = "+kind+" && ") || !strings.HasSuffix(q, " | rate() by (status)") {
+		if !strings.HasPrefix(q, "{ kind = "+kind+" && ") || !strings.Contains(q, "| rate() by (") {
 			t.Errorf("%s: its panel reads %s", m.id, q)
 		}
-		if m.label == "" || m.unit == "" || m.needs == "" || !strings.HasPrefix(m.id, MeasureService+".") {
-			t.Errorf("%s: says too little", m.id)
+		// The share panel reads the same spans by status, the failed calls panel the calls that ended in an error, each
+		// naming its callee as the fused read does.
+		if kind == "server" && !strings.Contains(q, "status)") || kind == "client" && (!strings.Contains(q, "status = error") ||
+			!strings.Contains(q, "span.peer.service") || !strings.Contains(q, "span.server.address") || !strings.Contains(q, "span.rpc.service")) {
+			t.Errorf("%s: its panel reads %s", m.id, q)
 		}
 	}
 }
