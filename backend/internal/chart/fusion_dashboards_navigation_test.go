@@ -73,7 +73,8 @@ func loadAny(t *testing.T, r fusionRendered, name string) anyDashboard {
 // The dashboards are one set: each carries the tag the navigation menu is built from and one of its own, each leads to others that
 // exist (a link to a uid that is not provisioned is a click that goes nowhere), every cluster picker offers names (the series
 // carry only ids, and the value stays the id so every query means what it did), a graph of Prometheus series names the cluster in
-// its legend and never shows its id, and every graph's legend is a table with the latest, mean and highest value.
+// its legend and never shows its id, and every graph's legend is a table with the latest, mean and highest value (the lowest,
+// for a share of successes).
 func TestFusionDashboardsAreOneSetThatNamesItsClusters(t *testing.T) {
 	r := fusionRender(t, "f")
 	uids := map[string]bool{}
@@ -115,7 +116,12 @@ func TestFusionDashboardsAreOneSetThatNamesItsClusters(t *testing.T) {
 			if p.Type != "timeseries" {
 				continue
 			}
-			if p.Options.Legend.DisplayMode != "table" || !slices.Equal(p.Options.Legend.Calcs, []string{"lastNotNull", "mean", "max"}) {
+			// (A share of successes shows its lowest instead: the worst minute is the one that matters.)
+			calcs := []string{"lastNotNull", "mean", "max"}
+			if strings.Contains(p.Title, ", share,") {
+				calcs = []string{"lastNotNull", "mean", "min"}
+			}
+			if p.Options.Legend.DisplayMode != "table" || !slices.Equal(p.Options.Legend.Calcs, calcs) {
 				t.Errorf("%s: %q: legend %+v is not a table of the latest, mean and highest", n, p.Title, p.Options.Legend)
 			}
 			for _, q := range p.Targets {

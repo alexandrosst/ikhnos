@@ -1185,7 +1185,10 @@
               "include": [
                 "\"error\"",
                 "\"unset\"",
-                "\"ok\""
+                "\"ok\"",
+                "error",
+                "unset",
+                "ok"
               ]
             },
             "alias": "all",
@@ -1200,7 +1203,9 @@
               "reducer": "sum",
               "include": [
                 "\"unset\"",
-                "\"ok\""
+                "\"ok\"",
+                "unset",
+                "ok"
               ]
             },
             "alias": "succeeded",
@@ -1228,7 +1233,10 @@
               "\"unset\"": true,
               "\"ok\"": true,
               "all": true,
-              "succeeded": true
+              "succeeded": true,
+              "error": true,
+              "unset": true,
+              "ok": true
             }
           }
         },
@@ -1252,7 +1260,7 @@
           }
         }
       ],
-      "description": "For each service, the share of the requests it handled (its server spans) that did not end in an error, minute by minute: for HTTP an error is a 5xx, not a 4xx, under OpenTelemetry's conventions. A minute with no request has no point. Only a service with tracing has any, and a service that died mid-request records none of the requests it never handled: see the failed calls below. The same figure, for each service of a trace, is in a fused trace's measures (service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "description": "For each service, the share of the requests it handled (its server spans) that did not end in an error, minute by minute: for HTTP an error is a 5xx, not a 4xx, under OpenTelemetry's conventions. A minute with no request has no point. Only a service with tracing has any, and a service that died mid-request records none of the requests it never handled: see the failed calls below. The same figure, for each service of a trace, is in a fused trace's measures (service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were. The legend lists the worst first: its mean is the mean of the minutes, its lowest the worst minute.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1276,10 +1284,10 @@
           "calcs": [
             "lastNotNull",
             "mean",
-            "max"
+            "min"
           ],
-          "sortBy": "Last *",
-          "sortDesc": true
+          "sortBy": "Mean",
+          "sortDesc": false
         },
         "tooltip": {
           "mode": "multi",
@@ -1311,7 +1319,7 @@
           "queryType": "traceql",
           "metricsQueryType": "range",
           "step": "1m",
-          "query": "{ kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.k8s.pod.name, status) with (exemplars=0)"
+          "query": "{ kind = server && resource.k8s.pod.name != nil && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.k8s.pod.name, status) with (exemplars=0)"
         }
       ],
       "transformations": [
@@ -1335,7 +1343,10 @@
               "include": [
                 "\"error\"",
                 "\"unset\"",
-                "\"ok\""
+                "\"ok\"",
+                "error",
+                "unset",
+                "ok"
               ]
             },
             "alias": "all",
@@ -1350,7 +1361,9 @@
               "reducer": "sum",
               "include": [
                 "\"unset\"",
-                "\"ok\""
+                "\"ok\"",
+                "unset",
+                "ok"
               ]
             },
             "alias": "succeeded",
@@ -1378,7 +1391,10 @@
               "\"unset\"": true,
               "\"ok\"": true,
               "all": true,
-              "succeeded": true
+              "succeeded": true,
+              "error": true,
+              "unset": true,
+              "ok": true
             }
           }
         },
@@ -1402,7 +1418,7 @@
           }
         }
       ],
-      "description": "The same share for each pod of the services: a service spreads its requests over its pods, so one bad replica among good ones (a pod running out of memory, one on a sick node) pulls its service's share down a little and shows here on its own. A pod's share counts only the requests that reached it: those that never did (a pod already dead) are in the failed calls below. The same figure, for each pod of a trace, is in a fused trace's measures (pod.request_success). Spans carry their pod's name when the agent adds it (the k8sattributes processor). The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "description": "The same share for each pod of the services: a service spreads its requests over its pods, so one bad replica among good ones (a pod running out of memory, one on a sick node) pulls its service's share down a little and shows here on its own. A pod's share counts only the requests that reached it: those that never did (a pod already dead) are in the failed calls below. The same figure, for each pod of a trace, is in a fused trace's measures (pod.request_success). Spans carry their pod's name when the agent adds it (the k8sattributes processor). The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were. The legend lists the worst first: its mean is the mean of the minutes, its lowest the worst minute.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1426,10 +1442,10 @@
           "calcs": [
             "lastNotNull",
             "mean",
-            "max"
+            "min"
           ],
-          "sortBy": "Last *",
-          "sortDesc": true
+          "sortBy": "Mean",
+          "sortDesc": false
         },
         "tooltip": {
           "mode": "multi",
