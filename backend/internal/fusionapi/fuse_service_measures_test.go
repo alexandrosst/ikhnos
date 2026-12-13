@@ -66,6 +66,14 @@ func TestEachServiceOfATraceHasItsRequestsAndItsCallersCalls(t *testing.T) {
 		case strings.HasPrefix(q, "{ kind = server"):
 			series = []any{tempoRate(svc("checkoutservice", "unset"), 2, 2.25, 3), tempoRate(svc("checkoutservice", "error"), 0, 0.75, 0),
 				tempoRate(svc("productcatalogservice", "unset"), 1, 1, 1)}
+		case strings.HasPrefix(q, "{ nestedSetParent < 0"):
+			series = []any{tempoRate(svc("checkoutservice", "unset"), 1, 0.5, 1), tempoRate(svc("checkoutservice", "error"), 0, 0.5, 0)}
+		case strings.HasPrefix(q, "{ kind = server && ((resource.k8s.pod.name"):
+			pod := func(name, status string) map[string]string {
+				return map[string]string{"resource.k8s.pod.name": name, "resource.k8s.namespace.name": "boutique", "resource.ikhnos.cluster.id": "cl-1", "status": status}
+			}
+			series = []any{tempoRate(pod("checkoutservice-1", "unset"), 2, 2, 2), tempoRate(pod("productcatalogservice-1", "unset"), 1, 0, 0),
+				tempoRate(pod("productcatalogservice-1", "error"), 1, 2, 0)}
 		case strings.Contains(q, `span.peer.service = "emailservice"`):
 			series = []any{tempoRate(map[string]string{"status": "error"}, 0, 0.5, 0.5)}
 		case strings.Contains(q, `span.peer.service = "checkoutservice"`):
@@ -123,8 +131,18 @@ func TestEachServiceOfATraceHasItsRequestsAndItsCallersCalls(t *testing.T) {
 		t.Errorf("emailservice's resources: %v", by["emailservice"].Resources)
 	}
 	// Their own spans in one query, their callers' in one each.
-	if server := slices.IndexFunc(asked, func(q string) bool { return strings.HasPrefix(q, "{ kind = server") }); server < 0 || len(asked) != 5 {
+	if server := slices.IndexFunc(asked, func(q string) bool { return strings.HasPrefix(q, "{ kind = server") }); server < 0 || len(asked) != 6 {
 		t.Errorf("asked: %v", asked)
+	}
+	// The trace began with checkoutservice (its PlaceOrder has no parent): the traces that began with it, and the share of them
+	// whose first span did not fail (2.5 of 3). No other service has these.
+	ent := measure("checkoutservice", "service.entry_success")
+	if e := measure("checkoutservice", "service.entry_requests"); e == nil || ent == nil || *ent.Series[0].Avg != 2.5/3 ||
+		!strings.HasPrefix(ent.Query, "{ nestedSetParent < 0 && resource.service.name = \"checkoutservice\"") {
+		t.Errorf("checkoutservice's entry: %+v %+v", e, ent)
+	}
+	if measure("productcatalogservice", "service.entry_requests") != nil || measure("emailservice", "service.entry_requests") != nil {
+		t.Errorf("an entry figure for a service the trace did not begin with")
 	}
 
 	// A token limited to namespaces: its limits are in every query, and the services are still read.
@@ -198,7 +216,7 @@ func TestManyServicesAreReadInQueriesTempoCanParse(t *testing.T) {
 		looked = append(looked, res)
 	}
 	r := &fuseRun{c: f.client(), s: AllSignals(), ctx: context.Background(), sem: make(chan struct{}, 4), f: &Fused{Trace: &Trace{}}, looked: looked}
-	ran, found, failed := r.serviceMeasures(places, 15e9)
+	ran, found, failed := r.traceMeasures(places, nil, 15e9)
 	server := 0
 	for _, q := range asked {
 		if len(q) > maxTraceQL {
@@ -235,8 +253,8 @@ func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range serviceMeasureDefs {
-		if m.label == "" || m.unit == "" || m.needs == "" || !strings.HasPrefix(m.id, MeasureService+".") {
+	for _, m := range traceMeasureDefs {
+		if m.label == "" || m.unit == "" || m.needs == "" || !strings.HasPrefix(m.id, m.group+".") {
 			t.Errorf("%s: says too little", m.id)
 		}
 		if m.dashboard == "" {
@@ -258,11 +276,85 @@ func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
 		if !strings.HasPrefix(q, "{ kind = "+kind+" && ") || !strings.Contains(q, "| rate() by (") {
 			t.Errorf("%s: its panel reads %s", m.id, q)
 		}
-		// The share panel reads the same spans by status, the failed calls panel the calls that ended in an error, each
-		// naming its callee as the fused read does.
-		if kind == "server" && !strings.Contains(q, "status)") || kind == "client" && (!strings.Contains(q, "status = error") ||
+		// A share panel reads the same spans by status, the failed calls panel the calls that ended in an error, each naming its
+		// callee as the fused read does.
+		if kind == "server" && m.unit == unitRatio && !strings.Contains(q, "status)") || kind == "client" && (!strings.Contains(q, "status = error") ||
 			!strings.Contains(q, "span.peer.service") || !strings.Contains(q, "span.server.address") || !strings.Contains(q, "span.rpc.service")) {
 			t.Errorf("%s: its panel reads %s", m.id, q)
 		}
+	}
+}
+
+// Each pod of the trace gets its own requests and their share without an error, one query for all of them: a bad replica
+// shows on its own (productcatalogservice-1 failed 3 of its 4 requests), beside its pod's other figures.
+func TestEachPodOfATraceHasItsOwnRequests(t *testing.T) {
+	f := newFake(t)
+	var mu sync.Mutex
+	var asked []string
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/api/metrics/query_range") {
+			writeJSON(w, boutiqueTrace())
+			return
+		}
+		q := r.Form.Get("q")
+		mu.Lock()
+		asked = append(asked, q)
+		mu.Unlock()
+		pod := func(name, status string) map[string]string {
+			return map[string]string{"resource.k8s.pod.name": name, "resource.k8s.namespace.name": "boutique", "resource.ikhnos.cluster.id": "cl-1", "status": status}
+		}
+		writeJSON(w, map[string]any{"series": []any{tempoRate(pod("checkoutservice-1", "unset"), 2, 2, 2),
+			tempoRate(pod("productcatalogservice-1", "unset"), 1, 0, 0), tempoRate(pod("productcatalogservice-1", "error"), 1, 2, 0)}})
+	}
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{}}})
+	}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Measures: []string{MeasurePod}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	share := func(pod string) *float64 {
+		for _, p := range got.Measures.Pods {
+			for _, m := range p.Measures {
+				if p.Pod == pod && m.ID == "pod.request_success" {
+					return m.Series[0].Avg
+				}
+			}
+		}
+		return nil
+	}
+	if a, b := share("checkoutservice-1"), share("productcatalogservice-1"); a == nil || b == nil || *a != 1 || *b != 0.25 {
+		t.Errorf("shares %v %v: %+v", a, b, got.Measures.Pods)
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0], `resource.k8s.pod.name = "checkoutservice-1"`) || !strings.Contains(asked[0], `rate() by (resource.k8s.pod.name, resource.k8s.namespace.name, resource.ikhnos.cluster.id, status)`) {
+		t.Errorf("asked: %v", asked)
+	}
+	// The Prometheus figures had nothing: they are missing; the pods' requests are not.
+	if slices.ContainsFunc(got.Measures.Missing, func(m MissingMeasure) bool { return m.ID == "pod.request_success" }) ||
+		!slices.ContainsFunc(got.Measures.Missing, func(m MissingMeasure) bool { return m.ID == "pod.cpu" }) {
+		t.Errorf("missing: %+v", got.Measures.Missing)
+	}
+	// A token that may not read traces still gets the pods' other figures, and no question to Tempo.
+	mu.Lock()
+	asked = nil
+	mu.Unlock()
+	noTraces := Scope{Signals: []string{SignalMetrics, SignalLogs}}
+	if _, err := f.client().FuseTrace(context.Background(), noTraces, traceHex, FuseOptions{Measures: []string{MeasurePod}}); err == nil && len(asked) != 0 {
+		t.Errorf("a token without traces asked Tempo: %v", asked)
+	}
+}
+
+// Tempo stamps a point with the start of the step it counts: a request 14 seconds into a 15-second step is in that step's
+// point, not in the next one, which is nearer in time.
+func TestAFigureFromTracesIsTakenFromTheStepThatHoldsTheTrace(t *testing.T) {
+	series := []tempoSeries{{labels: map[string]string{"status": "unset"}, points: []Point{{1000, 5}, {1015, 0}, {1030, 1}}},
+		{labels: map[string]string{"status": "error"}, points: []Point{{1000, 5}, {1015, 0}, {1030, 0}}}}
+	ms := outcomeMeasures(traceDef("service.requests"), traceDef("service.request_success"), &mplace{keys: map[string]string{}}, "x", series, 1014, 15e9)
+	if len(ms) != 2 || *ms[0].Series[0].AtSpans != 10 || *ms[1].Series[0].AtSpans != 0.5 {
+		t.Errorf("%+v %+v", ms[0].Series[0], ms[1].Series[0])
+	}
+	// The share has no point where there was no request: the step that holds the trace has one, and it is the one taken.
+	if len(ms[1].Series[0].Points) != 2 || *ms[1].Series[0].Avg != 6.0/11 {
+		t.Errorf("%+v", ms[1].Series[0])
 	}
 }

@@ -265,7 +265,7 @@ func (d measureDef) exprFor(kind int, sel string, t measureTimes) (string, bool)
 // measuresOf is the measures of a group, in their order.
 func measuresOf(group string) []measureDef {
 	var out []measureDef
-	for _, d := range allMeasureDefs() {
+	for _, d := range measureDefs { // (PromQL; those counted from traces: traceMeasureDefs)
 		if d.group == group {
 			out = append(out, d)
 		}
@@ -327,11 +327,14 @@ func MeasureCatalogue() []MeasureInfo {
 		}
 		out = append(out, mi)
 	}
-	place := map[string]string{lblService: "cart", lblNamespace: "shop", lblCluster: "cl-1"}
-	for _, d := range serviceMeasureDefs {
+	place := map[string]string{lblService: "cart", lblNamespace: "shop", lblCluster: "cl-1", lblPod: "cart-1"}
+	for _, d := range traceMeasureDefs {
 		cond := serverCond(place)
-		if d.expr == callersQuery {
+		switch {
+		case d.expr == callersQuery:
 			cond = calleeCond(place)
+		case d.group == MeasurePod:
+			cond = podCond(place)
 		}
 		out = append(out, MeasureInfo{ID: d.id, Group: d.group, Label: d.label, Unit: d.unit, Dashboard: d.dashboard, Needs: d.needs, Store: "tempo",
 			Queries: []string{strings.Replace(d.expr, "PLACE", cond, 1)}})

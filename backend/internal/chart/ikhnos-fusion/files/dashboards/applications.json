@@ -999,16 +999,29 @@
       }
     },
     {
-      "id": 16,
+      "id": 106,
+      "type": "row",
+      "title": "Requests: what comes in, where it goes, how much of it succeeds",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 18,
       "type": "timeseries",
-      "title": "Requests that did not end in an error, share, by service",
+      "title": "Requests coming into the application, per second, by the service they enter",
       "datasource": {
         "type": "tempo",
         "uid": "fusion-traces"
       },
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 38,
         "w": 12,
         "h": 8
       },
@@ -1022,7 +1035,133 @@
           "queryType": "traceql",
           "metricsQueryType": "range",
           "step": "1m",
-          "query": "{ kind = server && resource.service.name =~ \"${service:pipe}\" } | rate() by (resource.service.name, status) with (exemplars=0)"
+          "query": "({ resource.service.name !~ \"^(${service:pipe})$\" } > { kind = server && resource.service.name =~ \"^(${service:pipe})$\" }) || { nestedSetParent < 0 && kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.service.name)"
+        }
+      ],
+      "description": "The load on the application: the requests its services handled (their server spans) that came from outside it, from a service of another application, a load generator or a client with tracing, or that began their trace (from a client with no tracing). A request one of its services makes to another is not counted here: it is in the requests handled, beside. Messages a service consumes are not requests, and are not counted. Matched by service name only, as the panels above.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0
+          },
+          "noValue": "None in this time range",
+          "unit": "suffix: req/s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Requests handled per second, by service",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "step": "1m",
+          "query": "{ kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.service.name)"
+        }
+      ],
+      "description": "How the load spreads: the requests each service handled (its server spans), those coming into the application and those its services made to each other. Unlike the spans per second above, a service's own calls and internal work are not counted. The same figure, for each service of a trace, is in a fused trace's measures (service.requests).",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0
+          },
+          "noValue": "None in this time range",
+          "unit": "suffix: req/s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Requests that did not end in an error, share, by service",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "step": "1m",
+          "query": "{ kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.service.name, status) with (exemplars=0)"
         }
       ],
       "transformations": [
@@ -1113,7 +1252,157 @@
           }
         }
       ],
-      "description": "For each service, the share of the requests it handled (its server spans) that did not end in an error, minute by minute: for HTTP an error is a 5xx, not a 4xx, under OpenTelemetry's conventions. A minute with no request has no point. Only a service with tracing has any, and a service that died mid-request records none of the requests it never handled: see the failed calls beside. The same figure, for each service of a trace, is in a fused trace's measures (service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "description": "For each service, the share of the requests it handled (its server spans) that did not end in an error, minute by minute: for HTTP an error is a 5xx, not a 4xx, under OpenTelemetry's conventions. A minute with no request has no point. Only a service with tracing has any, and a service that died mid-request records none of the requests it never handled: see the failed calls below. The same figure, for each service of a trace, is in a fused trace's measures (service.request_success). Matched by service name only, as the panels above. The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "axisSoftMin": 0
+          },
+          "noValue": "No requests in this time range",
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Requests that did not end in an error, share, by pod",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 46,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "step": "1m",
+          "query": "{ kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.k8s.pod.name, status) with (exemplars=0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns",
+            "valueLabel": "status"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "\"error\"",
+                "\"unset\"",
+                "\"ok\""
+              ]
+            },
+            "alias": "all",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "\"unset\"",
+                "\"ok\""
+              ]
+            },
+            "alias": "succeeded",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "succeeded",
+              "operator": "/",
+              "right": "all"
+            },
+            "alias": "share",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "\"error\"": true,
+              "\"unset\"": true,
+              "\"ok\"": true,
+              "all": true,
+              "succeeded": true
+            }
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "resource.k8s.pod.name"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": false
+            }
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": "^\"?([^\"]*)\"? share$",
+            "renamePattern": "$1"
+          }
+        }
+      ],
+      "description": "The same share for each pod of the services: a service spreads its requests over its pods, so one bad replica among good ones (a pod running out of memory, one on a sick node) pulls its service's share down a little and shows here on its own. A pod's share counts only the requests that reached it: those that never did (a pod already dead) are in the failed calls below. The same figure, for each pod of a trace, is in a fused trace's measures (pod.request_success). Spans carry their pod's name when the agent adds it (the k8sattributes processor). The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -1157,9 +1446,9 @@
         "uid": "fusion-traces"
       },
       "gridPos": {
-        "x": 12,
-        "y": 37,
-        "w": 12,
+        "x": 0,
+        "y": 54,
+        "w": 24,
         "h": 8
       },
       "targets": [
@@ -1212,6 +1501,19 @@
       }
     },
     {
+      "id": 105,
+      "type": "row",
+      "title": "Logs",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
       "id": 11,
       "type": "timeseries",
       "title": "Log lines per minute, by service",
@@ -1221,7 +1523,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 63,
         "w": 12,
         "h": 7
       },
@@ -1282,7 +1584,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 45,
+        "y": 63,
         "w": 12,
         "h": 7
       },
@@ -1343,7 +1645,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 70,
         "w": 24,
         "h": 12
       },

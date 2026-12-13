@@ -21,44 +21,75 @@ import (
 // MeasureService is the group of the services' request and call figures.
 const MeasureService = "service"
 
-// What the service measures need.
+// What the figures counted from traces need.
 const (
 	needServerSpans = "traces of the service itself (its server spans), and the trace store's metrics generator (the FUSION chart's tempo.traceqlMetrics, on by default)"
 	needCallerSpans = "traces of its callers whose client spans name it (peer.service, its DNS name in server.address, or its gRPC service in rpc.service), and the trace store's metrics generator (tempo.traceqlMetrics)"
+	needRootSpans   = "the trace's first span, of a service with tracing, and the trace store's metrics generator (tempo.traceqlMetrics)"
+	needPodSpans    = "traces of the pod's service (its server spans, with the pod's name, which the agent adds), and the trace store's metrics generator (tempo.traceqlMetrics)"
 )
 
 // maxCallPlaces is how many services the callers' view is read for (one query each, since each is matched on its own way).
 const maxCallPlaces = 10
 
-// The two queries of the service measures, with PLACE for the conditions of the place: its own spans (server) or its callers'
-// spans that name it (callers). Each measure of the group is one of them, read as a rate by status: the requests or calls a
-// second are the sum of the statuses, the share without an error is that sum less the error status, over that sum.
+// The queries of the figures counted from traces, with PLACE for the conditions of the place: a service's own requests (its
+// server spans), the traces that began with it (their first span, whatever its kind: a load generator's or a client's
+// call, or the first service's own request when the caller has no tracing), its callers' calls that name it, and a pod's
+// requests. Each figure is one of them, read as a rate by status: the requests a second are the sum of the statuses, the
+// share without an error is that sum less the error status, over that sum.
 const (
 	serverQuery  = `{ kind = server && PLACE } | rate() by (status)`
+	rootQuery    = `{ nestedSetParent < 0 && PLACE } | rate() by (status)`
 	callersQuery = `{ kind = client && (PLACE) } | rate() by (status)`
 )
 
-// serviceMeasureDefs are the service measures, in the order the answer gives them.
-var serviceMeasureDefs = []measureDef{
+// traceMeasureDefs are the figures counted from traces (Tempo's TraceQL metrics, not Prometheus), in the order the answer
+// gives them within their groups.
+var traceMeasureDefs = []measureDef{
 	{id: "service.requests", label: "Requests it handled (its server spans), per second", unit: unitPerSec, group: MeasureService,
-		needs: needServerSpans, expr: serverQuery},
+		dashboard: "Applications › Requests handled per second, by service", needs: needServerSpans, expr: serverQuery},
 	{id: "service.request_success", label: "Requests it handled that did not end in an error (for HTTP, not a 5xx), share", unit: unitRatio, group: MeasureService,
 		dashboard: "Applications › Requests that did not end in an error, share, by service", needs: needServerSpans, expr: serverQuery},
 	{id: "service.calls", label: "Calls its callers made to it (their client spans that name it), per second", unit: unitPerSec, group: MeasureService,
 		needs: needCallerSpans, expr: callersQuery},
 	{id: "service.call_success", label: "Calls its callers made to it that did not end in an error, share", unit: unitRatio, group: MeasureService,
 		dashboard: "Applications › Calls to its services that failed, per second, by the name called", needs: needCallerSpans, expr: callersQuery},
+	{id: "service.entry_requests", label: "Traces that began with it (their first span), per second: the load coming in through it, for the service the trace began with", unit: unitPerSec, group: MeasureService,
+		needs: needRootSpans, expr: rootQuery},
+	{id: "service.entry_success", label: "Traces that began with it whose first span did not end in an error, share: what the requests coming in through it got", unit: unitRatio, group: MeasureService,
+		needs: needRootSpans, expr: rootQuery},
+	{id: "pod.requests", label: "Requests it handled (the server spans of its service in this pod), per second", unit: unitPerSec, group: MeasurePod,
+		dashboard: "Applications › Requests that did not end in an error, share, by pod", needs: needPodSpans, expr: serverQuery},
+	{id: "pod.request_success", label: "Requests it handled that did not end in an error, share: one bad replica among good ones shows here, not in its service's share", unit: unitRatio, group: MeasurePod,
+		dashboard: "Applications › Requests that did not end in an error, share, by pod", needs: needPodSpans, expr: serverQuery},
 }
 
 // allMeasureDefs is every measure, in the answer's order.
 func allMeasureDefs() []measureDef {
-	return append(append([]measureDef{}, measureDefs...), serviceMeasureDefs...)
+	return append(append([]measureDef{}, measureDefs...), traceMeasureDefs...)
+}
+
+// traceDef is the figure of traceMeasureDefs with this id.
+func traceDef(id string) measureDef {
+	return traceMeasureDefs[slices.IndexFunc(traceMeasureDefs, func(d measureDef) bool { return d.id == id })]
 }
 
 // serverCond is the TraceQL conditions of a service's own spans: its name, and its namespace and cluster where the trace
 // says them.
 func serverCond(keys map[string]string) string {
 	c := []string{"resource." + attrService + " = " + strconv.Quote(keys[lblService])}
+	if ns := keys[lblNamespace]; ns != "" {
+		c = append(c, "resource."+attrNamespace+" = "+strconv.Quote(ns))
+	}
+	if cl := keys[lblCluster]; cl != "" {
+		c = append(c, "resource."+attrCluster+" = "+strconv.Quote(cl))
+	}
+	return strings.Join(c, " && ")
+}
+
+// podCond is the TraceQL conditions of a pod's own spans: its name, and its namespace and cluster where the trace says them.
+func podCond(keys map[string]string) string {
+	c := []string{"resource." + attrPod + " = " + strconv.Quote(keys[lblPod])}
 	if ns := keys[lblNamespace]; ns != "" {
 		c = append(c, "resource."+attrNamespace+" = "+strconv.Quote(ns))
 	}
@@ -174,7 +205,12 @@ func byStatus(series []tempoSeries) (times []float64, all, errs map[float64]floa
 // outcomeMeasures are the two measures of a rate by status for a place: how many a second, and the share that did not end in
 // an error (only at the times there were any; its avg is that share over the whole window, not the mean of the points). None
 // when there were none at all.
-func outcomeMeasures(rate, share measureDef, query string, p *mplace, series []tempoSeries, at float64) []Measure {
+//
+// Tempo stamps a point with the start of the step it counts ([t, t+step)), where Prometheus stamps a rate with its end: the
+// point for at is the one whose step holds it, which is the one nearest at less half a step.
+func outcomeMeasures(rate, share measureDef, p *mplace, cond string, series []tempoSeries, at float64, step time.Duration) []Measure {
+	at -= step.Seconds() / 2
+	query := strings.Replace(rate.expr, "PLACE", cond, 1)
 	times, all, errs := byStatus(series)
 	if len(times) == 0 {
 		return nil
@@ -192,67 +228,117 @@ func outcomeMeasures(rate, share measureDef, query string, p *mplace, series []t
 	}
 	r.summarise()
 	out := []Measure{{ID: rate.id, Label: rate.label, Unit: rate.unit, Dashboard: rate.dashboard, Query: query,
-		Series: []MeasureSeries{measureSeries(MeasureService, p, r, at)}}}
+		Series: []MeasureSeries{measureSeries(rate.group, p, r, at)}}}
 	if len(sh.Points) > 0 {
 		sh.summarise()
 		avg := ok / sum
 		sh.Avg = &avg
 		out = append(out, Measure{ID: share.id, Label: share.label, Unit: share.unit, Dashboard: share.dashboard, Query: query,
-			Series: []MeasureSeries{measureSeries(MeasureService, p, sh, at)}})
+			Series: []MeasureSeries{measureSeries(share.group, p, sh, at)}})
 	}
 	return out
 }
 
-// serviceMeasures reads the service measures for the places: their own spans in as few queries as fit Tempo's length
-// (maxTraceQL), and their callers' spans in one query each, for the first maxCallPlaces of them. It gives each place its
-// measures, and says which measures were read, which had something, and which failed.
-func (r *fuseRun) serviceMeasures(places []*mplace, step time.Duration) (ran, found map[string]bool, failed map[string]error) {
-	ran, found, failed = map[string]bool{}, map[string]bool{}, map[string]error{}
-	sc, err := scopeCond(r.s)
-	if err != nil {
-		for _, d := range serviceMeasureDefs {
-			failed[d.id] = err
-		}
-		return
+// placeRead is a rate by status of some spans of each of the places, read in as few queries as fit Tempo's length (maxTraceQL):
+// the spans pre picks, of the places as alternatives (cond), grouped by the attributes that say which place a series is about.
+type placeRead struct {
+	places []*mplace
+	pre    string
+	cond   func(map[string]string) string
+	attrs  [][2]string // the place's key, and the TraceQL attribute that names it
+	rate   measureDef
+	share  measureDef
+	series []tempoSeries
+	err    error
+}
+
+// queries are the read's queries, with the Scope's conditions sc.
+func (pr *placeRead) queries(sc string) []string {
+	var by []string
+	for _, a := range pr.attrs {
+		by = append(by, a[1])
 	}
-	defs := serviceMeasureDefs
-	group := func(series []tempoSeries, p *mplace) []tempoSeries {
-		var own []tempoSeries
-		for _, s := range series {
-			if s.labels["resource."+attrService] == p.keys[lblService] &&
-				(p.keys[lblNamespace] == "" || s.labels["resource."+attrNamespace] == p.keys[lblNamespace]) &&
-				(p.keys[lblCluster] == "" || s.labels["resource."+attrCluster] == p.keys[lblCluster]) {
-				own = append(own, s)
-			}
-		}
-		return own
-	}
-	// Their own spans: the places as alternatives, as many to a query as fit.
-	by := " | rate() by (resource." + attrService + ", resource." + attrNamespace + ", resource." + attrCluster + ", status)"
-	head := "{ kind = server && "
+	tail := " | rate() by (" + strings.Join(append(by, "status"), ", ") + ")"
+	head := "{ " + pr.pre + " && "
 	if sc != "" {
 		head += "(" + sc + ") && "
 	}
-	var queries []string
-	var alts []string
+	var out, alts []string
 	flush := func() {
 		if len(alts) > 0 {
-			queries = append(queries, head+"("+strings.Join(alts, " || ")+") }"+by)
+			out = append(out, head+"("+strings.Join(alts, " || ")+") }"+tail)
 			alts = nil
 		}
 	}
-	for _, p := range places {
-		alt := "(" + serverCond(p.keys) + ")"
-		if len(head)+len(strings.Join(append(slices.Clone(alts), alt), " || "))+len(by)+4+len(noExemplars) > maxTraceQL {
+	for _, p := range pr.places {
+		alt := "(" + pr.cond(p.keys) + ")"
+		if len(head)+len(strings.Join(append(slices.Clone(alts), alt), " || "))+len(tail)+4+len(noExemplars) > maxTraceQL {
 			flush()
 		}
 		alts = append(alts, alt)
 	}
 	flush()
+	return out
+}
+
+// of is the read's series about a place: those whose attributes are the place's, where the place names them.
+func (pr *placeRead) of(p *mplace) []tempoSeries {
+	var own []tempoSeries
+	for _, s := range pr.series {
+		if !slices.ContainsFunc(pr.attrs, func(a [2]string) bool { return p.keys[a[0]] != "" && s.labels[a[1]] != p.keys[a[0]] }) {
+			own = append(own, s)
+		}
+	}
+	return own
+}
+
+// traceMeasures reads the figures counted from traces: for the services, their requests (their own server spans), the
+// traces that began with them (for the services the trace began with), and their callers' calls to them (one query each, for
+// the first maxCallPlaces of them, those that sent no span first); for the pods, their requests. It gives each place its
+// measures, and says which measures were read, which had something, and which failed.
+func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (ran, found map[string]bool, failed map[string]error) {
+	ran, found, failed = map[string]bool{}, map[string]bool{}, map[string]error{}
+	sc, err := scopeCond(r.s)
+	if err != nil {
+		for _, d := range traceMeasureDefs {
+			failed[d.id] = err
+		}
+		return
+	}
+	svcAttrs := [][2]string{{lblService, "resource." + attrService}, {lblNamespace, "resource." + attrNamespace}, {lblCluster, "resource." + attrCluster}}
+	podAttrs := [][2]string{{lblPod, "resource." + attrPod}, {lblNamespace, "resource." + attrNamespace}, {lblCluster, "resource." + attrCluster}}
+	// The services the trace began with: those of its spans that have no parent in it.
+	ids := make(map[string]bool, len(r.f.Trace.Spans))
+	for _, sp := range r.f.Trace.Spans {
+		ids[sp.SpanID] = true
+	}
+	rootRes := map[string]bool{}
+	for _, sp := range r.f.Trace.Spans {
+		if sp.ParentSpanID == "" || !ids[sp.ParentSpanID] {
+			rootRes[sp.Resource] = true
+		}
+	}
+	var roots []*mplace
+	for _, p := range services {
+		if slices.ContainsFunc(p.resources, func(k string) bool { return rootRes[k] }) {
+			roots = append(roots, p)
+		}
+	}
+	var reads []*placeRead
+	if len(services) > 0 {
+		reads = append(reads, &placeRead{places: services, pre: "kind = server", cond: serverCond, attrs: svcAttrs,
+			rate: traceDef("service.requests"), share: traceDef("service.request_success")})
+	}
+	if len(roots) > 0 {
+		reads = append(reads, &placeRead{places: roots, pre: "nestedSetParent < 0", cond: serverCond, attrs: svcAttrs,
+			rate: traceDef("service.entry_requests"), share: traceDef("service.entry_success")})
+	}
+	if len(pods) > 0 {
+		reads = append(reads, &placeRead{places: pods, pre: "kind = server", cond: podCond, attrs: podAttrs,
+			rate: traceDef("pod.requests"), share: traceDef("pod.request_success")})
+	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var server []tempoSeries
-	var serverErr error
 	read := func(q string, done func([]tempoSeries, error)) {
 		if len(q)+len(noExemplars) > maxTraceQL { // (a token's long list of namespaces: Tempo would misread it, see maxTraceQL)
 			done(nil, fmt.Errorf("the query is longer than the %d bytes Tempo reads", maxTraceQL))
@@ -270,19 +356,21 @@ func (r *fuseRun) serviceMeasures(places []*mplace, step time.Duration) (ran, fo
 			done(r.c.tempoMetricsRange(r.ctx, q, r.window, step))
 		}()
 	}
-	for _, q := range queries {
-		read(q, func(s []tempoSeries, err error) {
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil && serverErr == nil {
-				serverErr = err
-			}
-			server = append(server, s...)
-		})
+	for _, pr := range reads {
+		for _, q := range pr.queries(sc) {
+			read(q, func(s []tempoSeries, err error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil && pr.err == nil {
+					pr.err = err
+				}
+				pr.series = append(pr.series, s...)
+			})
+		}
 	}
-	// Their callers' spans, one place at a time: first the services that sent no span (fuse_inferred.go), whose callers'
-	// view is all there is of them, then in the trace's order.
-	order := slices.Clone(places)
+	// The callers' view, one service at a time: first the services that sent no span (fuse_inferred.go), whose callers' view
+	// is all there is of them, then in the trace's order.
+	order := slices.Clone(services)
 	inferred := map[string]bool{}
 	for _, res := range r.looked {
 		if res.Inferred != nil {
@@ -317,32 +405,43 @@ func (r *fuseRun) serviceMeasures(places []*mplace, step time.Duration) (ran, fo
 	}
 	wg.Wait()
 
-	if serverErr != nil {
-		failed[defs[0].id], failed[defs[1].id] = serverErr, serverErr
-	} else {
-		ran[defs[0].id], ran[defs[1].id] = true, true
-	}
-	if callersErr != nil {
-		failed[defs[2].id], failed[defs[3].id] = callersErr, callersErr
-	} else {
-		ran[defs[2].id], ran[defs[3].id] = true, true
-	}
-	for _, p := range places {
-		at := p.middle(r.f.Trace)
-		var ms []Measure
-		if serverErr == nil {
-			ms = append(ms, outcomeMeasures(defs[0], defs[1], strings.Replace(serverQuery, "PLACE", serverCond(p.keys), 1), p, group(server, p), at)...)
+	note := func(d measureDef, err error) {
+		if err != nil {
+			failed[d.id] = err
+		} else {
+			ran[d.id] = true
 		}
-		if s, read := callers[p]; read && callersErr == nil {
-			ms = append(ms, outcomeMeasures(defs[2], defs[3], strings.Replace(callersQuery, "PLACE", calleeCond(p.keys), 1), p, s, at)...)
-		}
-		for _, m := range ms {
-			found[m.ID] = true
-		}
-		p.measures = append(p.measures, ms...)
 	}
-	if len(places) > maxCallPlaces {
-		r.note("measures service.calls: read for the first %d services of the trace, of %d", maxCallPlaces, len(places))
+	for _, pr := range reads {
+		note(pr.rate, pr.err)
+		note(pr.share, pr.err)
+		if pr.err != nil {
+			continue
+		}
+		for _, p := range pr.places {
+			ms := outcomeMeasures(pr.rate, pr.share, p, pr.cond(p.keys), pr.of(p), p.middle(r.f.Trace), step)
+			for _, m := range ms {
+				found[m.ID] = true
+			}
+			p.measures = append(p.measures, ms...)
+		}
+	}
+	if len(order) > 0 {
+		calls, share := traceDef("service.calls"), traceDef("service.call_success")
+		note(calls, callersErr)
+		note(share, callersErr)
+		if callersErr == nil {
+			for p, s := range callers {
+				ms := outcomeMeasures(calls, share, p, calleeCond(p.keys), s, p.middle(r.f.Trace), step)
+				for _, m := range ms {
+					found[m.ID] = true
+				}
+				p.measures = append(p.measures, ms...)
+			}
+		}
+	}
+	if len(services) > maxCallPlaces {
+		r.note("measures service.calls: read for the first %d services of the trace, of %d", maxCallPlaces, len(services))
 	}
 	return ran, found, failed
 }

@@ -529,18 +529,23 @@ func (r *fuseRun) measures() {
 			}
 		}
 	}
-	if len(jobs) == 0 && len(svcPlaces) == 0 {
+	// The pods' requests are counted from traces too, when the token may read them (and the pods' other figures then still are).
+	var podPlaces []*mplace
+	if r.s.Allows(SignalTraces) {
+		podPlaces = placesOf[MeasurePod]
+	}
+	if len(jobs) == 0 && len(svcPlaces) == 0 && len(podPlaces) == 0 {
 		return
 	}
 	r.start(func() {
 		var svcRan, svcFound map[string]bool
 		var svcFailed map[string]error
 		var wg sync.WaitGroup
-		if len(svcPlaces) > 0 {
+		if len(svcPlaces) > 0 || len(podPlaces) > 0 {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				svcRan, svcFound, svcFailed = r.serviceMeasures(svcPlaces, step)
+				svcRan, svcFound, svcFailed = r.traceMeasures(svcPlaces, podPlaces, step)
 			}()
 		}
 		for _, j := range jobs {

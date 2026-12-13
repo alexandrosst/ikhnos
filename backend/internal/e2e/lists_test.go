@@ -249,6 +249,37 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 		}
 		return ""
 	})
+	// The trace began with frontend's GET /cart: the traces that began with it, none failed; checkout's are none. And each pod's
+	// own requests: checkout's one pod failed its one request, frontend's did not.
+	if e, c := share(f, "frontend", "service.entry_success"), share(f, "checkout", "service.entry_success"); e == nil || *e != 1 || c != nil {
+		t.Errorf("the entry: frontend %v, checkout %v", e, c)
+	}
+	// Its value when the trace ran is the step that holds its request (Tempo stamps a step with its start), so it is not zero.
+	for _, sm := range f.Measures.Services {
+		for _, m := range sm.Measures {
+			if sm.Service == "frontend" && m.ID == "service.requests" && (m.Series[0].AtSpans == nil || *m.Series[0].AtSpans <= 0) {
+				t.Errorf("frontend's requests when the trace ran: %+v", m.Series[0])
+			}
+		}
+	}
+	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasurePod}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pods := map[string]float64{}
+	for _, p := range f.Measures.Pods {
+		for _, m := range p.Measures {
+			if m.ID == "pod.request_success" && len(m.Series) == 1 && m.Series[0].Avg != nil {
+				pods[p.Pod] = *m.Series[0].Avg
+			}
+		}
+	}
+	if v, ok := pods[checkout.name]; !ok || v != 0 {
+		t.Errorf("the pods' requests: %v, warnings %v", pods, f.Warnings)
+	}
+	if v, ok := pods[frontend.name]; !ok || v != 1 {
+		t.Errorf("the pods' requests: %v, warnings %v", pods, f.Warnings)
+	}
 	// A token limited to namespaces: its limits are on every TraceQL query, which the real Tempo takes, and it counts the callers
 	// it may see (frontend is in shop, checkout in payments).
 	limited := fusionapi.Scope{Signals: fusionapi.Signals, Namespaces: []string{"payments"}}
