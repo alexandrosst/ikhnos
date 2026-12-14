@@ -2,6 +2,10 @@
 {{- $hMetrics := list }}
 {{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $hMetrics = append $hMetrics "host_metrics" }}{{ end }}
 {{- if or .Values.telemetry.resourceUsage.metrics.enabled .Values.telemetry.nodeRuntime.metrics.enabled }}{{ $hMetrics = append $hMetrics "kubelet_stats" }}{{ end }}
+{{- /* The CPU throttling counters of the containers, read from this node's kubelet's cAdvisor endpoint (resourceUsage.metrics.cpuThrottling):
+       a pipeline of its own (metrics/cadvisor, below), since cAdvisor's series name their pod and container in their labels, which have to
+       become the resource the rest of this collector's pod series carry before anything else reads them. */ -}}
+{{- $cadvisor := and .Values.telemetry.resourceUsage.metrics.enabled .Values.telemetry.resourceUsage.metrics.cpuThrottling }}
 {{- $hLogs := list }}
 {{- if .Values.telemetry.systemLogs.logs.enabled }}{{ $hLogs = append $hLogs "file_log/containers" }}{{ if has .Values.telemetry.systemLogs.logs.journaling (list "journald" "host") }}{{ $hLogs = append $hLogs "journald" }}{{ end }}{{ end }}
 {{/* What kubelet_stats asks the kubelet for follows the signal that wants it: resourceUsage is the per-container, per-pod
@@ -119,6 +123,41 @@ data:
         extra_metadata_labels: [k8s.volume.type]
         {{- end }}
       {{- end }}
+      {{- if $cadvisor }}
+      # The containers' CPU throttling (resourceUsage.metrics.cpuThrottling), from this node's kubelet's built-in cAdvisor: the
+      # same kubelet, address and trust as kubelet_stats above, with the pod's ServiceAccount token. Only the three CFS counters
+      # of real containers are kept (cAdvisor also serves the pod's own cgroup, with no container name, and the pause
+      # container's, POD); the cgroup path, image and runtime name are dropped, they say nothing the pod and container do not.
+      prometheus/cadvisor:
+        config:
+          scrape_configs:
+            - job_name: kubelet-cadvisor
+              scrape_interval: {{ .Values.telemetry.resourceUsage.metrics.interval | quote }}
+              scheme: https
+              authorization:
+                credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+              {{- if .Values.telemetry.kubelet.viaAPIServer }}
+              # Through the API server, as kubelet_stats in this mode: its own certificate, the cluster CA.
+              metrics_path: /api/v1/nodes/${env:NODE_NAME}/proxy/metrics/cadvisor
+              tls_config:
+                ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+              static_configs: [{targets: ["kubernetes.default.svc:443"]}]
+              {{- else }}
+              metrics_path: /metrics/cadvisor
+              tls_config:
+                {{- if include "agent.telemetryKubeletCA" . }}
+                ca_file: /etc/ikhnos/kubelet-ca/ca.crt
+                {{- else }}
+                ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                {{- end }}
+                insecure_skip_verify: {{ .Values.telemetry.kubelet.insecureSkipVerify }}
+              static_configs: [{targets: [{{ ternary "${env:NODE_NAME}:10250" "${env:NODE_IP}:10250" (eq .Values.telemetry.kubelet.address "nodeName") | quote }}]}]
+              {{- end }}
+              metric_relabel_configs:
+                - {source_labels: [__name__], regex: "container_cpu_cfs_periods_total|container_cpu_cfs_throttled_periods_total|container_cpu_cfs_throttled_seconds_total", action: keep}
+                - {source_labels: [container], regex: "|POD", action: drop}
+                - {regex: "id|image|name", action: labeldrop}
+      {{- end }}
       {{- if .Values.telemetry.systemLogs.logs.enabled }}
       file_log/containers:
         # Kubelet owns this path (telemetry.systemLogs.logs.podLogsDir, /var/log/pods unless its podLogsDir setting moved
@@ -207,6 +246,14 @@ data:
           - sources:
               - from: resource_attribute
                 name: k8s.pod.uid
+          {{- if $cadvisor }}
+          # cAdvisor's series name their pod, not its uid (metrics/cadvisor puts the name and namespace on their resource).
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.name
+              - from: resource_attribute
+                name: k8s.namespace.name
+          {{- end }}
         extract:
           metadata: {{ include "agent.telemetryK8sAttrsMetadata" . }}
       {{- if $infraConditions }}
@@ -221,6 +268,31 @@ data:
       filter/scope_system_logs:
         error_mode: ignore
         log_conditions: {{ $logConditions | toJson }}
+      {{- end }}
+      {{- if $cadvisor }}
+      # cAdvisor's series as the kubelet's own pod series are: the scrape's own series (up, scrape_*) left out, the pod,
+      # namespace and container moved from the series' labels to their resource (one resource per container), and the
+      # scrape's identity (service.name kubelet-cadvisor, the kubelet's address) dropped, so that k8s_attributes and
+      # transform/service_name name each container's workload and service as for any of the pod's other series.
+      filter/cadvisor_scrape:
+        error_mode: ignore
+        metrics:
+          metric:
+            - 'name == "up" or IsMatch(name, "^scrape_")'
+      transform/cadvisor:
+        error_mode: ignore
+        metric_statements:
+          - context: resource
+            statements:
+              - keep_keys(attributes, [])
+          - context: datapoint
+            statements:
+              - set(attributes["k8s.namespace.name"], attributes["namespace"])
+              - set(attributes["k8s.pod.name"], attributes["pod"])
+              - set(attributes["k8s.container.name"], attributes["container"])
+              - delete_matching_keys(attributes, "^(namespace|pod|container)$")
+      groupbyattrs/cadvisor:
+        keys: [k8s.namespace.name, k8s.pod.name, k8s.container.name]
       {{- end }}
       {{- include "agent.telemetryServiceNameYAML" . | nindent 6 }}
       resource/node:
@@ -248,6 +320,9 @@ data:
               - set(resource.attributes["ikhnos.source"], "hostmetrics")
               {{- if has "kubelet_stats" $hMetrics }}
               - set(resource.attributes["ikhnos.source"], "kubeletstats") where IsMatch(scope.name, "kubeletstats")
+              {{- end }}
+              {{- if $cadvisor }}
+              - set(resource.attributes["ikhnos.source"], "cadvisor") where IsMatch(scope.name, "prometheusreceiver")
               {{- end }}
       {{- end }}
       {{- if $hLogs }}
@@ -290,6 +365,12 @@ data:
         metrics:
           receivers: {{ $hMetrics | toJson }}
           processors: {{ $hMetricsProcessors | toJson }}
+          exporters: {{ include "agent.telemetryExporterList" (dict "root" . "m" "metrics") }}
+        {{- end }}
+        {{- if $cadvisor }}
+        metrics/cadvisor:
+          receivers: ["prometheus/cadvisor"]
+          processors: {{ concat (list "memory_limiter" "filter/cadvisor_scrape" "transform/cadvisor" "groupbyattrs/cadvisor") (slice $hMetricsProcessors 1) | toJson }}
           exporters: {{ include "agent.telemetryExporterList" (dict "root" . "m" "metrics") }}
         {{- end }}
         {{- if $hLogs }}

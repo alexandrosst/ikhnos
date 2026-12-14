@@ -818,6 +818,14 @@ telemetry:
       # and reports the usage of every mounted filesystem (system.filesystem.*), a much wider view of the node for data the
       # kubelet's summary mostly already holds.
       hostFilesystem: false
+      # How often each container was throttled: Linux's CFS counters of the periods (100 ms by default) a container ran in,
+      # those in which it ran out of its CPU limit and had to wait, and the time it waited. The kubelet's summary has no such
+      # figure; its built-in cAdvisor endpoint (/metrics/cadvisor) has. The host collector reads it from its own node's
+      # kubelet, at the same address and with the same trust as the summary, and keeps only those three counters of the
+      # containers (not the hundreds of other series cAdvisor serves). It needs nodes/metrics "get" (read-only), or
+      # nothing more with telemetry.kubelet.viaAPIServer, whose nodes/proxy covers it. A container without a CPU limit is
+      # never throttled and has none.
+      cpuThrottling: true
 
   # domain: infrastructure
   energy:

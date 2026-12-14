@@ -94,7 +94,7 @@ data:
       # say who sent the data (otlp, prometheus-scrape, container-logs), and data with no source (an older agent, a direct
       # push), keep the name or namespace rule. A chart test keeps all of this the same as category.go. Only data arriving
       # after this is stamped; the API still works out the category itself, from the name or namespace, for what was stored.
-      {{- $bySource := dict "system" (list "hostmetrics" "journald" "kepler" "energy-existing" "dcgm-exporter" "accelerators-existing" "cluster-links" "link-prober") "kubernetes" (list "kubeletstats" "k8s-cluster" "k8s-events") }}
+      {{- $bySource := dict "system" (list "hostmetrics" "journald" "kepler" "energy-existing" "dcgm-exporter" "accelerators-existing" "cluster-links" "link-prober") "kubernetes" (list "kubeletstats" "cadvisor" "k8s-cluster" "k8s-events") }}
       transform/category:
         error_mode: ignore
         metric_statements:

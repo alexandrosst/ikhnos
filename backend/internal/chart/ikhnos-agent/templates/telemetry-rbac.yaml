@@ -52,6 +52,15 @@ rules:
   - apiGroups: [""]
     resources: ["nodes/stats"]
     verbs: ["get"]
+  {{- if .Values.telemetry.resourceUsage.metrics.cpuThrottling }}
+  {{- if .Values.telemetry.resourceUsage.metrics.enabled }}
+  # The kubelet's cAdvisor endpoint (:10250/metrics/cadvisor), for the containers' CPU throttling counters
+  # (resourceUsage.metrics.cpuThrottling): the kubelet authorizes it as nodes/metrics, read-only.
+  - apiGroups: [""]
+    resources: ["nodes/metrics"]
+    verbs: ["get"]
+  {{- end }}
+  {{- end }}
   {{- if include "agent.telemetryKubeletPodMetadata" . }}
   # The kubelet's /pods, for the claim name of each volume (nodeRuntime). Read-only: the kubelet's fine-grained
   # authorization (Kubernetes 1.33 and later) maps /pods, and only it, to nodes/pods; never nodes/proxy.

@@ -180,6 +180,11 @@ rules:
   - apiGroups: [""]
     resources: [nodes/stats]
     verbs: [get]
+  # nodes/metrics: the kubelet's cAdvisor endpoint, read-only, for the containers' CPU throttling counters
+  # (the agent chart's telemetry.resourceUsage.metrics.cpuThrottling).
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
   {{- if semverCompare ">=1.33-0" .Capabilities.KubeVersion.Version }}
   # nodes/pods: from Kubernetes 1.33 the agent chart's host collector reads the kubelet's pod list for volume series,
   # under the same version condition as here (agent.telemetryKubeletPodMetadata), so the controller holds it exactly

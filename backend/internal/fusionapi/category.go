@@ -59,7 +59,7 @@ const (
 var SourceCategories = map[string]string{
 	"hostmetrics": CategorySystem, "journald": CategorySystem, "kepler": CategorySystem, "energy-existing": CategorySystem,
 	"dcgm-exporter": CategorySystem, "accelerators-existing": CategorySystem, "cluster-links": CategorySystem, "link-prober": CategorySystem,
-	"kubeletstats": CategoryKubernetes, "k8s-cluster": CategoryKubernetes, "k8s-events": CategoryKubernetes,
+	"kubeletstats": CategoryKubernetes, "cadvisor": CategoryKubernetes, "k8s-cluster": CategoryKubernetes, "k8s-events": CategoryKubernetes,
 }
 
 var (

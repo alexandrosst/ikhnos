@@ -932,13 +932,93 @@
       }
     },
     {
+      "id": 25,
+      "type": "timeseries",
+      "title": "CPU throttling, share of periods, by pod",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fusion-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((100 * max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (((label_replace(rate(container_cpu_cfs_throttled_periods_total{k8s_deployment_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_throttled_periods_total{k8s_statefulset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_throttled_periods_total{k8s_daemonset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})) / (sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (((label_replace(rate(container_cpu_cfs_periods_total{k8s_deployment_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_periods_total{k8s_statefulset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_periods_total{k8s_daemonset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})) > 0)))) * on (ikhnos_cluster_id) group_left (cluster_name) label_replace(topk by (cluster) (1, ikhnos_cluster_info), \"ikhnos_cluster_id\", \"$1\", \"cluster\", \"(.+)\") or ignoring (cluster_name) label_replace(((100 * max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (((label_replace(rate(container_cpu_cfs_throttled_periods_total{k8s_deployment_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_throttled_periods_total{k8s_statefulset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_throttled_periods_total{k8s_daemonset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})) / (sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (((label_replace(rate(container_cpu_cfs_periods_total{k8s_deployment_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_periods_total{k8s_statefulset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(rate(container_cpu_cfs_periods_total{k8s_daemonset_name=~\"$service\"}[$__rate_interval]), \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})) > 0)))), \"cluster_name\", \"$1\", \"ikhnos_cluster_id\", \"(.+)\")",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fusion-metrics"
+          },
+          "legendFormat": "{{cluster_name}}/{{k8s_namespace_name}}/{{k8s_pod_name}}"
+        }
+      ],
+      "description": "For each pod, how often its most-throttled container was held back: the share of the CFS periods (100 ms by default) it ran in that it used up its CPU limit and had to wait for the next one. A container well under its limit on average can still be throttled in many periods when its use comes in bursts, which slows its requests (latency) without failing them, and shows here and not in the CPU share. The dashed line is at 25%, where throttling usually starts to show in latency. A container without a CPU limit is never throttled and has no line. Needs the agent's telemetry.resourceUsage with cpuThrottling (the kubelet's cAdvisor counters). The same figure, for each pod of a trace, is in a fused trace's measures (pod.cpu_throttled).",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 100,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "unit": "percent",
+          "decimals": 2,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 25
+              }
+            ]
+          },
+          "noValue": "No container of these pods has a CPU limit, or the throttling counters are not collected"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 102,
       "type": "row",
       "title": "Application: what its services report",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 36,
         "w": 24,
         "h": 1
       },
@@ -954,7 +1034,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 37,
         "w": 12,
         "h": 8
       },
@@ -1007,7 +1087,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 29,
+        "y": 37,
         "w": 12,
         "h": 8
       },
@@ -1069,7 +1149,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 45,
         "w": 12,
         "h": 8
       },
@@ -1131,7 +1211,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 37,
+        "y": 45,
         "w": 12,
         "h": 8
       },
@@ -1165,7 +1245,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 53,
         "w": 24,
         "h": 1
       }
@@ -1180,7 +1260,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 54,
         "w": 12,
         "h": 8
       },
@@ -1243,7 +1323,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 46,
+        "y": 54,
         "w": 12,
         "h": 8
       },
@@ -1306,7 +1386,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 62,
         "w": 12,
         "h": 8
       },
@@ -1464,7 +1544,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 54,
+        "y": 62,
         "w": 12,
         "h": 8
       },
@@ -1622,7 +1702,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 70,
         "w": 12,
         "h": 8
       },
@@ -1761,7 +1841,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 62,
+        "y": 70,
         "w": 12,
         "h": 8
       },
@@ -1880,7 +1960,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 70,
+        "y": 78,
         "w": 24,
         "h": 8
       },
@@ -1941,7 +2021,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 78,
+        "y": 86,
         "w": 24,
         "h": 1
       }
@@ -1956,7 +2036,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 79,
+        "y": 87,
         "w": 12,
         "h": 7
       },
@@ -2017,7 +2097,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 79,
+        "y": 87,
         "w": 12,
         "h": 7
       },
@@ -2078,7 +2158,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 94,
         "w": 24,
         "h": 12
       },

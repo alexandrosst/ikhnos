@@ -72,7 +72,7 @@ var families = []family{
 	{CatalogueFamily{ID: "ikhnos-self", Label: "ikhnos itself", Description: "What the ikhnos server and agents cost to run (CPU, memory, goroutines, traffic).", Source: "The ikhnos server."}, []string{"ikhnos_self_", "ikhnos_agent_self_"}},
 	{CatalogueFamily{ID: "k8s-nodes", Label: "Nodes", Description: "Each node as the kubelet sees it: CPU, memory, filesystem and network, and its conditions and allocatable resources.", Source: "The kubelet (kubelet_stats), and the cluster state (k8s_cluster) for conditions and allocatable resources.", Enable: "Resource usage or Node runtime, in the telemetry settings."}, []string{"k8s_node_"}},
 	{CatalogueFamily{ID: "k8s-pods", Label: "Pods", Description: "Each pod's CPU, memory, filesystem and network, its use against requests and limits, and its phase.", Source: "The kubelet (kubelet_stats), and the cluster state (k8s_cluster) for phase and status.", Enable: "Resource usage, in the telemetry settings (phase and status: Kubernetes state)."}, []string{"k8s_pod_"}},
-	{CatalogueFamily{ID: "k8s-containers", Label: "Containers", Description: "Each container's CPU, memory and filesystem, its requests and limits, restarts and readiness.", Source: "The kubelet (kubelet_stats), and the cluster state (k8s_cluster) for requests, limits, restarts and readiness.", Enable: "Resource usage (use) and Kubernetes state (the rest), in the telemetry settings."}, []string{"container_", "k8s_container_"}},
+	{CatalogueFamily{ID: "k8s-containers", Label: "Containers", Description: "Each container's CPU, memory and filesystem, its CPU throttling, its requests and limits, restarts and readiness.", Source: "The kubelet (kubelet_stats; its cAdvisor endpoint for throttling), and the cluster state (k8s_cluster) for requests, limits, restarts and readiness.", Enable: "Resource usage (use and throttling) and Kubernetes state (the rest), in the telemetry settings."}, []string{"container_", "k8s_container_"}},
 	{CatalogueFamily{ID: "k8s-volumes", Label: "Volumes", Description: "Space and inodes of the volumes pods mount, and the claims and volumes the cluster holds.", Source: "The kubelet (kubelet_stats), and the cluster state (k8s_cluster) for claims and persistent volumes.", Enable: "Node runtime (volume use) and Kubernetes state (claims), in the telemetry settings."}, []string{"k8s_volume_", "k8s_persistentvolume_", "k8s_persistentvolumeclaim_"}},
 	{CatalogueFamily{ID: "k8s-workloads", Label: "Workloads and objects", Description: "Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs and autoscalers (desired against available), namespaces, quotas and Services.", Source: "The cluster state (k8s_cluster).", Enable: "Kubernetes state, in the telemetry settings."}, []string{"k8s_deployment_", "k8s_statefulset_", "k8s_daemonset_", "k8s_replicaset_", "k8s_replication_controller_", "k8s_job_", "k8s_cronjob_", "k8s_hpa_", "k8s_namespace_", "k8s_resource_quota_", "k8s_service_"}},
 	{CatalogueFamily{ID: "k8s-other", Label: "Other Kubernetes metrics", Description: "Other readings of the cluster's objects, from an exporter a workload runs (kube-state-metrics, say)."}, []string{"k8s_", "kube_"}},
@@ -82,11 +82,15 @@ var families = []family{
 
 // extraCatalogue are metrics the collectors make from their configuration rather than declare: the node conditions and the allocatable
 // resources the agent chart asks the cluster-state receiver for (node_conditions_to_report defaults to Ready; allocatable_types_to_report
-// is cpu and memory).
+// is cpu and memory), and the CPU throttling counters the agent scrapes from each kubelet's cAdvisor endpoint (described in cAdvisor's
+// own HELP words; the scrape keeps their names).
 var extraCatalogue = []CatalogueMetric{
 	{Name: "k8s_node_condition_ready", OTel: "k8s.node.condition_ready", Type: "gauge", Unit: "1", Description: "Whether the node's Ready condition is true (1), false (0) or unknown (-1).", Source: "k8s_cluster"},
 	{Name: "k8s_node_allocatable_cpu", OTel: "k8s.node.allocatable_cpu", Type: "gauge", Unit: "{cpu}", Description: "CPU the node can give to pods (its capacity less what the system reserves).", Source: "k8s_cluster"},
 	{Name: "k8s_node_allocatable_memory_bytes", OTel: "k8s.node.allocatable_memory", Type: "gauge", Unit: "By", Description: "Memory the node can give to pods (its capacity less what the system reserves).", Source: "k8s_cluster"},
+	{Name: "container_cpu_cfs_periods_total", Type: "counter", Unit: "1", Description: "Number of elapsed enforcement period intervals (CFS periods, usually 100 ms) in which the container ran.", Source: "cadvisor"},
+	{Name: "container_cpu_cfs_throttled_periods_total", Type: "counter", Unit: "1", Description: "Number of throttled period intervals: periods in which the container used up its CPU limit and had to wait.", Source: "cadvisor"},
+	{Name: "container_cpu_cfs_throttled_seconds_total", Type: "counter", Unit: "s", Description: "Total time duration the container has been throttled.", Source: "cadvisor"},
 }
 
 // knownMetrics is every metric the catalogue describes, by name: the collectors', the link meter's and the extra ones.

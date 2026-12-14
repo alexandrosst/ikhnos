@@ -208,8 +208,10 @@ stats, container/journal logs).
   has no such directory and the pod stays in `ContainerCreating` (`hostPath type check failed`).
 - **Kubelet metrics verify the kubelet.** `kubelet_stats` dials the node's IP (`status.hostIP`, port 10250, the secure port: the
   read-only port 10255 is off by default in the kubelet, `readOnlyPort: 0`, kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/, and GKE documents moving workloads to 10250) with the pod's service account token (RBAC:
-  `nodes/stats` `get`) and checks the kubelet's certificate against the cluster CA. What a kubelet serves differs by
-  distribution:
+  `nodes/stats` `get`) and checks the kubelet's certificate against the cluster CA. With `resourceUsage.metrics.cpuThrottling`
+  (on by default) the same collector also reads the kubelet's cAdvisor endpoint (`/metrics/cadvisor`, RBAC: `nodes/metrics` `get`,
+  read-only) at the same address and with the same trust, keeping only the containers' three CPU throttling counters. What a
+  kubelet serves differs by distribution:
   - Signed by the cluster CA, verifies out of the box: k3s (checked on a live cluster by the chart's authors), clusters whose
     kubelets use `serverTLSBootstrap` with approved CSRs (kubernetes.io/docs/reference/access-authn-authz/kubelet-tls-bootstrapping/),
     AKS (kubelet serving certificate rotation is on by default, learn.microsoft.com/azure/aks/certificate-rotation; the

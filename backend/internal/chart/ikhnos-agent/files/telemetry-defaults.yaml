@@ -386,6 +386,7 @@ telemetry:
     scope: ''
   resourceUsage:
     metrics:
+      cpuThrottling: true
       enabled: false
       hostFilesystem: false
       interval: 30s

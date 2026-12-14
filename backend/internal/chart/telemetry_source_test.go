@@ -90,7 +90,7 @@ func TestEveryPipelineStampsItsSourceAfterThePersonsProcessors(t *testing.T) {
 	host := append([]string{"--set", "telemetry.resourceUsage.metrics.enabled=true", "--set", "telemetry.systemLogs.logs.enabled=true"}, extra...)
 	hcm := render(t, withTel(host...)...).configmaps["ikhnos-telemetry-host-config"]
 	requireSourceBeforeTail(t, "host", pipelineProcessors(t, otelConfig(t, hcm.Data)), map[string]string{
-		"metrics": "transform/ikhnos_source_metrics", "logs": "transform/ikhnos_source_logs",
+		"metrics": "transform/ikhnos_source_metrics", "metrics/cadvisor": "transform/ikhnos_source_metrics", "logs": "transform/ikhnos_source_logs",
 	})
 }
 

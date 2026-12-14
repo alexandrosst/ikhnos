@@ -114,6 +114,8 @@ var clusterStateRules = []string{
 func TestSingleSignalIntentsDeployOnlyTheirOwnExtractors(t *testing.T) {
 	podsOnly := []string{":pods:get,list,watch"}
 	kubelet := []string{":nodes/stats:get", ":pods:get,list,watch"}
+	// (with resourceUsage, cpuThrottling's cAdvisor endpoint too)
+	kubeletThrottling := []string{":nodes/metrics:get", ":nodes/stats:get", ":pods:get,list,watch"}
 	type want struct {
 		set       []string            // the --set flags beyond the destination
 		objects   []string            // every telemetry object, Kind/name
@@ -133,8 +135,8 @@ func TestSingleSignalIntentsDeployOnlyTheirOwnExtractors(t *testing.T) {
 	const hp, cp = "DaemonSet/ikhnos-telemetry-host", "Deployment/ikhnos-telemetry-cluster"
 	cases := map[string]want{
 		"resourceUsage": {
-			set: []string{"telemetry.resourceUsage.metrics.enabled=true"}, objects: hostObjs, rules: kubelet,
-			hostPaths: map[string][]string{hp: {"/proc"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"host_metrics", "kubelet_stats"}}},
+			set: []string{"telemetry.resourceUsage.metrics.enabled=true"}, objects: hostObjs, rules: kubeletThrottling,
+			hostPaths: map[string][]string{hp: {"/proc"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"host_metrics", "kubelet_stats", "prometheus/cadvisor"}}},
 		"nodeRuntime": {
 			set: []string{"telemetry.nodeRuntime.metrics.enabled=true"}, objects: hostObjs, rules: kubelet,
 			ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"kubelet_stats"}}},
