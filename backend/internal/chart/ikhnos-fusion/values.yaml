@@ -21,7 +21,8 @@
 #               default needs under 2 GB and the default 10Gi suits up to roughly 10 GB of raw logs a day.
 #   Tempo       about 400 bytes per span on disk, stored twice while tempo.traceqlMetrics is on (the default; see there),
 #               so about 800. 100 spans a second is then about 7 GB a day, and the 72 hour default needs about 21 GB: the
-#               default 10Gi suits up to roughly 40 spans a second (80 with traceqlMetrics off).
+#               default 10Gi suits up to roughly 40 spans a second (80 with traceqlMetrics off). The default 2Gi of
+#               memory held 3,500 spans a second with six dashboards loading at once; give it more above that.
 #   central     the gateway holds its sending queue and one batch per signal, nothing else: raise its memory limit
 #               together with central.queue.size (MiB per store).
 #
@@ -226,9 +227,15 @@ tempo:
   # copy of the spans, so every span is stored a second time on the same volume. Off: searching and opening a trace still work,
   # the Drilldown charts show an error.
   traceqlMetrics: true
+  # 1Gi was too little: Tempo was OOM-killed and kept restarting. What it holds in memory is the spans of the last few
+  # seconds (twice, with traceqlMetrics), the blocks it is writing or compacting, and the blocks its queries read - and
+  # each Grafana dashboard with trace panels asks up to eight TraceQL metrics queries at every refresh, each read over
+  # the whole range. Measured on Tempo 2.8 taking 3,500 spans a second: about 800 MiB of heap just after a restart (it
+  # rewrites the blocks it was writing when it was killed, and compacts), and six dashboards loading at once took it to
+  # 2 GiB; with the query bounds in tempo-config.yaml, to about 1 GiB. The memory limit also sets GOMEMLIMIT.
   resources:
-    requests: {cpu: 100m, memory: 256Mi}
-    limits: {memory: 1Gi}
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 2Gi}
 
 # Grafana, already connected to the stores: Prometheus, Loki and Tempo are its provisioned data sources (a log line links
 # to its trace, a trace to its logs) and one starter dashboard shows what is arriving. It has no login page and no

@@ -31,6 +31,14 @@ data:
         {{- else }}
         block_retention: {{ $t.retention }}
         {{- end }}
+    # What a query holds in memory is the blocks it is reading, each with its read buffers (32 of 1 MiB by default, sized
+    # for object storage; this volume is a local disk, where 8 do as well). Tempo reads up to 20 parts of queries at once
+    # by default; a Grafana dashboard with trace panels sends up to eight queries at every refresh, each split in many
+    # parts, and with a few dashboards open that took Tempo past its memory. 4 at a time halves the peak (measured, six
+    # dashboards loading at once: 2 GiB of heap to 1 GiB on a volume with more blocks than the limit allows), and the
+    # parts wait their turn in the query frontend's queue.
+    querier:
+      max_concurrent_queries: 4
     # The API accepts ranges of up to 31 days (744h); a Tempo search stops at 7 days (168h) unless told otherwise.
     query_frontend:
       search:
@@ -57,6 +65,11 @@ data:
         local_blocks:
           filter_server_spans: false
           flush_to_storage: true
+          # The recent part of a TraceQL metrics query is read from these blocks, up to 10 at once by default, each with
+          # its read buffers: bounded as the querier's are (above).
+          concurrent_blocks: 2
+          search:
+            read_buffer_count: 8
 {{- end }}
     overrides:
       defaults:
@@ -81,6 +94,8 @@ data:
           path: /var/tempo/wal
         local:
           path: /var/tempo/blocks
+        search:
+          read_buffer_count: 8
     usage_report:
       reporting_enabled: false
 {{- end }}
