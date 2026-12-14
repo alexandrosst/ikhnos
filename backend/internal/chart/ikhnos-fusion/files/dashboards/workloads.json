@@ -680,6 +680,165 @@
       }
     },
     {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Memory, share of its limit, by pod",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fusion-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((100 * max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((((label_replace(container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_memory_limit_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})) or 100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) ((((label_replace(k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_memory_limit_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})))) * on (ikhnos_cluster_id) group_left (cluster_name) label_replace(topk by (cluster) (1, ikhnos_cluster_info), \"ikhnos_cluster_id\", \"$1\", \"cluster\", \"(.+)\") or ignoring (cluster_name) label_replace(((100 * max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((((label_replace(container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (container_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_memory_limit_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})) or 100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) ((((label_replace(k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (k8s_pod_memory_working_set_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_memory_limit_bytes{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})))), \"cluster_name\", \"$1\", \"ikhnos_cluster_id\", \"(.+)\")",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fusion-metrics"
+          },
+          "legendFormat": "{{cluster_name}}/{{k8s_namespace_name}}/{{k8s_pod_name}}"
+        }
+      ],
+      "description": "For each pod, its fullest container's memory in use (working set) as a share of that container's own limit: past 100% the kernel kills it (OOMKilled), so a line climbing towards the dashed 90% is a pod heading for an OOM kill. A container that sets no limit is left out (it has nothing to be a share of). Per container needs the agent's telemetry.resourceUsage; with only nodeRuntime, the pod's memory over the sum of its containers' limits is shown instead, which reads high when a container without a limit uses memory too. The same figure, for each pod of a trace, is in a fused trace's measures (pod.memory_of_limit).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 100,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "noValue": "No container of these pods sets a limit, or their usage is not collected"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "CPU, share of its limit, by pod",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fusion-metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((100 * max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((((label_replace(container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_cpu_limit{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})) or 100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) ((((label_replace(k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_cpu_limit{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})))) * on (ikhnos_cluster_id) group_left (cluster_name) label_replace(topk by (cluster) (1, ikhnos_cluster_info), \"ikhnos_cluster_id\", \"$1\", \"cluster\", \"(.+)\") or ignoring (cluster_name) label_replace(((100 * max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((((label_replace(container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (container_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_cpu_limit{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})) or 100 * sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) ((((label_replace(k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\", k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"}) or (k8s_pod_cpu_usage{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\", k8s_deployment_name=~\"$workload\"} and on() (label_replace(vector(1), \"application\", ${application:doublequote}, \"\", \"\") and on(application) label_replace(vector(1), \"application\", \"__all__\", \"\", \"\"))))) / sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_cpu_limit{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"})))), \"cluster_name\", \"$1\", \"ikhnos_cluster_id\", \"(.+)\")",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fusion-metrics"
+          },
+          "legendFormat": "{{cluster_name}}/{{k8s_namespace_name}}/{{k8s_pod_name}}"
+        }
+      ],
+      "description": "For each pod, its busiest container's CPU in use as a share of that container's own limit: near 100% the container is throttled (it waits for CPU it may not have), which slows its requests without failing them. A container that sets no limit is left out. Per container needs the agent's telemetry.resourceUsage; with only nodeRuntime, the pod's CPU over the sum of its containers' limits is shown instead, which reads high when a container without a limit uses CPU too. The same figure, for each pod of a trace, is in a fused trace's measures (pod.cpu_of_limit).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            },
+            "axisSoftMin": 0,
+            "axisSoftMax": 100,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "decimals": 2,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "noValue": "No container of these pods sets a limit, or their usage is not collected"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 8,
       "type": "timeseries",
       "title": "Network by pod",
@@ -689,7 +848,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 20,
         "w": 12,
         "h": 7
       },
@@ -749,7 +908,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 20,
         "w": 12,
         "h": 7
       },
@@ -842,7 +1001,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 27,
         "w": 24,
         "h": 8
       },
@@ -1071,7 +1230,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 35,
         "w": 12,
         "h": 7
       },
@@ -1131,7 +1290,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 27,
+        "y": 35,
         "w": 12,
         "h": 7
       },
@@ -1192,7 +1351,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 42,
         "w": 24,
         "h": 12
       },
