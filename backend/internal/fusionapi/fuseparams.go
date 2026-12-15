@@ -11,42 +11,43 @@ import (
 // Params that only the fused read takes. They are parsed from a query string, and the batch route builds the same
 // url.Values from its JSON body, so a parameter means the same thing wherever it is given.
 const (
-	ParamFused            = "fused"
-	ParamInclude          = "include"
-	ParamPad              = "pad"
-	ParamSpanPad          = "span_pad"
-	ParamMetric           = "metric"
-	ParamMetricScope      = "metric_scope"
-	ParamMaxLogs          = "max_logs"
-	ParamMaxContextLogs   = "max_context_logs"
-	ParamMaxSystemLogs    = "max_system_logs"
-	ParamMaxSeries        = "max_series"
-	ParamPoints           = "points"
-	ParamSystemNamespaces = "system_namespaces"
-	ParamLogSeverity      = "log_severity"
-	ParamLogContains      = "log_contains"
-	ParamOmit             = "omit"
-	ParamSpanService      = "span_service"
-	ParamSpanStatus       = "span_status"
-	ParamSpanMinDuration  = "span_min_duration"
-	ParamPromQL           = "promql"
-	ParamPromQLSpans      = "promql_spans"
-	ParamPromQLStep       = "promql_step"
-	ParamPromQLPad        = "promql_pad"
-	ParamPromQLServices   = "promql_services"
-	ParamPromQLAsWritten  = "promql_as_written"
-	ParamChangesBefore    = "changes_before"
-	ParamMaxChanges       = "max_changes"
-	ParamShape            = "shape"
-	ParamMeasures         = "measures"
-	ParamMaxK8sEvents     = "max_k8s_events"
+	ParamFused              = "fused"
+	ParamInclude            = "include"
+	ParamPad                = "pad"
+	ParamSpanPad            = "span_pad"
+	ParamMetric             = "metric"
+	ParamMetricScope        = "metric_scope"
+	ParamMaxLogs            = "max_logs"
+	ParamMaxContextLogs     = "max_context_logs"
+	ParamMaxSystemLogs      = "max_system_logs"
+	ParamMaxSeries          = "max_series"
+	ParamPoints             = "points"
+	ParamSystemNamespaces   = "system_namespaces"
+	ParamLogSeverity        = "log_severity"
+	ParamLogContains        = "log_contains"
+	ParamOmit               = "omit"
+	ParamSpanService        = "span_service"
+	ParamSpanStatus         = "span_status"
+	ParamSpanMinDuration    = "span_min_duration"
+	ParamPromQL             = "promql"
+	ParamPromQLSpans        = "promql_spans"
+	ParamPromQLStep         = "promql_step"
+	ParamPromQLPad          = "promql_pad"
+	ParamPromQLServices     = "promql_services"
+	ParamPromQLAsWritten    = "promql_as_written"
+	ParamChangesBefore      = "changes_before"
+	ParamAvailabilityWindow = "availability_window"
+	ParamMaxChanges         = "max_changes"
+	ParamShape              = "shape"
+	ParamMeasures           = "measures"
+	ParamMaxK8sEvents       = "max_k8s_events"
 )
 
 // FuseParamNames lists every parameter ParseFuseParams reads (the API description and its tests use it).
 var FuseParamNames = []string{ParamFused, ParamInclude, ParamPad, ParamSpanPad, ParamMetric, ParamMetricScope, ParamMaxLogs,
 	ParamMaxContextLogs, ParamMaxSystemLogs, ParamMaxSeries, ParamPoints, ParamSystemNamespaces, ParamLogSeverity, ParamLogContains,
 	ParamOmit, ParamSpanService, ParamSpanStatus, ParamSpanMinDuration, ParamPromQL, ParamPromQLSpans, ParamPromQLStep, ParamPromQLPad,
-	ParamPromQLServices, ParamPromQLAsWritten, ParamChangesBefore, ParamMaxChanges, ParamShape, ParamMeasures, ParamMaxK8sEvents}
+	ParamPromQLServices, ParamPromQLAsWritten, ParamChangesBefore, ParamMaxChanges, ParamShape, ParamMeasures, ParamMaxK8sEvents, ParamAvailabilityWindow}
 
 // The shapes a fused read takes (shape=). Full is every span with its own copy of where it ran, as a plain trace read gives it;
 // compact gives where it ran once, on the resource the span's resource key names.
@@ -215,6 +216,9 @@ func ParseFuseOptions(q url.Values) (opts FuseOptions, err error) {
 		return opts, err
 	}
 	if opts.ChangesBefore, err = padParam(q, ParamChangesBefore); err != nil {
+		return opts, err
+	}
+	if opts.AvailabilityWindow, err = padParam(q, ParamAvailabilityWindow); err != nil {
 		return opts, err
 	}
 	opts.PromQLServices = splitList(q.Get(ParamPromQLServices))

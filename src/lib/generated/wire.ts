@@ -461,6 +461,12 @@ export interface Autoscaler {
   targets?: string[]
 }
 
+export interface AvailabilityMeasures {
+  window: ReadWindow
+  stepSeconds: number
+  services: ServiceAvailability[]
+}
+
 export interface BeginPasskeyLoginRequest {
   pending: string
 }
@@ -1328,6 +1334,7 @@ export interface FusedMeasures {
   nodes?: NodeMeasures[]
   clusters?: ClusterMeasures[]
   links?: LinkMeasures[]
+  availability?: AvailabilityMeasures
   missing?: MissingMeasure[]
   skipped?: Record<string, string>
 }
@@ -2859,6 +2866,17 @@ export interface Service {
   pods?: Pod[]
 }
 
+export interface ServiceAvailability {
+  cluster?: string
+  clusterName?: string
+  namespace?: string
+  service: string
+  resources: string[]
+  calls?: WindowShare
+  requests?: WindowShare
+  workloads?: WorkloadAvailability[]
+}
+
 export interface ServiceDoc {
   name: string
   signals: Signal[]
@@ -3477,9 +3495,38 @@ export interface Volume {
   pinnedNodeIds?: string[]
 }
 
+export interface WindowReady {
+  share: number
+  worst: number
+  query: string
+  points?: number[][]
+}
+
+export interface WindowRestarts {
+  count: number
+  reasons?: string[]
+  query: string
+}
+
+export interface WindowShare {
+  share: number
+  count: number
+  failed: number
+  worst: number
+  query: string
+  points?: number[][]
+}
+
 export interface Workload {
   namespace: string
   names: string[]
+}
+
+export interface WorkloadAvailability {
+  kind: string
+  name: string
+  ready?: WindowReady
+  restarts?: WindowRestarts
 }
 
 export interface WorkloadDoc {

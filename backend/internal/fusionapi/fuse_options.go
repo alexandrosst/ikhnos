@@ -75,8 +75,10 @@ type FuseOptions struct {
 	Dependencies bool
 
 	// Measures are the groups of the dashboards' figures to read for the places the trace ran on (measures.go), in
-	// MeasureGroups' order; none when not asked for.
-	Measures []string
+	// MeasureGroups' order; none when not asked for. AvailabilityWindow is how far back the availability group looks, to the
+	// end of the read's window (default 1 hour, fuse_availability.go).
+	Measures           []string
+	AvailabilityWindow time.Duration
 
 	// Applications are the ikhnos applications the caller may know of: each resource is tagged with those it is part of.
 	// Application, when set, narrows what is joined to the trace to that application's resources (see focus.go); it
@@ -224,6 +226,12 @@ func (o *FuseOptions) defaults() error {
 	}
 	if o.ChangesBefore < 0 || o.ChangesBefore > maxChangesBefore {
 		return badRequest("changes_before must be between 0 and %s", maxChangesBefore)
+	}
+	if o.AvailabilityWindow == 0 {
+		o.AvailabilityWindow = defaultAvailabilityWindow
+	}
+	if o.AvailabilityWindow < minAvailabilityWindow || o.AvailabilityWindow > maxAvailabilityWindow {
+		return badRequest("availability_window must be between %s and %s", minAvailabilityWindow, maxAvailabilityWindow)
 	}
 	if o.MaxChanges <= 0 {
 		o.MaxChanges = defaultMaxChanges

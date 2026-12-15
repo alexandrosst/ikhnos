@@ -272,6 +272,21 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 			}
 		}
 	}
+	// The services' availability over the hour before, from the real Tempo too: checkout's one request failed, frontend's call
+	// to it did not (as frontend saw it), so its own share is 0 and its callers' 1, each of one.
+	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasureAvailability}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	av := map[string]fusionapi.ServiceAvailability{}
+	if f.Measures != nil && f.Measures.Availability != nil {
+		for _, sa := range f.Measures.Availability.Services {
+			av[sa.Service] = sa
+		}
+	}
+	if co := av["checkout"]; co.Requests == nil || co.Requests.Share != 0 || co.Requests.Count != 1 || co.Calls == nil || co.Calls.Share != 1 {
+		t.Errorf("checkout's availability: %+v %+v, warnings %v", co.Requests, co.Calls, f.Warnings)
+	}
 	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasurePod}})
 	if err != nil {
 		t.Fatal(err)

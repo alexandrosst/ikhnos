@@ -67,6 +67,8 @@ type FusedMeasures struct {
 	Nodes     []NodeMeasures     `json:"nodes,omitempty"`
 	Clusters  []ClusterMeasures  `json:"clusters,omitempty"`
 	Links     []LinkMeasures     `json:"links,omitempty"`
+	// Availability is the services' availability over a longer window (measures=availability, fuse_availability.go).
+	Availability *AvailabilityMeasures `json:"availability,omitempty"`
 
 	// Missing are the measures that were read and had nothing for any place, with the telemetry that gives them.
 	Missing []MissingMeasure `json:"missing,omitempty"`
@@ -474,7 +476,17 @@ func (r *fuseRun) measures() {
 	var jobs []*job
 	placesOf := map[string][]*mplace{}
 	var svcPlaces []*mplace
+	var availServices, availWorkloads []*mplace
 	for _, g := range groups {
+		if g == MeasureAvailability {
+			// (Tempo's TraceQL metrics and Prometheus, over a window of its own: fuse_availability.go)
+			if availServices = measurePlaces(MeasureService, r.f.Trace, r.looked); len(availServices) == 0 {
+				fm.Skipped[g] = noPlaces[g]
+				continue
+			}
+			availWorkloads = measurePlaces(MeasureWorkload, r.f.Trace, r.looked)
+			continue
+		}
 		if g == MeasureService {
 			// (Tempo's TraceQL metrics, not Prometheus: fuse_service_measures.go)
 			if !r.s.Allows(SignalTraces) {
@@ -534,13 +546,23 @@ func (r *fuseRun) measures() {
 	if r.s.Allows(SignalTraces) {
 		podPlaces = placesOf[MeasurePod]
 	}
-	if len(jobs) == 0 && len(svcPlaces) == 0 && len(podPlaces) == 0 {
+	if len(jobs) == 0 && len(svcPlaces) == 0 && len(podPlaces) == 0 && len(availServices) == 0 {
 		return
 	}
 	r.start(func() {
 		var svcRan, svcFound map[string]bool
 		var svcFailed map[string]error
+		var av *AvailabilityMeasures
+		var avRan, avFound map[string]bool
+		var avFailed map[string]error
 		var wg sync.WaitGroup
+		if len(availServices) > 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				av, avRan, avFound, avFailed = r.availability(availServices, availWorkloads)
+			}()
+		}
 		if len(svcPlaces) > 0 || len(podPlaces) > 0 {
 			wg.Add(1)
 			go func() {
@@ -572,6 +594,9 @@ func (r *fuseRun) measures() {
 		maps.Copy(found, svcFound)
 		maps.Copy(ran, svcRan)
 		maps.Copy(failed, svcFailed)
+		maps.Copy(found, avFound)
+		maps.Copy(ran, avRan)
+		maps.Copy(failed, avFailed)
 		var truncated []string
 		for _, j := range jobs {
 			if j.err != nil {
@@ -618,6 +643,14 @@ func (r *fuseRun) measures() {
 					fm.Missing = append(fm.Missing, MissingMeasure{ID: d.id, Group: d.group, Needs: d.needs})
 				}
 			}
+			if av != nil {
+				fm.Availability = av
+				for _, id := range availabilityIDs {
+					if ran[id] && !found[id] {
+						fm.Missing = append(fm.Missing, MissingMeasure{ID: id, Group: MeasureAvailability, Needs: availabilityNeeds[id]})
+					}
+				}
+			}
 			if len(fm.Skipped) == 0 {
 				fm.Skipped = nil
 			}
@@ -634,12 +667,13 @@ func (r *fuseRun) measures() {
 
 // noPlaces says, by group, why a trace has no place of it.
 var noPlaces = map[string]string{
-	MeasurePod:      "no resource of the trace (of those looked up) names its pod",
-	MeasureWorkload: "no resource of the trace (of those looked up) names a Deployment, StatefulSet or DaemonSet",
-	MeasureNode:     "no resource of the trace (of those looked up) names its node",
-	MeasureCluster:  "no resource of the trace (of those looked up) names its cluster",
-	MeasureLinks:    "no call of the trace crosses from one cluster to another (that you may see both of)",
-	MeasureService:  "no resource of the trace (of those looked up) names its service",
+	MeasurePod:          "no resource of the trace (of those looked up) names its pod",
+	MeasureWorkload:     "no resource of the trace (of those looked up) names a Deployment, StatefulSet or DaemonSet",
+	MeasureNode:         "no resource of the trace (of those looked up) names its node",
+	MeasureCluster:      "no resource of the trace (of those looked up) names its cluster",
+	MeasureLinks:        "no call of the trace crosses from one cluster to another (that you may see both of)",
+	MeasureService:      "no resource of the trace (of those looked up) names its service",
+	MeasureAvailability: "no resource of the trace (of those looked up) names its service",
 }
 
 // measureIndex is a measure's place in the list.
@@ -687,5 +721,10 @@ func (fm *FusedMeasures) name(s Scope, n *Names) {
 	}
 	for i := range fm.Links {
 		fm.Links[i].AName, fm.Links[i].BName = n.cluster(s, fm.Links[i].A), n.cluster(s, fm.Links[i].B)
+	}
+	if fm.Availability != nil {
+		for i := range fm.Availability.Services {
+			fm.Availability.Services[i].ClusterName = n.cluster(s, fm.Availability.Services[i].Cluster)
+		}
 	}
 }

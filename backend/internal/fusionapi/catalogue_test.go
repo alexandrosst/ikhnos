@@ -101,7 +101,7 @@ func TestTheCatalogueKnowsEveryCollectorMetricTheDashboardsUse(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, n := range re.FindAllString(string(b), -1) {
-			if strings.HasSuffix(n, "_name") || strings.HasSuffix(n, "_uid") { // labels
+			if strings.HasSuffix(n, "_name") || strings.HasSuffix(n, "_uid") || strings.HasSuffix(n, "_reason") { // labels
 				continue
 			}
 			used++

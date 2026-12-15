@@ -2014,6 +2014,464 @@
       }
     },
     {
+      "id": 107,
+      "type": "row",
+      "title": "Availability over the time range: did its callers get answers, was it ready, did it restart",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 26,
+      "type": "table",
+      "title": "Ready time and restarts over the time range, by service",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fusion-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 87,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg_over_time((clamp_max(max by (service_name, k8s_namespace_name, ikhnos_cluster_id) (label_replace(k8s_deployment_available{k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(k8s_statefulset_ready_pods{k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(k8s_daemonset_ready_nodes{k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) / (max by (service_name, k8s_namespace_name, ikhnos_cluster_id) (label_replace(k8s_deployment_desired{k8s_deployment_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(k8s_statefulset_desired_pods{k8s_statefulset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(k8s_daemonset_desired_scheduled_nodes{k8s_daemonset_name=~\"$service\"}, \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) > 0), 1) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})[$__range:1m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fusion-metrics"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (service_name, k8s_namespace_name, ikhnos_cluster_id) ((label_replace((max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_deployment_name, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{k8s_deployment_name=~\"$service\"}[$__range])) - min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_deployment_name, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{k8s_deployment_name=~\"$service\"}[$__range]))), \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace((max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_statefulset_name, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{k8s_statefulset_name=~\"$service\"}[$__range])) - min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_statefulset_name, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{k8s_statefulset_name=~\"$service\"}[$__range]))), \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace((max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_daemonset_name, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{k8s_daemonset_name=~\"$service\"}[$__range])) - min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_daemonset_name, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{k8s_daemonset_name=~\"$service\"}[$__range]))), \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fusion-metrics"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "count by (service_name, k8s_namespace_name, ikhnos_cluster_id, k8s_container_status_last_terminated_reason) ((label_replace(last_over_time(k8s_container_restarts{k8s_deployment_name=~\"$service\", k8s_container_status_last_terminated_reason!=\"\"}[5m]) and on (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_deployment_name, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{k8s_deployment_name=~\"$service\"}[$__range])) - min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_deployment_name, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{k8s_deployment_name=~\"$service\"}[$__range]))) > 0), \"service_name\", \"$1\", \"k8s_deployment_name\", \"(.+)\") or label_replace(last_over_time(k8s_container_restarts{k8s_statefulset_name=~\"$service\", k8s_container_status_last_terminated_reason!=\"\"}[5m]) and on (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_statefulset_name, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{k8s_statefulset_name=~\"$service\"}[$__range])) - min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_statefulset_name, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{k8s_statefulset_name=~\"$service\"}[$__range]))) > 0), \"service_name\", \"$1\", \"k8s_statefulset_name\", \"(.+)\") or label_replace(last_over_time(k8s_container_restarts{k8s_daemonset_name=~\"$service\", k8s_container_status_last_terminated_reason!=\"\"}[5m]) and on (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_container_name) ((max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_daemonset_name, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{k8s_daemonset_name=~\"$service\"}[$__range])) - min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_daemonset_name, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{k8s_daemonset_name=~\"$service\"}[$__range]))) > 0), \"service_name\", \"$1\", \"k8s_daemonset_name\", \"(.+)\")) and on(service_name, k8s_namespace_name, ikhnos_cluster_id) ikhnos_application_info{application=${application:doublequote}, member=~\"$member\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fusion-metrics"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "description": "For each service, over the time range chosen above. Ready: the share of the time its Deployment, StatefulSet or DaemonSet had the pods it wants ready (the average of ready over desired, at most 100%), from the cluster's object states, which are sampled about every 30 seconds: a restart shorter than that can fall between two samples. A time it wanted no pods is left out. Restarts: how many times its containers restarted, which a counter never misses (a container's count is split across series when the reason of its last stop changes; it is counted across them). Last stop: the reason the last stop of each container that restarted was given (OOMKilled for memory; Error or Completed for a process that exited), not one per restart. With one pod, every restart is time the service was down; with several, the others take its requests. How much the restarts cost its callers shows in their failed calls per second (above), and, for each service of a trace, in a fused trace's availability (its callers' calls). The same figures, for each service of a trace, are in a fused trace's measures (availability).",
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ready"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.99
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.999
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Restarts"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Ready",
+            "desc": false
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "groupBy",
+          "filter": {
+            "id": "byRefId",
+            "options": "C"
+          },
+          "options": {
+            "fields": {
+              "service_name": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "k8s_container_status_last_terminated_reason": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "uniqueValues"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "service_name",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "ikhnos_cluster_id": true,
+              "ikhnos_cluster_id 1": true,
+              "ikhnos_cluster_id 2": true,
+              "k8s_namespace_name 2": true
+            },
+            "indexByName": {
+              "service_name": 0,
+              "k8s_namespace_name 1": 1,
+              "k8s_namespace_name": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "k8s_container_status_last_terminated_reason (uniqueValues)": 5
+            },
+            "renameByName": {
+              "service_name": "Service",
+              "k8s_namespace_name": "Namespace",
+              "k8s_namespace_name 1": "Namespace",
+              "Value #A": "Ready",
+              "Value #B": "Restarts",
+              "k8s_container_status_last_terminated_reason (uniqueValues)": "Last stop"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "type": "table",
+      "title": "Requests that did not end in an error, over the time range, by service",
+      "datasource": {
+        "type": "tempo",
+        "uid": "fusion-traces"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 87,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "fusion-traces"
+          },
+          "queryType": "traceql",
+          "metricsQueryType": "range",
+          "step": "1m",
+          "query": "{ kind = server && resource.service.name =~ \"^(${service:pipe})$\" } | rate() by (resource.service.name, status) with (exemplars=0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {
+            "mode": "columns",
+            "valueLabel": "status"
+          }
+        },
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "\"error\"",
+                "\"unset\"",
+                "\"ok\"",
+                "error",
+                "unset",
+                "ok"
+              ]
+            },
+            "alias": "all",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "sum",
+              "include": [
+                "\"unset\"",
+                "\"ok\"",
+                "unset",
+                "ok"
+              ]
+            },
+            "alias": "succeeded",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "resource.service.name": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "all": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "sum"
+                ]
+              },
+              "succeeded": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "sum"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "succeeded (sum)",
+              "operator": "/",
+              "right": "all (sum)"
+            },
+            "alias": "Share",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "all (sum)",
+              "operator": "*",
+              "right": "60"
+            },
+            "alias": "Requests",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "all (sum)": true,
+              "succeeded (sum)": true
+            },
+            "indexByName": {
+              "resource.service.name": 0,
+              "Share": 1,
+              "Requests": 2
+            },
+            "renameByName": {
+              "resource.service.name": "Service"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Share",
+                "desc": false
+              }
+            ]
+          }
+        }
+      ],
+      "description": "For each service, over the time range chosen above: the share of the requests it handled (its server spans) that did not end in an error, and how many there were (from the trace store's per-minute rates). For HTTP an error is a 5xx, not a 4xx. It does not see the time a service was down: a service that is restarting records nothing of the requests it never handled, its callers record each failed call (the failed calls per second above; and the ready time and restarts beside this). The same figure, and its callers' view, for each service of a trace are in a fused trace's measures (availability). The shares hold with no sampling (the agent's default) or with sampling of a fixed share of traces.",
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No requests in this time range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.99
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.999
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requests"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Service"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^\"(.*)\"$",
+                      "result": {
+                        "text": "$1",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
       "id": 105,
       "type": "row",
       "title": "Logs",
@@ -2021,7 +2479,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 95,
         "w": 24,
         "h": 1
       }
@@ -2036,7 +2494,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 96,
         "w": 12,
         "h": 7
       },
@@ -2097,7 +2555,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 87,
+        "y": 96,
         "w": 12,
         "h": 7
       },
@@ -2158,7 +2616,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 94,
+        "y": 103,
         "w": 24,
         "h": 12
       },

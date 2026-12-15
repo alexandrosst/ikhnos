@@ -119,6 +119,7 @@ func TestFusedMeasuresAreTheDashboardsFiguresForWhereTheTraceRan(t *testing.T) {
 			}
 		}
 	}
+	want += 3 * 2 // availability: each workload's ready share, its restarts and their reasons, per kind
 	if len(m.queries) != want {
 		t.Errorf("%d queries, want %d", len(m.queries), want)
 	}

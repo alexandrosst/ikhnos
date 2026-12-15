@@ -429,24 +429,7 @@ func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (r
 	}
 	// The callers' view, one service at a time: first the services that sent no span (fuse_inferred.go), whose callers' view
 	// is all there is of them, then in the trace's order.
-	order := slices.Clone(services)
-	inferred := map[string]bool{}
-	for _, res := range r.looked {
-		if res.Inferred != nil {
-			inferred[res.Key] = true
-		}
-	}
-	slices.SortStableFunc(order, func(a, b *mplace) int {
-		ia := slices.ContainsFunc(a.resources, func(k string) bool { return inferred[k] })
-		ib := slices.ContainsFunc(b.resources, func(k string) bool { return inferred[k] })
-		switch {
-		case ia == ib:
-			return 0
-		case ia:
-			return -1
-		}
-		return 1
-	})
+	order := callersOrder(services, r.looked)
 	callers := map[*mplace][]tempoSeries{}
 	var callersErr error
 	for i, p := range order {

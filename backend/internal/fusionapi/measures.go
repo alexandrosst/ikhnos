@@ -23,7 +23,7 @@ const (
 )
 
 // MeasureGroups is every group, in the order the answer gives them (MeasureService: fuse_service_measures.go).
-var MeasureGroups = []string{MeasurePod, MeasureWorkload, MeasureNode, MeasureCluster, MeasureLinks, MeasureService}
+var MeasureGroups = []string{MeasurePod, MeasureWorkload, MeasureNode, MeasureCluster, MeasureLinks, MeasureService, MeasureAvailability}
 
 // The units of the measures: what a value of each is in.
 const (
@@ -246,7 +246,7 @@ type measureTimes struct{ rate, start string }
 // matchers and t its times. ok is false where the kind has no metric for the measure.
 func (d measureDef) exprFor(kind int, sel string, t measureTimes) (string, bool) {
 	e := d.expr
-	if i := strings.Index(e, "{M:"); i >= 0 {
+	for i := strings.Index(e, "{M:"); i >= 0; i = strings.Index(e, "{M:") { // (each metric of the kind's, where there are several)
 		j := strings.IndexByte(e[i:], '}') + i
 		alts := strings.Split(e[i+3:j], "|")
 		if kind >= len(alts) || alts[kind] == "-" {

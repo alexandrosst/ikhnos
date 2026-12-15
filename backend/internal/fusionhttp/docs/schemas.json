@@ -217,7 +217,7 @@
     "count": {"type": "integer"}, "reporter": {"type": "string", "description": "The component that recorded it (kubelet, default-scheduler ...)."},
     "resources": {"type": "array", "items": {"type": "string"}, "description": "The keys of the trace's resources it is about."}}},
   "FusedMeasures": {"type": "object", "description": "Fused with include=measures: the figures the Grafana dashboards show, with their PromQL, for the places the trace ran on. A place is listed with the figures the store had for it; a figure it had for no place is in `missing`.", "properties": {
-    "groups": {"type": "array", "items": {"type": "string", "enum": ["pod", "workload", "node", "cluster", "links", "service"]}, "description": "The groups asked for."},
+    "groups": {"type": "array", "items": {"type": "string", "enum": ["pod", "workload", "node", "cluster", "links", "service", "availability"]}, "description": "The groups asked for."},
     "stepSeconds": {"type": "number", "description": "The step of every figure's points."},
     "rateWindow": {"type": "string", "description": "The window of the figures' rates, as Grafana's `$__rate_interval`, such as `120s`."},
     "services": {"type": "array", "items": {"$ref": "#/components/schemas/ServiceMeasures"}, "description": "With the service group: each service of the trace's resources (those that sent no span and dependencies included), with how many requests it handled, the share that did not end in an error and their latency p50/p90/p95 (its own server spans; the latency is Tempo's estimate from power-of-two buckets of durations, close at p50 and often a few tens of percent high at p90 and p95), how many calls its callers made to it and the share of those (their client spans that name it), and for the service the trace began with, how many traces began with it and the share whose first span did not fail (the load coming in). The pods' own requests and their share are with the pods' figures. A point of the figures counted from traces is stamped with the start of the step it counts (Tempo's convention; Prometheus's rates are stamped with their end), and atSpans is the step that holds the trace. From the trace store's TraceQL metrics; the query is TraceQL. The shares hold with no sampling (the default) or with sampling of a fixed share of traces; tail sampling that keeps the failing traces makes failures look more frequent than they were."},
@@ -226,6 +226,7 @@
     "nodes": {"type": "array", "items": {"$ref": "#/components/schemas/NodeMeasures"}},
     "clusters": {"type": "array", "items": {"$ref": "#/components/schemas/ClusterMeasures"}},
     "links": {"type": "array", "items": {"$ref": "#/components/schemas/LinkMeasures"}},
+    "availability": {"$ref": "#/components/schemas/AvailabilityMeasures"},
     "missing": {"type": "array", "description": "Figures that were read and had nothing for any place of the trace, with the telemetry that gives them.", "items": {"type": "object", "properties": {
       "id": {"type": "string"}, "group": {"type": "string"}, "needs": {"type": "string"}}}},
     "skipped": {"type": "object", "additionalProperties": {"type": "string"}, "description": "By group, why a group asked for was not read: the trace has no such place, or the credential may not read it."}}},
@@ -257,6 +258,26 @@
     "calls": {"type": "integer", "description": "How many of the trace's calls (a span whose parent ran in the other cluster) crossed it, either way."},
     "spanTime": {"$ref": "#/components/schemas/ReadWindow", "description": "From the first start to the last end of the calls that crossed it (the parent spans that made them); its values are taken at its middle."},
     "measures": {"type": "array", "items": {"$ref": "#/components/schemas/Measure"}}}},
+  "AvailabilityMeasures": {"type": "object", "description": "With the availability group: each service's availability over `availability_window` before the end of the read's window (not the figures' window around the trace). Four figures, not blended into one; each is absent when nothing gave it, and a figure no service had is in `missing`.", "properties": {
+    "window": {"$ref": "#/components/schemas/ReadWindow"}, "stepSeconds": {"type": "number", "description": "The step of the figures' points."},
+    "services": {"type": "array", "items": {"$ref": "#/components/schemas/ServiceAvailability"}}}},
+  "ServiceAvailability": {"type": "object", "properties": {"cluster": {"type": "string"}, "clusterName": {"type": "string"}, "namespace": {"type": "string"}, "service": {"type": "string"},
+    "resources": {"type": "array", "items": {"type": "string"}, "description": "The keys of the trace's resources of this service."},
+    "calls": {"$ref": "#/components/schemas/WindowShare", "description": "Its callers' calls to it (their client spans that name it): the one that counts the time it was down, since a service that is restarting records nothing of the requests it never handled and its callers record each failed call. It needs calls in that time, and a caller that retries turns failures into slower calls."},
+    "requests": {"$ref": "#/components/schemas/WindowShare", "description": "The requests it handled itself (its server spans): it does not see the time it was down."},
+    "workloads": {"type": "array", "description": "The Deployments, StatefulSets and DaemonSets its pods in the trace belong to.", "items": {"type": "object", "properties": {
+      "kind": {"type": "string", "enum": ["Deployment", "StatefulSet", "DaemonSet"]}, "name": {"type": "string"},
+      "ready": {"type": "object", "description": "The share of the window it had its desired pods ready: the average of ready over desired (at most 1) over the samples, from the cluster's object states sampled about every 30 seconds, so a restart shorter than that can fall between two. A time it wanted no pods is left out.", "properties": {
+        "share": {"type": "number"}, "worst": {"type": "number", "description": "The lowest sample."}, "query": {"type": "string"}, "points": {"type": "array", "items": {"$ref": "#/components/schemas/Point"}}}},
+      "restarts": {"type": "object", "description": "How many times its containers restarted in the window, which a counter never misses.", "properties": {
+        "count": {"type": "number"}, "reasons": {"type": "array", "items": {"type": "string"}, "description": "The reasons the last stops of the containers that restarted were given, at the end of the window (OOMKilled for memory; Error or Completed for a process that exited): each container's last, not one per restart. Absent from an agent too old to say them."},
+        "query": {"type": "string"}}}}}}}},
+  "WindowShare": {"type": "object", "description": "The share of requests or calls that did not end in an error, over the window.", "properties": {
+    "share": {"type": "number", "description": "Of all of them in the window, not the mean of the steps'."},
+    "count": {"type": "number", "description": "How many there were, from the trace store's rates (rounded)."}, "failed": {"type": "number", "description": "How many ended in an error."},
+    "worst": {"type": "number", "description": "The share of the worst step that had any."},
+    "query": {"type": "string", "description": "The TraceQL metrics query for this service alone, a rate by status."},
+    "points": {"type": "array", "items": {"$ref": "#/components/schemas/Point"}, "description": "The share at each step that had any."}}},
   "ReadWindow": {"type": "object", "properties": {"from": {"type": "string", "format": "date-time"}, "to": {"type": "string", "format": "date-time"}}},
   "AppRef": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}},
   "ClusterName": {"type": "object", "description": "A cluster by its id, which the telemetry carries, and the name it was given in ikhnos (absent when ikhnos knows none).", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}},
@@ -333,7 +354,7 @@
   "BatchRequest": {"type": "object", "required": ["ids"], "description": "`ids` and any parameter of the fused read, as JSON: lists as arrays, durations as strings, numbers as numbers. A field that is null, or an empty string where it is not a list, is refused (400), as an empty parameter is: leave it out instead.", "properties": {
     "ids": {"type": "array", "maxItems": 25, "items": {"type": "string"}},
     "include": {"type": "array", "items": {"type": "string", "enum": ["logs", "context_logs", "system_logs", "k8s_events", "metrics", "topology", "changes", "measures", "dependencies", "all", "none"]}},
-    "measures": {"type": "array", "items": {"type": "string", "enum": ["pod", "workload", "node", "cluster", "links", "service", "all"]}},
+    "measures": {"type": "array", "items": {"type": "string", "enum": ["pod", "workload", "node", "cluster", "links", "service", "availability", "all"]}},
     "max_k8s_events": {"type": "integer"},
     "pad": {"type": "string"}, "span_pad": {"type": "string"}, "metric": {"type": "string"}, "metric_scope": {"type": "array", "items": {"type": "string", "enum": ["app", "pod", "node"]}},
     "max_logs": {"type": "integer"}, "max_context_logs": {"type": "integer"}, "max_system_logs": {"type": "integer"}, "max_series": {"type": "integer"}, "points": {"type": "integer"},
@@ -343,7 +364,7 @@
     "span_service": {"type": "string"}, "span_status": {"type": "string", "enum": ["error", "ok", "unset"]}, "span_min_duration": {"type": "string"},
     "promql": {"description": "Your own queries: an object of name to expression, or a list of `name=expression` strings.", "oneOf": [{"type": "object", "additionalProperties": {"type": "string"}}, {"type": "array", "items": {"type": "string"}}]},
     "promql_spans": {"type": "boolean"}, "promql_step": {"type": "string"}, "promql_pad": {"type": "string"}, "promql_services": {"type": "array", "items": {"type": "string"}}, "promql_as_written": {"type": "boolean"},
-    "changes_before": {"type": "string"}, "max_changes": {"type": "integer"},
+    "changes_before": {"type": "string"}, "max_changes": {"type": "integer"}, "availability_window": {"type": "string"},
     "application": {"type": "string", "description": "Narrow what is joined to each trace to this ikhnos application's resources (its id or name), as `application` does on `/traces/{id}`."},
     "stream": {"type": "boolean"}}}
 }
