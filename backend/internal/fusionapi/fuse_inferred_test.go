@@ -218,3 +218,34 @@ func TestACalleeInAnotherClusterIsFoundAndItsLinkMeasured(t *testing.T) {
 		t.Errorf("two candidates: unknown %v, resources %+v", unknown, tr.Resources)
 	}
 }
+
+// A copy of the workload left off in the caller's cluster (scaled to zero, while another cluster runs it behind a
+// multi-cluster Service) cannot have answered the call: it counts as absent, and the one that runs is named. Only when none
+// of them wants a replica anywhere does the caller's own count again.
+func TestACalleeScaledToZeroInTheCallersClusterIsTheOneThatRuns(t *testing.T) {
+	caller := &Resource{Key: "r1", Service: "checkoutservice", Namespace: "boutique", Cluster: "cl-a"}
+	call := &Span{SpanID: "s2", Kind: "client", Resource: "r1", Status: "error",
+		Attributes: map[string]any{"rpc.method": "hipstershop.EmailService/SendOrderConfirmation", "server.address": "emailservice"}}
+	email := func(cluster string, replicas int) TopoService {
+		return TopoService{ID: "email-" + cluster, Name: "emailservice", Namespace: "boutique", Cluster: cluster, Kind: "Deployment", Replicas: replicas}
+	}
+	for _, c := range []struct {
+		why      string
+		services []TopoService
+		want     string // the cluster named, "" for none
+	}{
+		{"the caller's copy is scaled to zero, cl-b runs it", []TopoService{email("cl-a", 0), email("cl-b", 1), email("cl-c", 0)}, "cl-b"},
+		{"the caller's runs", []TopoService{email("cl-a", 2), email("cl-b", 1)}, "cl-a"},
+		{"two others run it: a guess", []TopoService{email("cl-a", 0), email("cl-b", 1), email("cl-c", 3)}, ""},
+		{"none runs anywhere: the caller's", []TopoService{email("cl-a", 0), email("cl-b", 0)}, "cl-a"},
+	} {
+		view := &TopologyView{Services: append([]TopoService{{ID: "checkout", Name: "checkoutservice", Namespace: "boutique", Cluster: "cl-a", Replicas: 1}}, c.services...)}
+		got := identifyCallee(call, caller, newTopoIndex(view))
+		switch {
+		case c.want == "" && got != nil:
+			t.Errorf("%s: named %+v", c.why, got)
+		case c.want != "" && (got == nil || got.cluster != c.want || got.elsewhere != (c.want != "cl-a")):
+			t.Errorf("%s: %+v, want %s", c.why, got, c.want)
+		}
+	}
+}

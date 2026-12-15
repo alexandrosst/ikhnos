@@ -205,7 +205,7 @@ func inferredNote(c *callee, pods, kept int) string {
 		out += " ikhnos has no topology to check the name against."
 	}
 	if c.elsewhere {
-		out += " It runs in another cluster than its caller, which has no service of that name: the call went through a multi-cluster Service."
+		out += " It runs in another cluster than its caller, which has no service of that name running (none, or one scaled to zero): the call went through a multi-cluster Service."
 	}
 	switch {
 	case pods > kept:
@@ -312,6 +312,12 @@ func identifyCallee(sp *Span, caller *Resource, ix *topoIndex) *callee {
 
 // oneOf is the service that fits, in the caller's cluster when one there does and it is the only one there; else the only
 // one that fits in all the other clusters together; else none (two that fit are a guess, not a match).
+//
+// A workload that wants no replica (Replicas 0: scaled to zero, as the copy of a workload left off in a cluster where another
+// cluster runs it behind a multi-cluster Service) cannot have answered the call, and counts as absent: the call went to the
+// one that runs. Only when none of those that fit wants a replica anywhere does every one count again, as if all ran (the
+// call then failed for want of any, and the caller's own cluster is the best guess). The topology is the trace's time's with
+// include=dependencies, else as of now (fuse.go).
 func oneOf(ix *topoIndex, caller *Resource, fits func(*TopoService) bool) *TopoService {
 	var here, elsewhere []*TopoService
 	for i := range ix.v.Services {
@@ -324,6 +330,12 @@ func oneOf(ix *topoIndex, caller *Resource, fits func(*TopoService) bool) *TopoS
 		} else {
 			elsewhere = append(elsewhere, sv)
 		}
+	}
+	wanted := func(svs []*TopoService) []*TopoService {
+		return slices.DeleteFunc(slices.Clone(svs), func(sv *TopoService) bool { return sv.Replicas == 0 })
+	}
+	if h, e := wanted(here), wanted(elsewhere); len(h)+len(e) > 0 {
+		here, elsewhere = h, e
 	}
 	switch {
 	case len(here) == 1:
