@@ -1335,6 +1335,7 @@ export interface FusedMeasures {
   clusters?: ClusterMeasures[]
   links?: LinkMeasures[]
   availability?: AvailabilityMeasures
+  silent?: SilentCluster[]
   missing?: MissingMeasure[]
   skipped?: Record<string, string>
 }
@@ -1887,6 +1888,7 @@ export interface Measure {
 export interface MeasureSeries {
   labels?: Record<string, string>
   atSpans?: number
+  endedAt?: number
   min?: number
   max?: number
   avg?: number
@@ -3035,6 +3037,12 @@ export interface Signals {
   accelerators: boolean
 }
 
+export interface SilentCluster {
+  cluster: string
+  clusterName?: string
+  lastData?: string
+}
+
 export interface Site {
   id: string
   orgId: string
@@ -3498,6 +3506,7 @@ export interface Volume {
 export interface WindowReady {
   share: number
   worst: number
+  coverage: number
   query: string
   points?: number[][]
 }

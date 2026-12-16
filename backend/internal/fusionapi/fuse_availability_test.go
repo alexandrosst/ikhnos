@@ -43,7 +43,7 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 	co := map[string]string{"ikhnos_cluster_id": "cl-1", "k8s_namespace_name": "boutique", "k8s_deployment_name": "checkoutservice"}
 	f.prom = func(w http.ResponseWriter, r *http.Request) {
 		q := r.Form.Get("query")
-		if q != "" { // (not the lookup of the inferred services' pods)
+		if q != "" && !strings.Contains(q, "ikhnos:cluster_last_sample:max") { // (not the lookup of the inferred services' pods, nor the clusters' freshness)
 			mu.Lock()
 			promAsked = append(promAsked, q)
 			mu.Unlock()
@@ -96,7 +96,8 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 	if len(ws) != 1 || ws[0].Kind != "Deployment" || ws[0].Name != "checkoutservice" {
 		t.Fatalf("checkoutservice's workloads: %+v", ws)
 	}
-	if rd := ws[0].Ready; rd == nil || rd.Share != 0.75 || rd.Worst != 0 || len(rd.Points) != 4 || !strings.Contains(rd.Query, `k8s_deployment_name="checkoutservice"`) {
+	// (four samples of the window's 61 minutes: the rest of the window sent nothing, which the coverage says)
+	if rd := ws[0].Ready; rd == nil || rd.Share != 0.75 || rd.Worst != 0 || len(rd.Points) != 4 || rd.Coverage != 4.0/61 || !strings.Contains(rd.Query, `k8s_deployment_name="checkoutservice"`) {
 		t.Errorf("ready: %+v", rd)
 	}
 	if rs := ws[0].Restarts; rs == nil || rs.Count != 3 || len(rs.Reasons) != 1 || rs.Reasons[0] != "OOMKilled" ||

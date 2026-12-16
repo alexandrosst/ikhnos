@@ -46,6 +46,10 @@ type MeasureSeries struct {
 	// long or asynchronous trace is not the middle of the trace. Min, Max, Avg and Last summarise the points over the window.
 	// All are absent when the series has no point (never zero for nothing).
 	AtSpans *float64 `json:"atSpans,omitempty"`
+	// EndedAt is, for a series that stops before the end of the window, the unix time of its last point: its source sent
+	// nothing after (its last sample was at most measureLookback before, a rate's at most its rate window). From then on the
+	// figure is missing, not its last value.
+	EndedAt *float64 `json:"endedAt,omitempty"`
 	Min     *float64 `json:"min,omitempty"`
 	Max     *float64 `json:"max,omitempty"`
 	Avg     *float64 `json:"avg,omitempty"`
@@ -70,6 +74,9 @@ type FusedMeasures struct {
 	// Availability is the services' availability over a longer window (measures=availability, fuse_availability.go).
 	Availability *AvailabilityMeasures `json:"availability,omitempty"`
 
+	// Silent are the trace's clusters whose metrics stopped arriving before the end of the window, or never arrived in the
+	// day before it: their places' figures stop or are missing because nothing came from them.
+	Silent []SilentCluster `json:"silent,omitempty"`
 	// Missing are the measures that were read and had nothing for any place, with the telemetry that gives them.
 	Missing []MissingMeasure `json:"missing,omitempty"`
 	// Skipped says, by group, why a group asked for was not read: the trace has no such place, or the token may not.
@@ -146,7 +153,17 @@ type LinkMeasures struct {
 	Measures []Measure   `json:"measures"`
 }
 
-// MissingMeasure is a measure that was read and had nothing for any place of the trace.
+// SilentCluster is a cluster of the trace that sent no metrics at the end of the window. LastData is when its newest sample
+// was taken (absent when none arrived in the day before the window's end).
+type SilentCluster struct {
+	Cluster     string     `json:"cluster"`
+	ClusterName string     `json:"clusterName,omitempty"`
+	LastData    *time.Time `json:"lastData,omitempty"`
+}
+
+// MissingMeasure is a measure that was read and had nothing for any place of the trace: the telemetry that gives it (Needs)
+// is off, or its places were not running or not reporting then (a pod that never started has no usage; a cluster that
+// stopped sending is in Silent).
 type MissingMeasure struct {
 	ID    string `json:"id"`
 	Group string `json:"group"`
@@ -513,10 +530,26 @@ func (r *fuseRun) measures() {
 				fm.Skipped[g] = err.Error()
 				continue
 			}
+			var hidden []string
 			places = slices.DeleteFunc(places, func(p *mplace) bool {
-				return !r.s.LinkPairVisible(p.keys[lblLinkCluster], p.keys[lblLinkPeer])
+				if r.s.LinkPairVisible(p.keys[lblLinkCluster], p.keys[lblLinkPeer]) {
+					return false
+				}
+				hidden = append(hidden, p.keys[lblLinkCluster]+"↔"+p.keys[lblLinkPeer])
+				return true
 			})
 			scope = Scope{Signals: r.s.Signals}
+			why := linksUnseen(r.f.Trace, r.looked)
+			switch {
+			case len(places) == 0 && len(hidden) > 0:
+				fm.Skipped[g] = fmt.Sprintf("calls of the trace crossed %s, but this token may not see both clusters of %s", strings.Join(hidden, ", "), plural(len(hidden), "that pair", "those pairs"))
+				continue
+			case len(places) == 0:
+				fm.Skipped[g] = noPlaces[g] + why
+				continue
+			case len(hidden) > 0:
+				r.note("measures links: calls of the trace also crossed %s, which this token may not see both clusters of", strings.Join(hidden, ", "))
+			}
 		}
 		if len(places) == 0 {
 			fm.Skipped[g] = noPlaces[g]
@@ -556,6 +589,16 @@ func (r *fuseRun) measures() {
 		var avRan, avFound map[string]bool
 		var avFailed map[string]error
 		var wg sync.WaitGroup
+		// Whether each cluster of the trace was still sending at the end of the window (not for a token limited to namespaces:
+		// the newest-sample record belongs to no namespace).
+		var silent []SilentCluster
+		if clusters := traceClusters(r.s, r.looked); len(clusters) > 0 && len(r.s.Namespaces) == 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				silent = r.silentClusters(clusters)
+			}()
+		}
 		if len(availServices) > 0 {
 			wg.Add(1)
 			go func() {
@@ -583,7 +626,7 @@ func (r *fuseRun) measures() {
 				expr, _ := j.def.exprFor(j.kind, j.sel, times)
 				// Each place has a few series of a measure (one per direction, dscp, reason or claim); the limit is far above that, and an answer
 				// that reaches it says so.
-				j.series, j.trunc, j.err = r.c.promRange(r.ctx, j.scope, expr, r.window, step, min(len(j.places)*16, hardMaxSeries*4))
+				j.series, j.trunc, j.err = r.c.promRangeLookback(r.ctx, j.scope, expr, r.window, step, min(len(j.places)*16, hardMaxSeries*4), measureLookback)
 			}()
 		}
 		wg.Wait()
@@ -614,7 +657,9 @@ func (r *fuseRun) measures() {
 				var own []MeasureSeries
 				for _, m := range j.series {
 					if p.owns(j.def.group, m.Labels) {
-						own = append(own, measureSeries(j.def.group, p, m, at))
+						ms := measureSeries(j.def.group, p, m, at)
+						ms.endedEarly(r.window, step)
+						own = append(own, ms)
 					}
 				}
 				if len(own) == 0 {
@@ -654,6 +699,16 @@ func (r *fuseRun) measures() {
 			if len(fm.Skipped) == 0 {
 				fm.Skipped = nil
 			}
+			fm.Silent = silent
+			for _, sc := range silent {
+				if sc.LastData == nil {
+					r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("measures: cluster %s sent no metrics in the day before the window's end: its metrics telemetry is off, or it has been silent that long", sc.Cluster))
+					continue
+				}
+				r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("measures: cluster %s stopped sending metrics before the end of the window (its newest sample was taken at %s): its places' figures stop or are missing because nothing came from it, not because a telemetry setting is off",
+					sc.Cluster, sc.LastData.UTC().Format(time.RFC3339)))
+			}
+			r.f.Warnings = append(r.f.Warnings, linkDisagreements(fm.Links)...)
 			for _, id := range truncated {
 				r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("measures %s: the store had more series than were read; some places may lack some of theirs", id))
 			}
@@ -721,6 +776,9 @@ func (fm *FusedMeasures) name(s Scope, n *Names) {
 	}
 	for i := range fm.Links {
 		fm.Links[i].AName, fm.Links[i].BName = n.cluster(s, fm.Links[i].A), n.cluster(s, fm.Links[i].B)
+	}
+	for i := range fm.Silent {
+		fm.Silent[i].ClusterName = n.cluster(s, fm.Silent[i].Cluster)
 	}
 	if fm.Availability != nil {
 		for i := range fm.Availability.Services {

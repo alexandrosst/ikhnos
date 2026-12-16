@@ -197,12 +197,13 @@ func TestACalleeInAnotherClusterIsFoundAndItsLinkMeasured(t *testing.T) {
 	view := &TopologyView{Services: []TopoService{
 		{ID: "checkout", Name: "checkoutservice", Namespace: "boutique", Cluster: "cl-a", Kind: "Deployment"},
 		{ID: "email", Name: "emailservice", Namespace: "boutique", Cluster: "cl-b", Kind: "Deployment"},
-	}}
+	}, At: time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)}
 	if unknown := inferCallees(tr, AllSignals(), view, nil); len(unknown) != 0 || len(tr.Resources) != 2 {
 		t.Fatalf("unknown %v, resources %+v", unknown, tr.Resources)
 	}
 	email := tr.Resources[1]
-	if email.Cluster != "cl-b" || !strings.Contains(email.Inferred.Note, "another cluster") {
+	if email.Cluster != "cl-b" || !strings.Contains(email.Inferred.Note, "another cluster") ||
+		!strings.Contains(email.Inferred.Note, "checked against ikhnos's topology as of 2026-12-16T09:00:00Z") {
 		t.Errorf("emailservice: %+v %+v", email, email.Inferred)
 	}
 	links := measurePlaces(MeasureLinks, tr, tr.Resources)

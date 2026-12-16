@@ -297,6 +297,27 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 		!strings.Contains(co.Calls.Query, "span.rpc.method =~") {
 		t.Errorf("checkout's availability: %+v %+v, warnings %v", co.Requests, co.Calls, f.Warnings)
 	}
+	// The cluster is sending, so it is not named silent once FUSION's Prometheus has recorded its newest sample (the chart's
+	// rule, evaluated every minute): the freshness query runs on the real Prometheus and finds it fresh.
+	eventually(t, "Prometheus records the cluster's newest sample", 120*time.Second, func() string {
+		resp, err := http.Get(st.prometheus + "/api/v1/query?" + url.Values{"query": {"ikhnos:cluster_last_sample:max"}}.Encode())
+		if err != nil {
+			return err.Error()
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(b), clusterID) {
+			return "not yet: " + string(b)
+		}
+		return ""
+	})
+	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasurePod}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Measures.Silent) != 0 {
+		t.Errorf("a cluster that is sending named silent: %+v", f.Measures.Silent)
+	}
 	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasurePod}})
 	if err != nil {
 		t.Fatal(err)

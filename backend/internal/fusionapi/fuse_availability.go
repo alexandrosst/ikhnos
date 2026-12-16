@@ -82,10 +82,13 @@ type WorkloadAvailability struct {
 // WindowReady is the share of the window the workload had its desired pods ready.
 type WindowReady struct {
 	// Share is the average of ready over desired (at most 1) over the samples of the window; Worst the lowest of them. A
-	// time it wanted no pods at all (scaled to zero) is left out.
-	Share float64 `json:"share"`
-	Worst float64 `json:"worst"`
-	Query string  `json:"query"`
+	// time it wanted no pods at all (scaled to zero) is left out. Coverage is the share of the window's steps that had a
+	// reading: a time it wanted no pods, or its cluster sent nothing (measureLookback), leaves a step out, so a share over a
+	// low coverage says little about the rest of the window.
+	Share    float64 `json:"share"`
+	Worst    float64 `json:"worst"`
+	Coverage float64 `json:"coverage"`
+	Query    string  `json:"query"`
 	// Points are ready over desired at each step.
 	Points []Point `json:"points,omitempty"`
 }
@@ -226,7 +229,7 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 	}
 	prom := func(e string, tr TimeRange, max int, dst *[]MetricSeries) func() error {
 		return func() error {
-			s, _, err := r.c.promRange(r.ctx, r.s, e, tr, step, max)
+			s, _, err := r.c.promRangeLookback(r.ctx, r.s, e, tr, step, max, measureLookback)
 			mu.Lock()
 			defer mu.Unlock()
 			*dst = append(*dst, s...)
@@ -294,6 +297,7 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 					wa.Ready.Worst = math.Min(wa.Ready.Worst, pt[1])
 				}
 				wa.Ready.Share = sum / float64(len(s.Points))
+				wa.Ready.Coverage = math.Min(1, float64(len(s.Points))/(math.Floor(w.To.Sub(w.From).Seconds()/step.Seconds())+1))
 				found["availability.ready"] = true
 			}
 			if s := ownSeries(wp, restarts); ok("availability.restarts") && s != nil && len(s.Points) > 0 {

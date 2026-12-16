@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -50,8 +51,9 @@ type callee struct {
 	name, namespace, cluster, kind string
 	calls                          []string
 	by                             []string
-	checked                        bool // the topology knows it
-	elsewhere                      bool // in another cluster than its caller
+	checked                        bool      // the topology knows it
+	elsewhere                      bool      // in another cluster than its caller
+	topoAt                         time.Time // when the topology it was checked against was made (zero when unknown)
 }
 
 func (c *callee) key() string { return c.cluster + "\x00" + c.namespace + "\x00" + c.name }
@@ -201,8 +203,11 @@ func inferredNote(c *callee, pods, kept int) string {
 	}
 	out := "No span of this service answered the call(s) that went to it (it may have died before its handler ran, or have no tracing); " +
 		"it was named by " + strings.Join(parts, ", and ") + "."
-	if !c.checked {
+	switch {
+	case !c.checked:
 		out += " ikhnos has no topology to check the name against."
+	case !c.topoAt.IsZero():
+		out += " It was checked against ikhnos's topology as of " + c.topoAt.UTC().Format(time.RFC3339) + " (the trace's time with include=dependencies, else the latest)."
 	}
 	if c.elsewhere {
 		out += " It runs in another cluster than its caller, which has no service of that name running (none, or one scaled to zero): the call went through a multi-cluster Service."
@@ -307,7 +312,7 @@ func identifyCallee(sp *Span, caller *Resource, ix *topoIndex) *callee {
 		return nil
 	}
 	return &callee{name: sv.Name, namespace: sv.Namespace, cluster: sv.Cluster, kind: sv.Kind, by: by, checked: true,
-		elsewhere: sv.Cluster != caller.Cluster}
+		elsewhere: sv.Cluster != caller.Cluster, topoAt: ix.v.At}
 }
 
 // oneOf is the service that fits, in the caller's cluster when one there does and it is the only one there; else the only

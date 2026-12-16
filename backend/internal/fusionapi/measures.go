@@ -42,15 +42,16 @@ const (
 // What telemetry each measure needs, in the agent chart's words, for the answer to say what would give a measure that
 // came back empty.
 const (
-	needUsage       = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
-	needState       = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
-	needUsageState  = needUsage + ", and " + needState
-	needTermination = needState + ", from an agent of this release or later (it puts why each container's last run ended on its series)"
-	needThrottling  = "the agent's telemetry.resourceUsage with cpuThrottling (the CFS counters of the kubelet's cAdvisor endpoint), for containers that set a CPU limit"
-	needVolumes     = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
-	needFlows       = "the agent's telemetry.clusterLinks metrics (with flowObserver), and the pair turned on in ikhnos"
-	needProbe       = "the agent's telemetry.clusterLinks.probe, and the pair turned on in ikhnos"
-	needCapacity    = "the agent's telemetry.clusterLinks.probe.capacity (throughput tests), and the pair asking for them in ikhnos"
+	needUsage        = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
+	needState        = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
+	needUsageState   = needUsage + ", and " + needState
+	needTermination  = needState + ", from an agent of this release or later (it puts why each container's last run ended on its series)"
+	needThrottling   = "the agent's telemetry.resourceUsage with cpuThrottling (the CFS counters of the kubelet's cAdvisor endpoint), for containers that set a CPU limit"
+	needVolumes      = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
+	needFlows        = "the agent's telemetry.clusterLinks metrics (with flowObserver), and the pair turned on in ikhnos"
+	needProbe        = "the agent's telemetry.clusterLinks.probe, and the pair turned on in ikhnos"
+	needProbeTraffic = "the agent's telemetry.clusterLinks.probe, the pair turned on in ikhnos, and an agent of this release or later that has seen the pair's traffic (it then knows the addresses the traffic uses)"
+	needCapacity     = "the agent's telemetry.clusterLinks.probe.capacity (throughput tests), and the pair asking for them in ikhnos"
 )
 
 // The labels the measures are read by.
@@ -161,6 +162,10 @@ var measureDefs = []measureDef{
 	// come in both directions (cluster, peer, and direction where the series has one).
 	{"link.probe_up", "Probe run completing (1) or failing (0), by direction", unitState, MeasureLinks, "Cluster links › Probe state", needProbe,
 		`max by (cluster, peer, direction) (ikhnos_link_probe_up{SEL})`},
+	{"link.probe_age", "Since the probe last completed, by direction: how old its latest run's figures are, and how long it has failed when probe_up is 0", unitSeconds, MeasureLinks, "", needProbe,
+		`time() - max by (cluster, peer, direction) (ikhnos_link_probe_last_success_timestamp_seconds{SEL})`},
+	{"link.probe_on_traffic_path", "Probe run went to an address the cluster's real traffic to the peer is seen using (1), or had to fall back to another address of the peer (0) and measured another path than the services' one, by direction", unitState, MeasureLinks, "", needProbeTraffic,
+		`max by (cluster, peer, direction) (ikhnos_link_probe_on_traffic_path{SEL})`},
 	{"link.loss", "Probe loss, latest run, by direction", unitRatio, MeasureLinks, "Cluster links › Probe loss, latest run", needProbe,
 		`max by (cluster, peer, direction) (ikhnos_link_probe_loss_ratio{SEL})`},
 	{"link.loss_window", "Probe loss over the rate window, by direction", unitRatio, MeasureLinks, "Cluster links › Probe loss, over the window", needProbe,
@@ -197,12 +202,16 @@ var measureDefs = []measureDef{
 		`min by (cluster, peer) (ikhnos_link_path_mtu_bytes{SEL})`},
 	{"link.mtu_blackhole", "MTU black hole (1) or none (0)", unitState, MeasureLinks, "Cluster links › MTU black hole", needProbe,
 		`max by (cluster, peer) (ikhnos_link_path_mtu_blackhole{SEL})`},
+	{"link.path_age", "Since the route trace (path MTU, black hole) last completed; its figures are withdrawn while it fails", unitSeconds, MeasureLinks, "", needProbe,
+		`time() - max by (cluster, peer) (ikhnos_link_path_last_success_timestamp_seconds{SEL})`},
 	{"link.path_hops", "Routers crossed by the probe packets, by direction", unitCount, MeasureLinks, "Cluster links › Routers crossed by the probe packets", needProbe,
 		`max by (cluster, peer, direction) (ikhnos_link_probe_path_hops{SEL})`},
 	{"link.path_changes", "Route changes in the rate window", unitCount, MeasureLinks, "Cluster links › Route changes and failed traces", needProbe,
 		`sum by (cluster, peer) (increase(ikhnos_link_path_changes_total{SEL}[RATE]))`},
 	{"link.throughput", "Latest TCP throughput (tests of the last 8 days), by direction", unitBitsPerSec, MeasureLinks, "Cluster links › Latest TCP throughput (last 8 days)", needCapacity,
 		`max by (cluster, peer, direction) (last_over_time(ikhnos_link_throughput_bits_per_second{SEL, protocol="tcp", dscp="0"}[8d]))`},
+	{"link.throughput_age", "Since the latest throughput test finished: how old link.throughput and link.udp_clean are", unitSeconds, MeasureLinks, "", needCapacity,
+		`time() - max by (cluster, peer) (last_over_time(ikhnos_link_throughput_last_success_timestamp_seconds{SEL}[8d]))`},
 	{"link.throughput_of_best", "Latest TCP reading, share of the best of the last 7 days, by direction", unitRatio, MeasureLinks, "Cluster links › Latest TCP reading against the best of the last 7 days", needCapacity,
 		`max by (cluster, peer, direction) (ikhnos_link_throughput_bits_per_second{SEL, protocol="tcp", dscp="0"}) / max by (cluster, peer, direction) (max_over_time(ikhnos_link_throughput_bits_per_second{SEL, protocol="tcp", dscp="0"}[7d]))`},
 	{"link.udp_clean", "UDP: highest rate with no loss, by direction", unitBitsPerSec, MeasureLinks, "Cluster links › UDP: highest clean rate", needCapacity,

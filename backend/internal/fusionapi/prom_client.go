@@ -59,6 +59,14 @@ func (c *Client) promForm(ctx context.Context, path string, q url.Values) (promE
 // of the expression (restrictPromQL); its results are then made of what it may see only, and are not checked again by their
 // labels (a sum carries no namespace, and is the caller's to have).
 func (c *Client) promRange(ctx context.Context, s Scope, expr string, w TimeRange, step time.Duration, maxSeries int) ([]MetricSeries, bool, error) {
+	return c.promRangeLookback(ctx, s, expr, w, step, maxSeries, 0)
+}
+
+// promRangeLookback is promRange with Prometheus' lookback for its instant selectors set to lookback (0: Prometheus' own, 5
+// minutes): how long after its last sample a series still gives that value. FUSION's series arrive over OTLP, which marks
+// no series as stale when its sender stops, so Prometheus' own lookback stretches a silent series' last value over the next
+// 5 minutes.
+func (c *Client) promRangeLookback(ctx context.Context, s Scope, expr string, w TimeRange, step time.Duration, maxSeries int, lookback time.Duration) ([]MetricSeries, bool, error) {
 	if err := s.needSignal(SignalMetrics); err != nil {
 		return nil, false, err
 	}
@@ -66,9 +74,13 @@ func (c *Client) promRange(ctx context.Context, s Scope, expr string, w TimeRang
 	if err != nil {
 		return nil, false, err
 	}
-	data, err := c.prom(ctx, "/api/v1/query_range", url.Values{
+	q := url.Values{
 		"query": {restricted}, "start": {unixFloat(w.From)}, "end": {unixFloat(w.To)}, "step": {strconv.FormatFloat(step.Seconds(), 'f', -1, 64)}, "limit": {strconv.Itoa(maxSeries + 1)},
-	})
+	}
+	if lookback > 0 {
+		q.Set("lookback_delta", strconv.Itoa(int(lookback.Seconds()))+"s")
+	}
+	data, err := c.prom(ctx, "/api/v1/query_range", q)
 	if err != nil {
 		return nil, false, err
 	}
