@@ -330,3 +330,27 @@ func TestFusionEndToEnd(t *testing.T) {
 	t.Run("events and kernel lines", func(t *testing.T) { checkEventsAndKernel(t, ctx, c, s) })
 	t.Run("dependencies", func(t *testing.T) { checkDependencies(t, ctx, c, s) })
 }
+
+// sendGoGRPCCall sends a trace of one call from frontend to checkout as OpenTelemetry's Go gRPC instrumentation records it
+// when the callee's pod is dead: a client span naming the callee only by the gRPC service folded into rpc.method, a
+// ClusterIP and a port (no peer.service, no rpc.service, no DNS name), its status an error, and nothing under it.
+func sendGoGRPCCall(t *testing.T, ctx context.Context, st *stack) {
+	t.Helper()
+	conn, err := grpc.NewClient(st.gateway, grpc.WithTransportCredentials(credentials.NewTLS(st.client)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	start := time.Now().Add(-2 * time.Second)
+	call := &tracepb.Span{TraceId: randomID(16), SpanId: randomID(8), Name: "hipstershop.CheckoutService/PlaceOrder", Kind: tracepb.Span_SPAN_KIND_CLIENT,
+		StartTimeUnixNano: ns(start), EndTimeUnixNano: ns(start.Add(3 * time.Millisecond)),
+		Status: &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "connection refused"},
+		Attributes: []*commonpb.KeyValue{str("rpc.method", "hipstershop.CheckoutService/PlaceOrder"), str("rpc.system.name", "grpc"),
+			str("rpc.response.status_code", "UNAVAILABLE"), str("server.address", "10.43.49.123"),
+			{Key: "server.port", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: 5050}}}}}
+	if _, err := coltrace.NewTraceServiceClient(conn).Export(ctx, &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{
+		{Resource: frontend.resource("otlp"), ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{call}}}},
+	}}); err != nil {
+		t.Fatalf("the gateway refused the trace: %v", err)
+	}
+}

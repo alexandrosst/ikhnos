@@ -193,6 +193,7 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 		attrs: [][2]string{{lblService, "resource." + attrService}, {lblNamespace, "resource." + attrNamespace}, {lblCluster, "resource." + attrCluster}},
 		rate:  traceDef("service.requests")}
 	calls := make([][]tempoSeries, len(services))
+	callConds := make([]string, len(services))
 	if r.s.Allows(SignalTraces) && len(services) > 0 {
 		if sc, err := scopeCond(r.s); err != nil {
 			fail("availability.requests", err)
@@ -207,7 +208,9 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 					break
 				}
 				j := slices.Index(services, p)
-				run("availability.calls", tempo(withScope(strings.Replace(callersQuery, "PLACE", calleeCond(p.keys), 1), sc), &calls[j]))
+				cond, q := callersRead(p.keys, r.callees(), sc)
+				callConds[j] = cond
+				run("availability.calls", tempo(q, &calls[j]))
 			}
 		}
 	}
@@ -271,7 +274,7 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 		}
 		if ok("availability.calls") {
 			if ws := windowShare(calls[i], step); ws != nil {
-				ws.Query = strings.Replace(callersQuery, "PLACE", calleeCond(p.keys), 1)
+				ws.Query = strings.Replace(callersQuery, "PLACE", callConds[i], 1)
 				sa.Calls = ws
 				found["availability.calls"] = true
 			}

@@ -335,7 +335,7 @@ func MeasureCatalogue() []MeasureInfo {
 		cond := serverCond(place)
 		switch {
 		case d.expr == callersQuery:
-			cond = calleeCond(place)
+			cond = calleeCond(place, nil)
 		case d.group == MeasurePod:
 			cond = podCond(place)
 		}

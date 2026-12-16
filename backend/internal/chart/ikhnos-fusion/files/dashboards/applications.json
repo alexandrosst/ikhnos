@@ -1974,10 +1974,10 @@
           "queryType": "traceql",
           "metricsQueryType": "range",
           "step": "1m",
-          "query": "{ kind = client && status = error && (span.peer.service =~ \"${service:pipe}\" || span.server.address =~ \"^(${service:pipe})(\\\\..+)?$\" || span.rpc.service =~ \"^(.+\\\\.)?(?i:${service:pipe})$\") } | rate() by (span.peer.service, span.rpc.service, span.server.address)"
+          "query": "{ kind = client && status = error && (span.peer.service =~ \"${service:pipe}\" || span.server.address =~ \"^(${service:pipe})(\\\\..+)?$\" || span.rpc.service =~ \"^(.+\\\\.)?(?i:${service:pipe})$\" || span.rpc.method =~ \"^/?(.+\\\\.)?(?i:${service:pipe})/.+$\") } | rate() by (span.peer.service, span.rpc.service, span.rpc.method, span.server.address)"
         }
       ],
-      "description": "The calls other services made to these services that ended in an error, as the callers saw them (their client spans), by the name the call used: its peer.service, the DNS name it called (server.address), or its gRPC service (rpc.service, as hipstershop.EmailService for emailservice). It counts the calls that never reached the service (a dead pod, a refused connection), which the service's own spans cannot: a service that died mid-request shows here, not beside. A call to a bare IP names none of them and is not counted. The share of each service's calls that did not fail is in a fused trace's measures (service.call_success).",
+      "description": "The calls other services made to these services that ended in an error, as the callers saw them (their client spans), by the name the call used: its peer.service, the DNS name it called (server.address), or its gRPC service (rpc.service, as hipstershop.EmailService for emailservice, or folded into rpc.method, hipstershop.EmailService/SendOrderConfirmation, as OpenTelemetry's Go gRPC instrumentation sends it, with no rpc.service: those are listed by method). It counts the calls that never reached the service (a dead pod, a refused connection), which the service's own spans cannot: a service that died mid-request shows here, not beside. A call to a bare IP that names none of them is not counted here; a fused trace's figures also name a service by the port its callers were seen calling it on (ikhnos's topology), which a panel cannot. The share of each service's calls that did not fail is in a fused trace's measures (service.call_success).",
       "fieldConfig": {
         "defaults": {
           "custom": {

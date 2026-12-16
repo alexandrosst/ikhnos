@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // MeasureService is the group of the services' request and call figures.
@@ -25,7 +26,7 @@ const MeasureService = "service"
 // What the figures counted from traces need.
 const (
 	needServerSpans = "traces of the service itself (its server spans), and the trace store's metrics generator (the FUSION chart's tempo.traceqlMetrics, on by default)"
-	needCallerSpans = "traces of its callers whose client spans name it (peer.service, its DNS name in server.address, or its gRPC service in rpc.service), and the trace store's metrics generator (tempo.traceqlMetrics)"
+	needCallerSpans = "traces of its callers whose client spans name it (peer.service, its DNS name in server.address, its gRPC service in rpc.service or rpc.method, or the port ikhnos saw them call it on), and the trace store's metrics generator (tempo.traceqlMetrics)"
 	needRootSpans   = "the trace's first span, of a service with tracing, and the trace store's metrics generator (tempo.traceqlMetrics)"
 	needPodSpans    = "traces of the pod's service (its server spans, with the pod's name, which the agent adds), and the trace store's metrics generator (tempo.traceqlMetrics)"
 )
@@ -108,19 +109,171 @@ func podCond(keys map[string]string) string {
 	return strings.Join(c, " && ")
 }
 
-// calleeCond is the TraceQL conditions of a client span that names the service: its peer.service; the DNS name it called
-// (the service, or the service, its namespace and anything after, as emailservice.shop.svc.cluster.local); or its gRPC
-// service, which ends with the service's name in any case (hipstershop.EmailService for emailservice). A call to a bare IP
-// names nothing, and is not counted.
-func calleeCond(keys map[string]string) string {
+// calleeCond is the TraceQL conditions of a client span that names the service, by the same evidence the services a trace
+// called that sent no span are named by (fuse_inferred.go): its peer.service; the DNS name it called (the service, or the
+// service, its namespace and anything after, as emailservice.shop.svc.cluster.local); its gRPC service, in rpc.service (the
+// older convention, hipstershop.EmailService) or folded into rpc.method (the newer one, hipstershop.EmailService/Send, with
+// neither rpc.service nor peer.service, as OpenTelemetry's Go gRPC instrumentation sends), matched as sameService does
+// (EmailService for emailservice, email or email-service); and, from ikhnos's
+// topology, the port a caller was seen calling it on, where that caller was seen calling no other service on that port. A
+// call to a bare IP that nothing of these names is not counted.
+//
+// ix is the topology (nil without it): with it, a gRPC name another service of the namespace answers to as well is not
+// used (two that fit are a guess, as for the inference), one a service of another namespace answers to as well is used for
+// callers in the service's own namespace only (where the inference looks for it), and the callers' ports are added.
+func calleeCond(keys map[string]string, ix *topoIndex) string {
+	return calleeCondN(keys, ix, maxCallerPorts)
+}
+
+// calleeCondN is calleeCond with at most ports of the callers' ports.
+func calleeCondN(keys map[string]string, ix *topoIndex, ports int) string {
 	name := regexp.QuoteMeta(keys[lblService])
+	ns := keys[lblNamespace]
 	dns := "^" + name + `(\..+)?$`
-	if ns := keys[lblNamespace]; ns != "" {
+	if ns != "" {
 		dns = "^" + name + `(\.` + regexp.QuoteMeta(ns) + `(\..+)?)?$`
 	}
-	return "span.peer.service = " + strconv.Quote(keys[lblService]) +
-		" || span.server.address =~ " + strconv.Quote(dns) +
-		" || span.rpc.service =~ " + strconv.Quote(`^(.+\.)?(?i:`+name+`)$`)
+	alts := []string{"span.peer.service = " + strconv.Quote(keys[lblService]), "span.server.address =~ " + strconv.Quote(dns)}
+	if rpc := rpcName(keys[lblService]); rpc != "" {
+		byRPC := "span.rpc.service =~ " + strconv.Quote(`^(.+\.)?(?i:`+rpc+`)$`) + " || span.rpc.method =~ " + strconv.Quote(`^/?(.+\.)?(?i:`+rpc+`)/.+$`)
+		switch here, elsewhere := ix.rpcClash(keys); {
+		case here:
+			// (another service of its namespace answers to the same names: a guess, so not used)
+		case elsewhere && ns != "":
+			alts = append(alts, "(resource."+attrNamespace+" = "+strconv.Quote(ns)+" && ("+byRPC+"))")
+		default:
+			alts = append(alts, "("+byRPC+")")
+		}
+	}
+	cps := ix.callerPorts(keys)
+	for _, cp := range cps[:min(len(cps), ports)] {
+		c := []string{"resource." + attrService + " = " + strconv.Quote(cp.service)}
+		if cp.namespace != "" {
+			c = append(c, "resource."+attrNamespace+" = "+strconv.Quote(cp.namespace))
+		}
+		if cp.cluster != "" {
+			c = append(c, "resource."+attrCluster+" = "+strconv.Quote(cp.cluster))
+		}
+		alts = append(alts, "("+strings.Join(append(c, "span.server.port = "+strconv.Itoa(cp.port)), " && ")+")")
+	}
+	return strings.Join(alts, " || ")
+}
+
+// callersRead is the callers' view of a service: its condition, and its query with the Scope's conditions sc, kept as long as
+// Tempo reads whole (maxTraceQL) by leaving out the callers' ports, the last first.
+func callersRead(keys map[string]string, ix *topoIndex, sc string) (cond, q string) {
+	for n := maxCallerPorts; n >= 0; n-- {
+		cond = calleeCondN(keys, ix, n)
+		if q = withScope(strings.Replace(callersQuery, "PLACE", cond, 1), sc); len(q)+len(noExemplars) <= maxTraceQL {
+			break
+		}
+	}
+	return cond, q
+}
+
+// callees is the topology the callers' view names a service with: the one the read was given, read once (nil without it,
+// or when it cannot be read: the view then names a service by what its callers' spans say alone).
+func (r *fuseRun) callees() *topoIndex {
+	r.calleeOnce.Do(func() {
+		if r.opts.Extras == nil {
+			return
+		}
+		if v, err := r.opts.Extras.Topology(r.ctx); err == nil {
+			r.calleeIx = newTopoIndex(v)
+		}
+	})
+	return r.calleeIx
+}
+
+// rpcName is the regular expression of the gRPC service names a service answers to, as sameService matches them: its
+// name's letters and digits without a "service" at the end, then an optional "service" (emailservice, email and
+// email-service all answer to EmailService). "" when nothing is left of the name.
+func rpcName(service string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(service) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	n := strings.TrimSuffix(b.String(), "service")
+	if n == "" {
+		return ""
+	}
+	return regexp.QuoteMeta(n) + "_?(service)?"
+}
+
+// rpcClash says whether another service of the topology answers to the same gRPC names as the service: in its namespace
+// (here), or in another (elsewhere). A copy of the service in another cluster is the same service, not another.
+func (ix *topoIndex) rpcClash(keys map[string]string) (here, elsewhere bool) {
+	if ix == nil {
+		return false, false
+	}
+	for _, sv := range ix.v.Services {
+		if (sv.Name == keys[lblService] && sv.Namespace == keys[lblNamespace]) || !sameService(sv.Name, keys[lblService]) {
+			continue
+		}
+		if sv.Namespace == keys[lblNamespace] {
+			here = true
+		} else {
+			elsewhere = true
+		}
+	}
+	return here, elsewhere
+}
+
+// callerPort is a service ikhnos saw calling another on a port.
+type callerPort struct {
+	service, namespace, cluster string
+	port                        int
+}
+
+// maxCallerPorts is the most callers' ports a callee's condition takes (each is a few dozen bytes of a query Tempo reads
+// whole only up to maxTraceQL).
+const maxCallerPorts = 4
+
+// callerPorts are the services ikhnos's topology saw calling the service, each with the port, where that caller was seen
+// calling no other service on that port: the port then names the service (a Go gRPC call names only a ClusterIP and the
+// port in server.address and server.port). The service is the topology's of the place's name, namespace and cluster; none
+// when there is no topology or no such service.
+func (ix *topoIndex) callerPorts(keys map[string]string) []callerPort {
+	if ix == nil {
+		return nil
+	}
+	var to *TopoService
+	for i := range ix.v.Services {
+		sv := &ix.v.Services[i]
+		if sv.Name == keys[lblService] && (keys[lblNamespace] == "" || sv.Namespace == keys[lblNamespace]) && (keys[lblCluster] == "" || sv.Cluster == keys[lblCluster]) {
+			to = sv
+			break
+		}
+	}
+	if to == nil {
+		return nil
+	}
+	var out []callerPort
+	for _, li := range ix.linksOf[to.ID] {
+		l := ix.v.Links[li]
+		from := ix.byID[l.From]
+		if l.To != to.ID || l.ToKind != "service" || l.FromKind != "service" || l.Port <= 0 || from == nil || l.Stale {
+			continue
+		}
+		alone := true
+		for _, oi := range ix.linksOf[from.ID] {
+			o := ix.v.Links[oi]
+			if o.From == from.ID && o.ToKind == "service" && o.Port == l.Port && o.To != to.ID {
+				alone = false
+				break
+			}
+		}
+		cp := callerPort{service: from.Name, namespace: from.Namespace, cluster: from.Cluster, port: l.Port}
+		if alone && !slices.Contains(out, cp) {
+			out = append(out, cp)
+		}
+	}
+	slices.SortFunc(out, func(a, b callerPort) int {
+		return cmp.Or(cmp.Compare(a.service, b.service), cmp.Compare(a.namespace, b.namespace), cmp.Compare(a.cluster, b.cluster), cmp.Compare(a.port, b.port))
+	})
+	return out[:min(len(out), maxCallerPorts)]
 }
 
 // scopeCond is the TraceQL conditions a Scope puts on every span read, "" for one with no limit.
@@ -431,12 +584,15 @@ func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (r
 	// is all there is of them, then in the trace's order.
 	order := callersOrder(services, r.looked)
 	callers := map[*mplace][]tempoSeries{}
+	conds := map[*mplace]string{}
 	var callersErr error
 	for i, p := range order {
 		if i >= maxCallPlaces {
 			break
 		}
-		read(withScope(strings.Replace(callersQuery, "PLACE", calleeCond(p.keys), 1), sc), func(s []tempoSeries, err error) {
+		cond, q := callersRead(p.keys, r.callees(), sc)
+		conds[p] = cond
+		read(q, func(s []tempoSeries, err error) {
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil && callersErr == nil {
@@ -481,7 +637,7 @@ func (r *fuseRun) traceMeasures(services, pods []*mplace, step time.Duration) (r
 		note(share, callersErr)
 		if callersErr == nil {
 			for p, s := range callers {
-				ms := outcomeMeasures(calls, share, p, calleeCond(p.keys), s, p.middle(r.f.Trace), step)
+				ms := outcomeMeasures(calls, share, p, conds[p], s, p.middle(r.f.Trace), step)
 				for _, m := range ms {
 					found[m.ID] = true
 				}

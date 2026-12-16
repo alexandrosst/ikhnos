@@ -272,19 +272,29 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 			}
 		}
 	}
-	// The services' availability over the hour before, from the real Tempo too: checkout's one request failed, frontend's call
-	// to it did not (as frontend saw it), so its own share is 0 and its callers' 1, each of one.
-	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasureAvailability}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The services' availability over the hour before, from the real Tempo too. checkout's one request failed, and frontend's
+	// call to it (peer.service) did not, as frontend saw it. Then frontend calls it once more as OpenTelemetry's Go gRPC
+	// instrumentation does, naming it only by the gRPC service folded into rpc.method and a ClusterIP, and the call fails
+	// UNAVAILABLE (a dead pod): that call is counted too, as failed. So its own share is 0 of one, its callers' 1 of 2.
+	sendGoGRPCCall(t, ctx, st)
 	av := map[string]fusionapi.ServiceAvailability{}
-	if f.Measures != nil && f.Measures.Availability != nil {
-		for _, sa := range f.Measures.Availability.Services {
-			av[sa.Service] = sa
+	eventually(t, "Tempo counts the Go gRPC call", 60*time.Second, func() string {
+		f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasureAvailability}})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if co := av["checkout"]; co.Requests == nil || co.Requests.Share != 0 || co.Requests.Count != 1 || co.Calls == nil || co.Calls.Share != 1 {
+		if f.Measures != nil && f.Measures.Availability != nil {
+			for _, sa := range f.Measures.Availability.Services {
+				av[sa.Service] = sa
+			}
+		}
+		if co := av["checkout"]; co.Calls == nil || co.Calls.Count != 2 {
+			return fmt.Sprintf("not yet: %+v, warnings %v", co.Calls, f.Warnings)
+		}
+		return ""
+	})
+	if co := av["checkout"]; co.Requests == nil || co.Requests.Share != 0 || co.Requests.Count != 1 || co.Calls == nil || co.Calls.Share != 0.5 || co.Calls.Failed != 1 ||
+		!strings.Contains(co.Calls.Query, "span.rpc.method =~") {
 		t.Errorf("checkout's availability: %+v %+v, warnings %v", co.Requests, co.Calls, f.Warnings)
 	}
 	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasurePod}})

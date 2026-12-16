@@ -124,7 +124,8 @@ func TestEachServiceOfATraceHasItsRequestsAndItsCallersCalls(t *testing.T) {
 		t.Errorf("emailservice handled requests: %+v", by["emailservice"])
 	}
 	es := measure("emailservice", "service.call_success")
-	if es == nil || *es.Series[0].Avg != 0 || len(es.Series[0].Points) != 2 || !strings.Contains(es.Query, `span.rpc.service =~ "^(.+\\.)?(?i:emailservice)$"`) {
+	if es == nil || *es.Series[0].Avg != 0 || len(es.Series[0].Points) != 2 || !strings.Contains(es.Query, `span.rpc.method =~ "^/?(.+\\.)?(?i:email_?(service)?)/.+$"`) ||
+		!strings.Contains(es.Query, `(resource.service.name = "checkoutservice" && resource.k8s.namespace.name = "boutique" && resource.ikhnos.cluster.id = "cl-1" && span.server.port = 5000)`) {
 		t.Errorf("emailservice's callers: %+v", es)
 	}
 	if !slices.Contains(by["emailservice"].Resources, "r3") && len(by["emailservice"].Resources) == 0 {
@@ -161,12 +162,14 @@ func TestEachServiceOfATraceHasItsRequestsAndItsCallersCalls(t *testing.T) {
 	}
 }
 
-// A call names its callee by its peer.service, the DNS name it called, or its gRPC service: as Tempo reads the regular
-// expressions (Go's, whole value), these match the service's and not another's.
+// A call names its callee by its peer.service, the DNS name it called, or its gRPC service, in rpc.service (the older
+// convention) or folded into rpc.method (the newer one, which OpenTelemetry's Go gRPC instrumentation sends with neither
+// rpc.service nor peer.service): as Tempo reads the regular expressions (Go's, whole value), these match the service's and
+// not another's, and its gRPC names as the inference matches them (EmailService for emailservice).
 func TestACallNamesItsCalleeOnlyByItsOwnName(t *testing.T) {
-	cond := calleeCond(map[string]string{lblService: "emailservice", lblNamespace: "shop"})
+	cond := calleeCond(map[string]string{lblService: "emailservice", lblNamespace: "shop"}, nil)
 	res := regexp.MustCompile(`=~ ("(?:[^"\\]|\\.)*")`).FindAllStringSubmatch(cond, -1)
-	if len(res) != 2 {
+	if len(res) != 3 || strings.Contains(cond, "resource.") {
 		t.Fatalf("%s", cond)
 	}
 	unq := func(s string) *regexp.Regexp {
@@ -176,19 +179,82 @@ func TestACallNamesItsCalleeOnlyByItsOwnName(t *testing.T) {
 		}
 		return regexp.MustCompile(u)
 	}
-	dns, rpc := unq(res[0][1]), unq(res[1][1])
+	dns, rpc, method := unq(res[0][1]), unq(res[1][1]), unq(res[2][1])
 	for _, a := range []string{"emailservice", "emailservice.shop", "emailservice.shop.svc.cluster.local"} {
 		if !dns.MatchString(a) {
 			t.Errorf("%s does not name it", a)
 		}
 	}
-	for _, a := range []string{"emailservice2", "emailservice.other", "myemailservice.shop"} {
+	for _, a := range []string{"emailservice2", "emailservice.other", "myemailservice.shop", "10.43.114.65"} {
 		if dns.MatchString(a) {
 			t.Errorf("%s names it", a)
 		}
 	}
-	if !rpc.MatchString("hipstershop.EmailService") || !rpc.MatchString("emailservice") || rpc.MatchString("hipstershop.NotEmailService") {
-		t.Errorf("rpc: %s", rpc)
+	for _, a := range []string{"hipstershop.EmailService", "emailservice", "Email", "oteldemo.email_service"} {
+		if !rpc.MatchString(a) {
+			t.Errorf("rpc.service %s does not name it: %s", a, rpc)
+		}
+	}
+	for _, a := range []string{"hipstershop.NotEmailService", "hipstershop.EmailServiceV2", "hipstershop.EmailService/Send"} {
+		if rpc.MatchString(a) {
+			t.Errorf("rpc.service %s names it: %s", a, rpc)
+		}
+	}
+	for _, a := range []string{"hipstershop.EmailService/SendOrderConfirmation", "/hipstershop.EmailService/SendOrderConfirmation", "EmailService/Send"} {
+		if !method.MatchString(a) {
+			t.Errorf("rpc.method %s does not name it: %s", a, method)
+		}
+	}
+	for _, a := range []string{"hipstershop.CheckoutService/PlaceOrder", "SendOrderConfirmation", "hipstershop.NotEmailService/Send", "hipstershop.EmailService"} {
+		if method.MatchString(a) {
+			t.Errorf("rpc.method %s names it: %s", a, method)
+		}
+	}
+}
+
+// With the topology, a gRPC name another service of the namespace answers to as well is a guess and is not used (as for
+// the inference); the port a caller was seen calling the service on names it, where that caller calls no other service on
+// that port; and a query too long for Tempo drops those ports rather than fail.
+func TestTheCallersViewNamesAServiceAsTheInferenceDoes(t *testing.T) {
+	keys := map[string]string{lblService: "emailservice", lblNamespace: "shop", lblCluster: "cl-1"}
+	sv := func(id, name string) TopoService {
+		return TopoService{ID: id, Name: name, Namespace: "shop", Cluster: "cl-1", Kind: "Deployment", Replicas: 1}
+	}
+	link := func(from, to string, port int) TopoLink {
+		return TopoLink{From: from, To: to, FromKind: "service", ToKind: "service", Port: port}
+	}
+	view := &TopologyView{Services: []TopoService{sv("email", "emailservice"), sv("checkout", "checkoutservice"), sv("front", "frontend"), sv("cart", "cartservice")},
+		Links: []TopoLink{link("checkout", "email", 5000), link("front", "email", 5000), link("front", "cart", 5000), link("checkout", "cart", 7070)}}
+	cond := calleeCond(keys, newTopoIndex(view))
+	if !strings.Contains(cond, `span.rpc.method =~`) {
+		t.Errorf("no gRPC names: %s", cond)
+	}
+	// checkoutservice calls only emailservice on 5000; frontend calls cartservice on 5000 too, so its port names nothing.
+	if !strings.Contains(cond, `(resource.service.name = "checkoutservice" && resource.k8s.namespace.name = "shop" && resource.ikhnos.cluster.id = "cl-1" && span.server.port = 5000)`) ||
+		strings.Contains(cond, `resource.service.name = "frontend"`) {
+		t.Errorf("ports: %s", cond)
+	}
+	if strings.Contains(cond, `resource.k8s.namespace.name = "shop" && (span.rpc`) {
+		t.Errorf("no other service answers to EmailService, so its callers anywhere name it: %s", cond)
+	}
+	// Another namespace's emailservice answers to EmailService as well: only the callers in its own namespace name it so.
+	other := sv("email-other", "emailservice")
+	other.Namespace = "other"
+	view.Services = append(view.Services, other)
+	if cond := calleeCond(keys, newTopoIndex(view)); !strings.Contains(cond, `(resource.k8s.namespace.name = "shop" && (span.rpc.service =~`) {
+		t.Errorf("not narrowed to its namespace: %s", cond)
+	}
+	view.Services = append(view.Services, sv("email2", "email"))
+	if cond := calleeCond(keys, newTopoIndex(view)); strings.Contains(cond, "span.rpc.") {
+		t.Errorf("email and emailservice both answer to EmailService: %s", cond)
+	}
+	// A long Scope leaves no room for the ports.
+	long := `resource.k8s.namespace.name =~ "` + strings.Repeat("a-very-long-namespace|", 36) + `x"`
+	if c, q := callersRead(keys, newTopoIndex(view), long); len(q)+len(noExemplars) > maxTraceQL || strings.Contains(c, "span.server.port") {
+		t.Errorf("%d bytes: %s", len(q), q)
+	}
+	if c, _ := callersRead(keys, newTopoIndex(view), ""); !strings.Contains(c, "span.server.port = 5000") {
+		t.Errorf("no port with room for it: %s", c)
 	}
 }
 
@@ -285,7 +351,8 @@ func TestEveryServiceMeasureIsItsPanels(t *testing.T) {
 		// A share panel reads the same spans by status, the failed calls panel the calls that ended in an error, each naming its
 		// callee as the fused read does.
 		if kind == "server" && m.unit == unitRatio && !strings.Contains(q, "status)") || kind == "client" && (!strings.Contains(q, "status = error") ||
-			!strings.Contains(q, "span.peer.service") || !strings.Contains(q, "span.server.address") || !strings.Contains(q, "span.rpc.service")) {
+			!strings.Contains(q, "span.peer.service") || !strings.Contains(q, "span.server.address") || !strings.Contains(q, "span.rpc.service") ||
+			!strings.Contains(q, "span.rpc.method")) {
 			t.Errorf("%s: its panel reads %s", m.id, q)
 		}
 	}

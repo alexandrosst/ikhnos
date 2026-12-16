@@ -329,7 +329,11 @@ type fuseRun struct {
 
 	sem chan struct{} // bounds the store reads of all the joins together (fuseConcurrency)
 	wg  sync.WaitGroup
-	mu  sync.Mutex // guards f (and the resources' fields) while the joins run
+
+	// calleeIx is the topology the callers' view names a service with (calleeCond), read once: callees.
+	calleeOnce sync.Once
+	calleeIx   *topoIndex
+	mu         sync.Mutex // guards f (and the resources' fields) while the joins run
 }
 
 // newFuseRun sets up the answer (its sources, joins and the warnings known before anything is read), chooses the resources to
