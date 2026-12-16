@@ -318,6 +318,11 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 	if len(f.Measures.Silent) != 0 {
 		t.Errorf("a cluster that is sending named silent: %+v", f.Measures.Silent)
 	}
+	// The server's link watch reads the links' states from the real Prometheus: the stack sends no link series (none to read,
+	// and no error), and the store is receiving.
+	if st, err := c.LinkStates(ctx, time.Now()); err != nil || len(st.Up)+len(st.Failure)+len(st.Traffic) != 0 || !st.Receiving {
+		t.Errorf("link states: %+v %v", st, err)
+	}
 	f, err = c.FuseTrace(ctx, fusionapi.AllSignals(), s.traceID, fusionapi.FuseOptions{Measures: []string{fusionapi.MeasurePod}})
 	if err != nil {
 		t.Fatal(err)

@@ -176,6 +176,11 @@ export const EVENT_KINDS: { value: string; label: string; group: 'cluster' | 'no
   { value: 'service-restarts', label: 'Service restarting', group: 'service' },
   { value: 'dependency-seen', label: 'Traffic seen', group: 'traffic' },
   { value: 'dependency-quiet', label: 'Traffic went quiet', group: 'traffic' },
+  { value: 'link-down', label: 'Cluster link down', group: 'cluster' },
+  { value: 'link-up', label: 'Cluster link up again', group: 'cluster' },
+  { value: 'link-unmeasured', label: 'Cluster link no longer measured', group: 'cluster' },
+  { value: 'link-quiet', label: 'Traffic between clusters went quiet', group: 'traffic' },
+  { value: 'link-traffic', label: 'Traffic between clusters seen', group: 'traffic' },
   { value: 'drift', label: 'Missed change found', group: 'consistency' },
   { value: 'many-changes', label: 'Many changes', group: 'consistency' },
 ]

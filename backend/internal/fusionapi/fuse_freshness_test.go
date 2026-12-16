@@ -134,3 +134,66 @@ func TestTheLinksSkipReasonSaysWhyACrossingWasNotSeen(t *testing.T) {
 		t.Error("a reason for a trace with nothing unseen")
 	}
 }
+
+// A link's change is recorded for each of its two clusters, with the other as target: a trace that ran in either has it, a
+// trace that ran in both has it once, and a caller that may not see the other cluster does not see a change that names it.
+func TestALinksChangeIsOneChangeOfEitherCluster(t *testing.T) {
+	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	ev := func(cluster, target string) ChangeEvent {
+		return ChangeEvent{Time: at, Kind: "link-down", TargetKind: "cluster", TargetID: target, Cluster: cluster, Name: "edge ↔ core"}
+	}
+	evs := []ChangeEvent{ev("cl-a", "cl-b"), ev("cl-b", "cl-a")}
+	both := touched{clusters: map[string]bool{"cl-a": true, "cl-b": true}}
+	if got := relevantChanges(slicesClone(evs), nil, AllSignals(), both); len(got) != 1 {
+		t.Errorf("a trace in both clusters: %+v", got)
+	}
+	one := touched{clusters: map[string]bool{"cl-a": true}}
+	if got := relevantChanges(slicesClone(evs), nil, AllSignals(), one); len(got) != 1 {
+		t.Errorf("a trace in one cluster: %+v", got)
+	}
+	limited := Scope{Signals: AllSignals().Signals, Clusters: []string{"cl-a"}}
+	if got := relevantChanges(slicesClone(evs), nil, limited, one); len(got) != 0 {
+		t.Errorf("a caller that may not see cl-b: %+v", got)
+	}
+}
+
+func slicesClone(evs []ChangeEvent) []ChangeEvent { return append([]ChangeEvent(nil), evs...) }
+
+// The link states are read as of now with the short lookback, so a probe that stopped reporting has no state rather than its
+// last.
+func TestLinkStatesAreReadWithTheShortLookback(t *testing.T) {
+	f := newFake(t)
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		if r.Form.Get("lookback_delta") != "90s" || r.Form.Get("start") != r.Form.Get("end") {
+			t.Errorf("read: %v", r.Form)
+		}
+		var result []any
+		if r.Form.Get("query") == "max(ikhnos:cluster_last_sample:max)" {
+			result = []any{map[string]any{"metric": map[string]string{}, "values": []any{[]any{1797400000.0, "1797399950"}}}}
+		}
+		if strings.HasPrefix(r.Form.Get("query"), "max by (cluster, peer, direction) (ikhnos_link_probe_up)") {
+			result = []any{map[string]any{"metric": map[string]string{"cluster": "cl-a", "peer": "cl-b", "direction": "reverse"}, "values": []any{[]any{1797400000.0, "0"}}}}
+		}
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": result}})
+	}
+	st, err := f.client().LinkStates(context.Background(), time.Unix(1797400000, 0))
+	if err != nil || len(st.Up) != 1 || st.Up[0].Direction != "reverse" || st.Up[0].Value != 0 || len(st.Traffic) != 0 || !st.Receiving {
+		t.Errorf("%+v %v", st, err)
+	}
+}
+
+// When nothing has arrived lately (no cluster's newest sample is under 3 minutes old), the store is not receiving, and a
+// reading with no link in it says nothing about the links.
+func TestLinkStatesSayWhenTheStoreReceivesNothing(t *testing.T) {
+	f := newFake(t)
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		var result []any
+		if r.Form.Get("query") == "max(ikhnos:cluster_last_sample:max)" {
+			result = []any{map[string]any{"metric": map[string]string{}, "values": []any{[]any{1797400000.0, "1797399000"}}}}
+		}
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": result}})
+	}
+	if st, err := f.client().LinkStates(context.Background(), time.Unix(1797400000, 0)); err != nil || st.Receiving {
+		t.Errorf("%+v %v", st, err)
+	}
+}

@@ -368,6 +368,20 @@ Both changes are in the "now" column: the split between the two clusters, and th
 
 The link series reach FUSION like any other metrics, and the figures the Sites screen shows are also available to other systems through FUSION's data API: `GET /api/v1/fusion/links` returns, for each watched pair, the latest loss in each direction, round trip, delay variation, MTU, throughput and times, once per pair (`a` before `b`, with `measuredBy` saying which cluster's series were used), with the same 15-second shared read as the screen. A token needs the `metrics` signal, sees only the pairs whose two clusters it may read, and is refused if it is limited to namespaces; see [the FUSION API](./fusion-api.md#cluster-links) for the shape and an example. The `ikhnos_link_*` series are in the `system` category (infrastructure between clusters, not something an application reports), so `category=application` reads and the application dashboards leave them out and `category=system` includes them.
 
+### In the timeline: link events
+
+While FUSION runs, the server reads each pair's state from FUSION's Prometheus every minute and records a change of the pair as a change of both its clusters, so the timeline and a fused trace's `changes` show it even when no trace crosses the link any more (a fused trace's link figures exist only for the links its calls crossed):
+
+| Kind | When |
+|---|---|
+| `link-down` | a direction's one-way probe has failed on two readings in a row (one failed run is not a link down); the detail names the directions and the commonest failure reason |
+| `link-up` | every direction that reports completes again |
+| `link-unmeasured` | no direction of the pair has reported for three readings: the cluster that runs the probe stopped sending, or the pair's probe was turned off |
+| `link-quiet` | the agents' flow meters saw no byte between the two clusters, either way, over 10 minutes, on two readings in a row, after they had seen some |
+| `link-traffic` | bytes are seen between them again (or for the first time since the server started watching) |
+
+Each is recorded once for each cluster of the pair, with the other cluster as its target, so a reader limited to one cluster does not see a change that names one it may not see; a fused trace that ran in both shows it once. The state is read with a 90-second lookback, so a probe that stops reporting has no state rather than its last. What the watch last saw is kept in memory: the first reading after the server starts, or after FUSION comes back, is a baseline and records nothing.
+
 ### In Grafana
 
 Every link series carries the label `ikhnos_source`, which says which extractor produced it: `cluster-links` for the passive counters and the agent's per-pair figures, `link-prober` for what the active prober measured (loss, delay, path, throughput). Filter on it to look at one or the other (`{ikhnos_source="link-prober"}`); see [what ikhnos.source means](./telemetry-intent.md).

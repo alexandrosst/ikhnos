@@ -2,7 +2,9 @@ package fusionapi
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 )
 
 // The latest figures of the cluster-link series (internal/link), read for the Sites screen. They are fixed queries, not the
@@ -153,4 +155,61 @@ func (c *Client) linkQuery(ctx context.Context, s Scope, q string, into *[]LinkR
 		*into = append(*into, LinkReading{Cluster: r.Metric["cluster"], Peer: r.Metric["peer"], Direction: r.Metric["direction"], Reason: r.Metric["reason"], Kind: r.Metric["kind"], Value: r.Value})
 	}
 	return nil
+}
+
+// LinkStates are what the server's link events watch (server: fusion_linkevents.go), as of now: each direction's probe state,
+// read with measureLookback so that a probe that stopped reporting has none rather than its last; the commonest reason the
+// probe of a direction failed in the last 5 minutes; and each pair's bytes per second over the last 10 minutes, either way,
+// as the agents' flow meters of both its clusters saw them (none where no meter counts bytes for the pair).
+//
+// Receiving says whether the store has received anything lately (some cluster's newest sample, from the chart's record of
+// them, is under 3 minutes old): when nothing arrives at all (the store restarted, the central gateway is down), a reading
+// with no link in it says nothing about the links, and the watch does not take it as every probe gone silent.
+type LinkStates struct {
+	Up, Failure, Traffic []LinkReading
+	Receiving            bool
+}
+
+// LinkStates reads them, for every pair the store has, at now.
+func (c *Client) LinkStates(ctx context.Context, now time.Time) (LinkStates, error) {
+	var out LinkStates
+	jobs := []struct {
+		query string
+		into  *[]LinkReading
+	}{
+		{`max by (cluster, peer, direction) (ikhnos_link_probe_up)`, &out.Up},
+		{`topk by (cluster, peer, direction) (1, sum by (cluster, peer, direction, reason) (increase(ikhnos_link_probe_failures_total[5m])) > 0)`, &out.Failure},
+		{`sum by (cluster, peer) (rate({__name__=~"ikhnos_link_(sent|received)_bytes_total"}[10m]))`, &out.Traffic},
+	}
+	at := TimeRange{From: now, To: now}
+	errs := make([]error, len(jobs)+1)
+	var wg sync.WaitGroup
+	for i, j := range jobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			series, _, err := c.promRangeLookback(ctx, AllSignals(), j.query, at, time.Minute, 100000, measureLookback)
+			errs[i] = err
+			for _, s := range series {
+				if s.Labels["cluster"] == "" || s.Labels["peer"] == "" || len(s.Points) == 0 {
+					continue
+				}
+				*j.into = append(*j.into, LinkReading{Cluster: s.Labels["cluster"], Peer: s.Labels["peer"], Direction: s.Labels["direction"], Reason: s.Labels["reason"],
+					Value: s.Points[len(s.Points)-1][1]})
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		newest, _, err := c.promRangeLookback(ctx, AllSignals(), `max(ikhnos:cluster_last_sample:max)`, at, time.Minute, 1, measureLookback)
+		errs[len(jobs)] = err
+		for _, s := range newest {
+			if len(s.Points) > 0 && s.Points[len(s.Points)-1][1] > float64(now.Add(-silentAfter).Unix()) {
+				out.Receiving = true
+			}
+		}
+	}()
+	wg.Wait()
+	return out, errors.Join(errs...)
 }

@@ -2,6 +2,7 @@ package fusionapi
 
 import (
 	"sort"
+	"strings"
 )
 
 // touched is what a trace is about in the topology, by the ids that events about it carry.
@@ -127,6 +128,25 @@ func relevantChanges(evs []ChangeEvent, ix *topoIndex, s Scope, t touched) []Cha
 		}
 		out = append(out, e)
 	}
+	return dedupeLinkChanges(out)
+}
+
+// dedupeLinkChanges keeps one of the two records of a change of a link between two clusters (server: fusion_linkevents.go,
+// which records it for each of its clusters, with the other as target): a trace that ran in both has both, which are one
+// change. They share the time, the kind and the name.
+func dedupeLinkChanges(evs []ChangeEvent) []ChangeEvent {
+	seen := map[string]bool{}
+	out := evs[:0]
+	for _, e := range evs {
+		if e.TargetKind == "cluster" && strings.HasPrefix(e.Kind, "link-") {
+			k := e.Kind + "\x00" + e.Name + "\x00" + e.Time.String()
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
+		out = append(out, e)
+	}
 	return out
 }
 
@@ -153,6 +173,10 @@ func changeVisible(s Scope, e ChangeEvent, byID map[string]*TopoService, link ma
 	case "application":
 		return s.Unrestricted()
 	case "node", "cluster":
+		// (a link's change, recorded as one of each of its clusters with the other as target, names both)
+		if e.TargetKind == "cluster" && strings.HasPrefix(e.Kind, "link-") && !s.ClusterVisible(e.TargetID) {
+			return false
+		}
 		return len(s.Namespaces) == 0 && !s.AppLimited && s.ClusterVisible(e.Cluster)
 	}
 	return false

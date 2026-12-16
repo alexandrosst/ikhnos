@@ -444,6 +444,9 @@ func run(log *slog.Logger, selfProbe probeOpts, dataDir, agentListen, agentAddr,
 		go admin.RunApplicationInfo(context.Background(), log)
 		// What running ikhnos costs (the server's and each cluster's agent's memory, CPU and so on) is the ikhnos self dashboard's.
 		go admin.RunSelfMetrics(context.Background(), log)
+		// A link between two clusters that goes down, stops being measured or goes quiet is a change of both clusters, recorded
+		// whether a trace crosses it or not.
+		go admin.RunLinkEvents(context.Background(), log)
 	}
 	probes, probeSrv, err := serveSelfProbe(log, selfProbe)
 	if err != nil {

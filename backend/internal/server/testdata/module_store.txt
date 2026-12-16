@@ -4,6 +4,7 @@
 # Regenerate on purpose with: go test ./internal/server -run TestModule -update
 AddEvents	agents
 AddEvents	landscape
+AddEvents	shell
 ClearPollSecret	agents
 ClearPollSecret	landscape
 CountUsers	accounts

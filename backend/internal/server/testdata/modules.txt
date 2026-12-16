@@ -42,6 +42,7 @@ fusion_extras_apps.go shell
 fusion_extras_history.go shell
 fusion_extras_topology.go shell
 fusion_guard.go shell
+fusion_linkevents.go shell
 fusion_selfmetrics.go shell
 fusion_ui_access.go shell
 kernel_bridge.go                kernel
