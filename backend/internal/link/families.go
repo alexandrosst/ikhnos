@@ -33,6 +33,7 @@ var families = []MetricFamily{
 	{"ikhnos_link_probe_clock_error_seconds", "gauge"},
 	{"ikhnos_link_probe_path_hops", "gauge"},
 	{"ikhnos_link_probe_up", "gauge"},
+	{"ikhnos_link_probe_on_traffic_path", "gauge"},
 	{"ikhnos_link_probe_last_success_timestamp_seconds", "gauge"},
 	{"ikhnos_link_path_mtu_bytes", "gauge"},
 	{"ikhnos_link_path_reached", "gauge"},

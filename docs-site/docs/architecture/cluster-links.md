@@ -194,6 +194,7 @@ Both are kept out of the agent's image and pod on purpose: the agent has no meas
 | `ikhnos_link_probe_path_hops` | gauge | Routers crossed by the test packets, from the TTL they arrived with, per `direction`. The only hop count exported; the path probe below does not export its own. |
 | `ikhnos_link_probe_failures_total` | counter | Runs that could not complete, by `reason`: `timeout` (nothing answered, or the connection could not be opened), `unreachable`, `refused`, `auth` (the responder's policy allows the client no mode, for instance an `allowFrom` list that does not include it), `denied` (the responder answered and refused the test: a rewritten source address between the clusters, i.e. NAT, or its limits), `other`, and `no_such_kind` for a pair pinned to a kind of address the peer has none of. |
 | `ikhnos_link_probe_up` | gauge | 1 if the latest run in that direction completed, 0 if it failed. After a failed run the per-run gauges above are absent rather than showing the last good run. |
+| `ikhnos_link_probe_on_traffic_path` | gauge | 1 if the latest run in that direction went to an address the cluster's real traffic to the peer is seen using, 0 if it had to fall back to another address of the peer: it then measured another path than the one the services use. Absent when the traffic's addresses are not known, or the latest run failed. |
 | `ikhnos_link_probe_last_success_timestamp_seconds` | gauge | When a run in that direction last finished. |
 
 Every series also carries `cluster`, `peer` and `method="owamp"`.
@@ -212,7 +213,7 @@ A path whose MTU is smaller than the sender believes, with a router that does no
 
 | Metric | Type | Meaning |
 | --- | --- | --- |
-| `ikhnos_link_path_mtu_bytes` | gauge | The largest packet that fits the whole way, as the routers reported it, on the IPv4 path (the trace is IPv4 only, so the MTU and the route say nothing about IPv6). Absent until learned. |
+| `ikhnos_link_path_mtu_bytes` | gauge | The largest packet that fits the whole way, as the routers reported it, on the IPv4 path (the trace is IPv4 only, so the MTU and the route say nothing about IPv6). Absent until learned, and while the route trace fails: a failed trace withdraws the MTU, reached and black-hole readings rather than leaving the last good ones. |
 | `ikhnos_link_path_reached` | gauge | 1 if the last step was answered by the peer's address. A network that drops the answer shows 0 without being broken. |
 | `ikhnos_link_path_mtu_blackhole` | gauge | 1 if small packets passed a router that silently dropped full-size ones. |
 | `ikhnos_link_path_changes_total` | counter | Route changes. A new route counts only after two probes in a row saw it, so one odd probe is not a change. The route itself, and the routers' addresses, are not exported. |

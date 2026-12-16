@@ -80,6 +80,11 @@
     "description": "Fraction of test packets lost in the most recent run in this direction."
   },
   {
+    "name": "ikhnos_link_probe_on_traffic_path",
+    "type": "gauge",
+    "description": "1 if the latest probe run in this direction went to an address the peer's real traffic is seen using, 0 if it had to fall back to another address of the peer (it then measured another path than the one the services use). Absent when the traffic's addresses are not known, or the latest run failed."
+  },
+  {
     "name": "ikhnos_link_probe_one_way_delay_seconds",
     "type": "gauge",
     "description": "Absolute one-way delay in the most recent run. Present only when both clocks were synchronised (and neither direction came out below zero, which shows they were not), because otherwise it includes the offset between them."

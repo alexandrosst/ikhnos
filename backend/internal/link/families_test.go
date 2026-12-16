@@ -37,6 +37,7 @@ func TestMetricFamiliesAreWhatTheMeterExports(t *testing.T) {
 	m.Observe([]*ikhnosv1.RawFlow{{Client: true, PeerIp: "10.0.0.1", Connections: 2, BytesOut: 1000, BytesIn: 50, SegsOut: 100, Retransmits: 3, RttUs: 12000, JitterUs: 800, FailedAttempts: 5, FailedRefused: 1}})
 	for _, d := range []Direction{Forward, Reverse} {
 		m.ObserveProbe("cl-a", d, OwampResult{Sent: 100, Lost: 2, HasDelay: true, Min: 0.01, Median: 0.011, Max: 0.02, Synchronized: true, ClockError: 1e-4, HasClockError: true, Hops: 9})
+		m.ProbeAddress("cl-a", d, true)
 	}
 	m.ObservePath("cl-a", PathResult{MTU: 1500, Hops: 4, Reached: true, Route: "r"})
 	m.ObserveConnect("cl-a", 3*time.Millisecond)

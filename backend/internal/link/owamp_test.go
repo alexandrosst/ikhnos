@@ -404,3 +404,49 @@ func TestASessionThatDidNotFinishIsAFailureAndAMissingKeyIsNot(t *testing.T) {
 		t.Errorf("an unsafe value was kept: %q", r.Session.Start)
 	}
 }
+
+// A probe run says whether it went to an address the peer's real traffic uses: one that fell back to another address
+// measured another path than the services' one. Unknown traffic addresses, or a failed latest run, say nothing.
+func TestAProbeRunSaysWhetherItTookTheTrafficsPath(t *testing.T) {
+	m := probeMeter(t)
+	m.EnableProbes()
+	key := `ikhnos_link_probe_on_traffic_path{cluster="cl-me",peer="cl-a",direction="forward",method="owamp"}`
+	m.ObserveProbe("cl-a", Forward, OwampResult{Sent: 10})
+	if hasKey(render(m), "probe_on_traffic_path") {
+		t.Error("said before the address was known")
+	}
+	m.ProbeAddress("cl-a", Forward, false)
+	if got := render(m)[key]; got != "0" {
+		t.Errorf("a fallback address: %q", got)
+	}
+	m.ObserveProbe("cl-a", Forward, OwampResult{Sent: 10})
+	m.ProbeAddress("cl-a", Forward, true)
+	if got := render(m)[key]; got != "1" {
+		t.Errorf("the traffic's address: %q", got)
+	}
+	m.ProbeFailed("cl-a", Forward, "timeout")
+	if hasKey(render(m), "probe_on_traffic_path") {
+		t.Error("kept after a failed run")
+	}
+}
+
+// A path probe that fails withdraws the latest MTU, reached and black-hole readings: a path that stopped being traced does
+// not keep showing its last good MTU. The route changes already counted stay.
+func TestAFailedPathProbeWithdrawsItsLatestReading(t *testing.T) {
+	m := probeMeter(t)
+	m.EnableProbes()
+	m.ObservePath("cl-a", PathResult{MTU: 1500, Hops: 4, Reached: true, Route: "r"})
+	if !hasKey(render(m), "ikhnos_link_path_mtu_bytes{") {
+		t.Fatalf("no MTU: %v", render(m))
+	}
+	m.PathFailed("cl-a")
+	got := render(m)
+	for _, n := range []string{"ikhnos_link_path_mtu_bytes{", "ikhnos_link_path_reached{", "ikhnos_link_path_mtu_blackhole{"} {
+		if hasKey(got, n) {
+			t.Errorf("%s kept after a failed probe", n)
+		}
+	}
+	if got[`ikhnos_link_path_probe_failures_total{cluster="cl-me",peer="cl-a"}`] != "1" || !hasKey(got, "ikhnos_link_path_changes_total{") {
+		t.Errorf("the failure is not counted, or the changes are gone: %v", got)
+	}
+}

@@ -94,14 +94,18 @@ func (m *Meter) ObservePath(peer string, r PathResult) {
 	}
 }
 
-// PathFailed counts a path probe that could not run.
+// PathFailed counts a path probe that could not run, and withdraws the latest reading (MTU, reached, black hole): it
+// described a probe that is no longer the latest, and a path that stopped being traced must not keep showing its last good
+// MTU. The route changes already counted stay.
 func (m *Meter) PathFailed(peer string) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.path(peer).failed++
+	s := m.path(peer)
+	s.failed++
+	s.last = nil
 }
 
 func (m *Meter) knows(peer string) bool {

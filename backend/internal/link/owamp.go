@@ -208,6 +208,9 @@ type probeStats struct {
 	lastOK time.Time
 	// tried says an attempt has been recorded, and failedLast that the latest one failed.
 	tried, failedLast bool
+	// onTraffic says whether the latest run went to an address the peer's real traffic is seen using (1) or to another
+	// (0): -1 when the traffic's addresses are not known, or there is no latest run.
+	onTraffic int8
 }
 
 func probeKey(peer string, d Direction) string { return peer + "\x00" + string(d) }
@@ -231,6 +234,23 @@ func (m *Meter) ObserveProbe(peer string, d Direction, r OwampResult) {
 	s.last = &cp
 	s.lastOK = m.now()
 	s.tried, s.failedLast = true, false
+	s.onTraffic = -1
+}
+
+// ProbeAddress says, for the run ObserveProbe just recorded, whether it went to an address the peer's real traffic is seen
+// using: a run that had to fall back to another address measured another path than the one the services use.
+func (m *Meter) ProbeAddress(peer string, d Direction, onTraffic bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.probes[probeKey(peer, d)]; s != nil && s.last != nil {
+		s.onTraffic = 0
+		if onTraffic {
+			s.onTraffic = 1
+		}
+	}
 }
 
 // ProbeFailed counts a test that could not be run or finished, by reason (one of the probe failure reasons; anything else
@@ -254,13 +274,14 @@ func (m *Meter) ProbeFailed(peer string, d Direction, reason string) {
 	s.failed[reason]++
 	s.last = nil
 	s.tried, s.failedLast = true, true
+	s.onTraffic = -1
 }
 
 func (m *Meter) probe(peer string, d Direction) *probeStats {
 	k := probeKey(peer, d)
 	s := m.probes[k]
 	if s == nil {
-		s = &probeStats{failed: map[string]uint64{}}
+		s = &probeStats{failed: map[string]uint64{}, onTraffic: -1}
 		if m.probes == nil {
 			m.probes = map[string]*probeStats{}
 		}
@@ -386,6 +407,12 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 				v = 0
 			}
 			fmt.Fprintf(w, "ikhnos_link_probe_up{%s} %d\n", lbl(p, d), v)
+		}
+	})
+	head("ikhnos_link_probe_on_traffic_path", "gauge", "1 if the latest probe run in this direction went to an address the peer's real traffic is seen using, 0 if it had to fall back to another address of the peer (it then measured another path than the one the services use). Absent when the traffic's addresses are not known, or the latest run failed.")
+	each(func(p string, d Direction, s *probeStats) {
+		if s != nil && s.last != nil && s.onTraffic >= 0 {
+			fmt.Fprintf(w, "ikhnos_link_probe_on_traffic_path{%s} %d\n", lbl(p, d), s.onTraffic)
 		}
 	})
 	head("ikhnos_link_probe_last_success_timestamp_seconds", "gauge", "When a probe run in this direction last completed. Absent until the first time.")

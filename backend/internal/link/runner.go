@@ -601,6 +601,7 @@ func (r *Runner) measure(ctx context.Context, p Peer, d Direction) string {
 			r.good[p.ID] = a
 			r.mu.Unlock()
 			r.Meter.ObserveProbe(p.ID, d, res)
+			r.noteProbeAddress(p, d, a)
 			r.logRun(p.ID, d, res, n)
 			return true, ""
 		}
@@ -637,12 +638,23 @@ func (r *Runner) measure(ctx context.Context, p Peer, d Direction) string {
 	}
 	if lost != nil {
 		r.Meter.ObserveProbe(p.ID, d, lost.res)
+		r.noteProbeAddress(p, d, lost.addr)
 		r.logRun(p.ID, d, lost.res, lost.note)
 		return ""
 	}
 	r.Meter.ProbeFailed(p.ID, d, reason)
 	r.logFailure(p.ID, d, reason, note)
 	return reason
+}
+
+// noteProbeAddress tells the meter whether the run that was just recorded went to an address the peer's traffic is seen using
+// (Peer.Preferred). Nothing when those are not known: whether the probe took the services' path cannot be said.
+func (r *Runner) noteProbeAddress(p Peer, d Direction, addr string) {
+	if len(p.Preferred) == 0 {
+		return
+	}
+	a, err := netip.ParseAddr(addr)
+	r.Meter.ProbeAddress(p.ID, d, err == nil && slices.Contains(p.Preferred, a))
 }
 
 // candidates are the peer's addresses to try (see orderAddresses): those the traffic uses first, then the one that answered
