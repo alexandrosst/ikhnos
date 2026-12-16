@@ -77,6 +77,8 @@ type FusedMeasures struct {
 	// Silent are the trace's clusters whose metrics stopped arriving before the end of the window, or never arrived in the
 	// day before it: their places' figures stop or are missing because nothing came from them.
 	Silent []SilentCluster `json:"silent,omitempty"`
+	// Truncated names the measures whose read had more series than it takes: some places may lack some of theirs.
+	Truncated []string `json:"truncated,omitempty"`
 	// Missing are the measures that were read and had nothing for any place, with the telemetry that gives them.
 	Missing []MissingMeasure `json:"missing,omitempty"`
 	// Skipped says, by group, why a group asked for was not read: the trace has no such place, or the token may not.
@@ -658,7 +660,8 @@ func (r *fuseRun) measures() {
 				for _, m := range j.series {
 					if p.owns(j.def.group, m.Labels) {
 						ms := measureSeries(j.def.group, p, m, at)
-						ms.endedEarly(r.window, step)
+						// (up to now: a window that ends after it, around a trace of the last minutes, has nothing there yet)
+						ms.endedEarly(TimeRange{From: r.window.From, To: r.c.readEnd(r.window)}, step)
 						own = append(own, ms)
 					}
 				}
@@ -709,6 +712,7 @@ func (r *fuseRun) measures() {
 					sc.Cluster, sc.LastData.UTC().Format(time.RFC3339)))
 			}
 			r.f.Warnings = append(r.f.Warnings, linkDisagreements(fm.Links)...)
+			fm.Truncated = slices.Sorted(slices.Values(truncated))
 			for _, id := range truncated {
 				r.f.Warnings = append(r.f.Warnings, fmt.Sprintf("measures %s: the store had more series than were read; some places may lack some of theirs", id))
 			}

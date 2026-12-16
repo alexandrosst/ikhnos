@@ -60,12 +60,21 @@ func touchedBy(ix *topoIndex, resources []*Resource, only string, systemNS []str
 		}
 	}
 	if v != nil {
+		// The DNS the trace's services were seen asking, and else the clusters' (by name).
+		asked := map[string]bool{}
+		for _, l := range v.Links {
+			if l.Noise == "dns" && !l.Stale && t.services[l.From] != nil {
+				asked[l.To] = true
+			}
+		}
+		ns := append(slices.Clone(systemNS), infraNamespaces...)
 		for _, sv := range v.Services {
-			if !slices.Contains(systemNS, sv.Namespace) || !t.clusters[sv.Cluster] || t.services[sv.ID] != nil {
+			inCluster := t.clusters[sv.Cluster] || len(t.clusters) == 0
+			if !slices.Contains(ns, sv.Namespace) || !inCluster || t.services[sv.ID] != nil {
 				continue
 			}
 			onNode := slices.ContainsFunc(sv.NodeIDs, func(id string) bool { return t.nodes[id] != nil })
-			if onNode || clusterDNS.MatchString(sv.Name) {
+			if onNode || asked[sv.ID] || (len(asked) == 0 && clusterDNS.MatchString(sv.Name)) {
 				t.system[sv.ID] = sv.Namespace
 			}
 		}

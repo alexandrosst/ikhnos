@@ -174,7 +174,7 @@ func (r *fuseRun) k8sEvents() {
 	if before := r.f.Start.Add(-r.opts.ChangesBefore); before.Before(w.From) {
 		w.From = before
 	}
-	ev := &K8sEvents{Entries: []K8sEvent{}, Scope: eventScope(r.looked, w)}
+	ev := &K8sEvents{Entries: []K8sEvent{}, Scope: eventScope(r.looked, TimeRange{From: w.From, To: r.c.readEnd(w)})}
 	r.apply(func() { r.f.K8sEvents = ev })
 	conds, err := eventPlaces(r.looked)
 	if err != nil {
@@ -300,6 +300,51 @@ var workloadAttrOfKind = map[string]string{"Deployment": "k8s.deployment.name", 
 // errors), newest limit of them in all, oldest first. They are there when the agent reads the nodes' journals
 // (telemetry.systemLogs with journaling); each line is the journal entry's MESSAGE.
 func (c *Client) kernelLines(ctx context.Context, s Scope, nodes []sysLoc, opts FuseOptions, w TimeRange) ([]LogEntry, bool, error) {
+	f, err := journalFilter(nodes, opts)
+	if err != nil || f == nil {
+		return nil, false, err
+	}
+	// Only the kernel's entries carry this transport.
+	f.lineHas = `"_TRANSPORT":"kernel"`
+	lines, truncated, err := c.Logs(ctx, s, *f, w, opts.MaxSystemLogs)
+	if err != nil {
+		return nil, false, err
+	}
+	journalMessages(lines)
+	reverseLogs(lines)
+	return lines, truncated, nil
+}
+
+// nodeServiceUnits are the systemd units of the nodes' Kubernetes services, as the common distributions name them: the
+// kubelet and the container runtime, or the single service that runs both (k3s, rke2, MicroK8s).
+const nodeServiceUnits = `"_SYSTEMD_UNIT":"(kubelet|containerd|crio|docker|cri-docker|k3s|k3s-agent|rke2-server|rke2-agent|` +
+	`snap\.microk8s\.daemon-kubelite|snap\.microk8s\.daemon-containerd)\.service"`
+
+// nodeServiceLines reads the lines of the nodes' Kubernetes services in their journals (the kubelet, the container runtime:
+// a pod that cannot start, an image that cannot be pulled, a sandbox the runtime failed to make, the kubelet's evictions),
+// from a pool of systemPool times max_system_logs that the cap is shared out of, by node and unit (fairShare). Each line is
+// the entry's MESSAGE, its service the unit's name and its severity the entry's priority.
+func (c *Client) nodeServiceLines(ctx context.Context, s Scope, nodes []sysLoc, opts FuseOptions, w TimeRange) ([]LogEntry, []LogSource, bool, error) {
+	f, err := journalFilter(nodes, opts)
+	if err != nil || f == nil {
+		return nil, nil, false, err
+	}
+	f.lineMatches = nodeServiceUnits
+	lines, full, err := c.Logs(ctx, s, *f, w, min(systemPool*opts.MaxSystemLogs, lokiMaxEntries))
+	if err != nil {
+		return nil, nil, false, err
+	}
+	journalMessages(lines)
+	entries, sources := fairShare(lines, opts.MaxSystemLogs, c.readEnd(w), func(LogSource) bool { return full }, true)
+	cut := false
+	for _, src := range sources {
+		cut = cut || src.More || src.Dropped > 0
+	}
+	return entries, sources, cut, nil
+}
+
+// journalFilter reads the journal entries of the nodes; nil when there are none to read.
+func journalFilter(nodes []sysLoc, opts FuseOptions) (*LogFilter, error) {
 	var names, clusters []string
 	for _, l := range nodes {
 		names = append(names, l.node)
@@ -307,29 +352,41 @@ func (c *Client) kernelLines(ctx context.Context, s Scope, nodes []sysLoc, opts 
 	}
 	cond, err := labelAnyOf(lblNode, "node", names)
 	if err != nil || cond == "" {
-		return nil, false, err
+		return nil, err
 	}
-	// The journal entry is stored as its JSON (the journald receiver's body is the entry's fields), and only the kernel's
-	// entries carry this transport.
-	f := LogFilter{source: "journald", anyOf: []string{cond}, lineHas: `"_TRANSPORT":"kernel"`, Contains: opts.LogContains, Backward: true}
+	// The journal entry is stored as its JSON (the journald receiver's body is the entry's fields).
+	f := LogFilter{source: "journald", anyOf: []string{cond}, Contains: opts.LogContains, Backward: true}
 	if cl := uniqueInOrder(clusters); len(cl) == 1 && cl[0] != "" {
 		f.Cluster = cl[0]
 	}
-	lines, truncated, err := c.Logs(ctx, s, f, w, opts.MaxSystemLogs)
-	if err != nil {
-		return nil, false, err
-	}
+	return &f, nil
+}
+
+// journalMessages makes each journal entry's line its MESSAGE; a unit's entry also gets the unit as its service, and its
+// priority as its severity (0 to 2 critical, 3 error, 4 warning, 5 notice, 6 info, 7 debug).
+func journalMessages(lines []LogEntry) {
 	for i := range lines {
 		var entry map[string]any
-		if json.Unmarshal([]byte(lines[i].Line), &entry) == nil {
-			if m, ok := entry["MESSAGE"].(string); ok {
-				lines[i].Line = m
+		if json.Unmarshal([]byte(lines[i].Line), &entry) != nil {
+			continue
+		}
+		if m, ok := entry["MESSAGE"].(string); ok {
+			lines[i].Line = m
+		}
+		if u, ok := entry["_SYSTEMD_UNIT"].(string); ok && u != "" {
+			lines[i].Service = strings.TrimSuffix(u, ".service")
+		}
+		if !knownSeverity(lines[i].Severity) {
+			p, _ := entry["PRIORITY"].(string)
+			if sev, ok := journalPriority[p]; ok {
+				lines[i].Severity = sev
 			}
 		}
 	}
-	reverseLogs(lines)
-	return lines, truncated, nil
 }
+
+var journalPriority = map[string]string{"0": "fatal", "1": "fatal", "2": "critical", "3": "error", "4": "warning", "5": "notice",
+	"6": "info", "7": "debug"}
 
 // kernelNote is the warning a system_logs read gives a token whose namespaces leave the nodes' journals out.
 const kernelNote = "system_logs: the nodes' kernel lines belong to no namespace, so a token limited to namespaces does not read them"

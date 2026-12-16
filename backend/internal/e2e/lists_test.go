@@ -219,6 +219,10 @@ func checkMeasures(t *testing.T, ctx context.Context, c *fusionapi.Client, st *s
 	if len(f.Measures.Missing) == 0 || f.Measures.Skipped[fusionapi.MeasureLinks] == "" {
 		t.Errorf("measures of a trace in one cluster, with no Kubernetes figures: %+v", f.Measures)
 	}
+	// The trace ran seconds ago, so its window ends after now: nothing in it stopped because of the part still to come.
+	if f.Coverage[fusionapi.SourceMeasures] == fusionapi.CoverageStopped || len(f.Measures.Silent) > 0 {
+		t.Errorf("a fresh trace's measures taken to have stopped: coverage %v, silent %+v", f.Coverage, f.Measures.Silent)
+	}
 
 	// The services' requests and their callers' calls, from the real Tempo's TraceQL metrics: checkout's one request ended in
 	// an error; frontend's call to it (peer.service) did not, as frontend saw it.
@@ -384,6 +388,30 @@ func checkEventsAndKernel(t *testing.T, ctx context.Context, c *fusionapi.Client
 	}
 	if f.Sources[fusionapi.SourceSystemLogs] != fusionapi.SourceOK || f.Coverage[fusionapi.SourceK8sEvents] == "" {
 		t.Errorf("the system lines' read (which leaves the events' and the journal's records out): %v, coverage %v, warnings %v", f.Sources, f.Coverage, f.Warnings)
+	}
+	if sl := f.SystemLogs; sl != nil {
+		var sys, units, kernel []string
+		for _, e := range sl.Entries {
+			sys = append(sys, e.Line)
+		}
+		for _, e := range sl.NodeServices {
+			units = append(units, e.Service+": "+e.Line+" ("+e.Severity+")")
+		}
+		for _, e := range sl.Kernel {
+			kernel = append(kernel, e.Line)
+		}
+		if !slices.Contains(sys, "Syncing iptables rules") || slices.ContainsFunc(sys, func(l string) bool { return strings.Contains(l, "BackOff") || strings.Contains(l, "_SYSTEMD_UNIT") }) {
+			t.Errorf("the system lines (a system pod's, without the event's or the journal's records): %q", sys)
+		}
+		if !slices.Equal(units, []string{"kubelet: Failed to create sandbox for pod checkout-0 (error)"}) {
+			t.Errorf("the nodes' Kubernetes services' lines: %q", units)
+		}
+		if !slices.Equal(kernel, []string{"Memory cgroup out of memory: Killed process 77 (java)"}) {
+			t.Errorf("the kernel's lines: %q", kernel)
+		}
+	}
+	if ev := f.K8sEvents; ev == nil || !slices.ContainsFunc(ev.Entries, func(e fusionapi.K8sEvent) bool { return e.Reason == "BackOff" }) {
+		t.Errorf("the event about checkout's pod: %+v", ev)
 	}
 	if f.SystemLogs == nil || f.SystemLogs.Kernel == nil || len(f.SystemLogs.Nodes) == 0 {
 		t.Errorf("the system lines, with the kernel's, of the trace's nodes: %+v, warnings %v", f.SystemLogs, f.Warnings)

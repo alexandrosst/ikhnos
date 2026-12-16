@@ -132,7 +132,10 @@ const restartsInWindow = `max by (ikhnos_cluster_id, k8s_cluster_name, k8s_names
 // availabilityWindow is the window of the availability figures: availability_window before the end of the read's window, or
 // the whole of it when that is longer; and the step of their points.
 func (r *fuseRun) availabilityWindow() (TimeRange, time.Duration, error) {
-	w := TimeRange{From: r.window.To.Add(-r.opts.AvailabilityWindow), To: r.window.To}
+	// It ends with the trace's window, or now when that is still to come: a share of a time that has not happened would count
+	// it as down.
+	end := r.c.readEnd(r.window)
+	w := TimeRange{From: end.Add(-r.opts.AvailabilityWindow), To: end}
 	if r.window.From.Before(w.From) {
 		w.From = r.window.From
 	}

@@ -73,9 +73,9 @@ func coverage(f *Fused) {
 		state(SourceK8sEvents, ev != nil, found, cut, false)
 	}
 	if m := f.Measures; m != nil || f.Sources[SourceMeasures] != "" {
-		found, stopped := false, false
+		found, cut, stopped := false, false, false
 		if m != nil {
-			stopped = len(m.Silent) > 0
+			cut, stopped = len(m.Truncated) > 0, len(m.Silent) > 0
 			for _, ms := range m.all() {
 				for _, s := range ms.Series {
 					found = true
@@ -83,7 +83,7 @@ func coverage(f *Fused) {
 				}
 			}
 		}
-		state(SourceMeasures, m != nil, found, false, stopped)
+		state(SourceMeasures, m != nil, found, cut, stopped)
 	}
 	if len(cov) > 0 {
 		f.Coverage = cov

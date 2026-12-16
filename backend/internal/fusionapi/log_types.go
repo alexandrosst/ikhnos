@@ -72,6 +72,8 @@ type LogFilter struct {
 	// context and system lines; a caller cannot set them.
 	notRecords bool
 	notPods    []string
+	// lineMatches keeps the lines a regular expression matches (|~), for the journal's units.
+	lineMatches string
 }
 
 // labelAnyOf is a label condition for anyOf: the label holds one of the values. An empty list gives none.

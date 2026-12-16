@@ -1332,6 +1332,7 @@ export interface FusedLogs {
   unmatched?: LogEntry[]
   truncated?: boolean
   onFilteredSpans?: number
+  sources?: LogSource[]
 }
 
 export interface FusedMeasures {
@@ -1346,6 +1347,7 @@ export interface FusedMeasures {
   links?: LinkMeasures[]
   availability?: AvailabilityMeasures
   silent?: SilentCluster[]
+  truncated?: string[]
   missing?: MissingMeasure[]
   skipped?: Record<string, string>
 }
@@ -2597,6 +2599,7 @@ export interface Resource {
 
 export interface ResourceDependency {
   of: string
+  case: string
   via: string[]
 }
 
@@ -3228,6 +3231,8 @@ export interface SystemLogs {
   sources: LogSource[]
   kernel: LogEntry[]
   kernelTruncated?: boolean
+  nodeServices: LogEntry[]
+  nodeServicesTruncated?: boolean
 }
 
 export type TLSHandshake = 'ok' | 'failed'
@@ -3427,6 +3432,7 @@ export interface TraceDependency {
   case: string
   strength: string
   via: TraceDependencyEdge[]
+  between?: TraceDependencyHop[]
   resources: string[]
 }
 
@@ -3435,6 +3441,11 @@ export interface TraceDependencyEdge {
   direction: string
   protocol?: string
   port?: number
+}
+
+export interface TraceDependencyHop {
+  caller: string
+  callee: string
 }
 
 export interface TraceSummary {

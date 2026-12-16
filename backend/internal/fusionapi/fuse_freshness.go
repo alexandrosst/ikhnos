@@ -58,7 +58,9 @@ func (r *fuseRun) silentClusters(clusters []string) []SilentCluster {
 	}
 	defer release()
 	expr := `max by (ikhnos_cluster_id) (last_over_time(ikhnos:cluster_last_sample:max{ikhnos_cluster_id` + matchAny(clusters) + `}[1d]))`
-	end := TimeRange{From: r.window.To, To: r.window.To}
+	// At the window's end, or now when that is still to come.
+	at := r.c.readEnd(r.window)
+	end := TimeRange{From: at, To: at}
 	series, _, err := r.c.promRange(r.ctx, r.s, expr, end, time.Minute, len(clusters)+1)
 	if err != nil {
 		r.note("measures: whether the trace's clusters were still sending at the end of the window could not be read: %v", err)
@@ -80,8 +82,8 @@ func (r *fuseRun) silentClusters(clusters []string) []SilentCluster {
 			out = append(out, SilentCluster{Cluster: c})
 			continue
 		}
-		if at := time.Unix(int64(ts), 0); at.Before(r.window.To.Add(-silentAfter)) {
-			out = append(out, SilentCluster{Cluster: c, LastData: &at})
+		if last := time.Unix(int64(ts), 0); last.Before(at.Add(-silentAfter)) {
+			out = append(out, SilentCluster{Cluster: c, LastData: &last})
 		}
 	}
 	return out

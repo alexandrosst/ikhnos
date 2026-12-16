@@ -157,7 +157,24 @@ func sendTelemetry(t *testing.T, ctx context.Context, conn *grpc.ClientConn) sen
 		{Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("k8s.node.name", "node-b"), str("ikhnos.cluster.id", clusterID),
 			str("ikhnos.source", "journald")}}, ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
 			line(-3*time.Second, "kubelet: node-b status is now NodeReady", "INFO", nil),
+			// Journal entries as the journald receiver stores them (the entry's fields): the kubelet's, the kernel's, and a unit
+			// that is none of the node's Kubernetes services.
+			line(-4*time.Second, `{"MESSAGE":"Failed to create sandbox for pod checkout-0","PRIORITY":"3","_SYSTEMD_UNIT":"kubelet.service","_TRANSPORT":"journal"}`, "", nil),
+			line(-4*time.Second, `{"MESSAGE":"Memory cgroup out of memory: Killed process 77 (java)","PRIORITY":"3","_TRANSPORT":"kernel"}`, "", nil),
+			line(-4*time.Second, `{"MESSAGE":"Accepted publickey for admin","PRIORITY":"6","_SYSTEMD_UNIT":"sshd.service","_TRANSPORT":"syslog"}`, "", nil),
 		}}}},
+		// A system pod on checkout's node, and a Kubernetes event about checkout's pod as the agent stores it (in the system
+		// namespace it was recorded in): the event is in the events, and not among the system lines.
+		{Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("service.name", "kube-proxy"), str("k8s.namespace.name", "kube-system"),
+			str("k8s.pod.name", "kube-proxy-b"), str("k8s.node.name", "node-b"), str("k8s.daemonset.name", "kube-proxy"),
+			str("ikhnos.cluster.id", clusterID), str("ikhnos.source", "container-logs")}}, ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
+			line(-2*time.Second, "Syncing iptables rules", "INFO", nil),
+		}}}},
+		{Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("k8s.namespace.name", "kube-system"), str("k8s.node.name", "node-b"),
+			str("k8s.pod.name", checkout.name), str("ikhnos.cluster.id", clusterID), str("ikhnos.source", "k8s-events")}},
+			ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
+				line(-time.Second, `{"object":{"metadata":{"name":"checkout-0.1","namespace":"payments","uid":"ev-1"},"type":"Warning","reason":"BackOff","message":"Back-off restarting failed container","count":3,"involvedObject":{"kind":"Pod","name":"checkout-0","namespace":"payments"}}}`, "", nil),
+			}}}},
 	}}
 	if _, err := collogs.NewLogsServiceClient(conn).Export(ctx, logs); err != nil {
 		t.Fatalf("the gateway refused the logs: %v", err)

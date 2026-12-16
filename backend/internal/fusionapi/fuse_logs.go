@@ -86,7 +86,7 @@ func (c *Client) systemLogs(ctx context.Context, s Scope, resources []*Resource,
 			}
 		}
 	}
-	sl.Entries, sl.Sources = fairShare(lines, opts.MaxSystemLogs, readEnd(window), more)
+	sl.Entries, sl.Sources = fairShare(lines, opts.MaxSystemLogs, c.readEnd(window), more, true)
 	for _, src := range sl.Sources {
 		sl.Truncated = sl.Truncated || src.More || src.Dropped > 0
 	}
@@ -120,8 +120,8 @@ func noisyPods(lines []LogEntry, full bool) []string {
 }
 
 // readEnd is where a read's lines could end: the window's end, or now when that is still to come.
-func readEnd(w TimeRange) time.Time {
-	if now := time.Now(); w.To.After(now) {
+func (c *Client) readEnd(w TimeRange) time.Time {
+	if now := c.now(); w.To.After(now) {
 		return now
 	}
 	return w.To

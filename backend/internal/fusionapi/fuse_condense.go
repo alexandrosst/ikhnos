@@ -36,7 +36,7 @@ func lineTemplate(line string) string {
 // lineRank is a line's severity for the cap: its own severity, or, when the store has none for it, the level the line
 // itself names (level=error, "level":"warn", a klog E or W prefix, an ERROR or WARN word).
 func lineRank(l LogEntry) int {
-	if l.Severity != "" {
+	if knownSeverity(l.Severity) {
 		return severityRank(l.Severity)
 	}
 	if m := lineLevel.FindStringSubmatch(l.Line); m != nil {
@@ -56,6 +56,15 @@ var (
 	lineLevel = regexp.MustCompile(`(?i)\blevel"?\s*[=:]\s*"?(fatal|panic|crit\w*|error|err|warn\w*)\b|\b(FATAL|PANIC|ERROR|WARN|WARNING)\b`)
 	klogLevel = regexp.MustCompile(`^([FEW])\d{4} \d{2}:\d{2}:\d{2}`)
 )
+
+// knownSeverity says whether a line's severity was given (the store says "unknown" for a line that names none).
+func knownSeverity(sev string) bool {
+	switch strings.ToLower(sev) {
+	case "", "unknown", "unspecified":
+		return false
+	}
+	return true
+}
 
 // severityRank orders severities for the cap: errors first, then warnings, then the rest.
 func severityRank(sev string) int {
@@ -141,10 +150,10 @@ func condense(lines []LogEntry, max int) condensed {
 	return condensed{Entries: es, Dropped: dropped}
 }
 
-// silentSince is when a source that logged regularly stopped, inside the window: the time of its last line, when at least
-// minLinesForSilence lines came at a steady pace and the time from the last of them to the window's end is more than
-// silenceGaps of their usual gaps (and more than a minute). Nil otherwise: a source that logs now and then, or that went on
-// to the end, did not stop.
+// silentSince is when a source that logged regularly stopped, inside the window: the time of its last line. Regularly: at
+// least minLinesForSilence lines over at least a minute, no gap between them a third as long as the quiet that followed,
+// and that quiet more than a minute and more than silenceGaps of their usual (median) gap. Nil otherwise: a source that
+// logs in bursts now and then, logged once in a burst, or went on to the end, did not stop.
 func silentSince(lines []LogEntry, end time.Time) *time.Time {
 	if len(lines) < minLinesForSilence {
 		return nil
@@ -154,17 +163,21 @@ func silentSince(lines []LogEntry, end time.Time) *time.Time {
 		ts[i] = l.Time
 	}
 	slices.SortFunc(ts, func(a, b time.Time) int { return a.Compare(b) })
+	first, last := ts[0], ts[len(ts)-1]
+	quiet := end.Sub(last)
+	if last.Sub(first) < time.Minute || quiet <= time.Minute {
+		return nil
+	}
 	gaps := make([]time.Duration, 0, len(ts)-1)
 	for i := 1; i < len(ts); i++ {
 		gaps = append(gaps, ts[i].Sub(ts[i-1]))
 	}
 	slices.Sort(gaps)
-	usual := gaps[len(gaps)/2]
-	last := ts[len(ts)-1]
-	if quiet := end.Sub(last); quiet > time.Minute && quiet > silenceGaps*max(usual, time.Second) {
-		return &last
+	usual, longest := gaps[len(gaps)/2], gaps[len(gaps)-1]
+	if quiet <= silenceGaps*max(usual, time.Second) || quiet <= 3*longest {
+		return nil
 	}
-	return nil
+	return &last
 }
 
 const (
@@ -192,7 +205,7 @@ type LogSource struct {
 
 // sourceKey is the source a line came from.
 func sourceKey(l LogEntry) LogSource {
-	return LogSource{Cluster: l.Cluster, Node: l.Labels[lblNode] + l.Metadata[lblNode], Namespace: l.Namespace, Pod: l.Pod, Service: l.Service}
+	return LogSource{Cluster: l.Cluster, Node: firstNonEmpty(l.Labels[lblNode], l.Metadata[lblNode]), Namespace: l.Namespace, Pod: l.Pod, Service: l.Service}
 }
 
 // fairShare fits the lines of several sources into one cap. When they fit, every line is kept as it is. When they do not,
@@ -200,7 +213,10 @@ func sourceKey(l LogEntry) LogSource {
 // each source giving first what it ranks first, so that one noisy source cannot take the room of the others. It returns
 // the kept entries (oldest first) and what each source gave, in a stable order. more says, for a source, whether the store
 // had more of its lines than were read.
-func fairShare(lines []LogEntry, max int, end time.Time, more func(LogSource) bool) ([]LogEntry, []LogSource) {
+//
+// collapsing says whether repeats are collapsed when the lines do not fit: not for lines that each sit on their span (the
+// trace's own), whose repeats are different spans' lines.
+func fairShare(lines []LogEntry, max int, end time.Time, more func(LogSource) bool, collapsing bool) ([]LogEntry, []LogSource) {
 	type src struct {
 		key    LogSource
 		lines  []LogEntry
@@ -230,7 +246,11 @@ func fairShare(lines []LogEntry, max int, end time.Time, more func(LogSource) bo
 			s.ranked, s.take = s.lines, len(s.lines)
 			continue
 		}
-		s.ranked = collapse(s.lines)
+		if collapsing {
+			s.ranked = collapse(s.lines)
+		} else {
+			s.ranked = slices.Clone(s.lines)
+		}
 		rankForCap(s.ranked)
 	}
 	for left := max; !fits && left > 0; {

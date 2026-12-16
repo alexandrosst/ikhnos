@@ -137,7 +137,8 @@ func TestATracesDependenciesAreTheServicesItTalksToThatItDoesNotShow(t *testing.
 	for _, d := range fd.Entries {
 		names = append(names, d.Service)
 	}
-	if !slices.Equal(names, []string{"redis-cart", "postgres"}) || !slices.Equal(fd.TracedElsewhere, []string{"frontend"}) {
+	// (and, apart, the DNS checkoutservice was seen asking: infrastructure, never asked whether it sends traces)
+	if !slices.Equal(names, []string{"redis-cart", "postgres", "coredns"}) || !slices.Equal(fd.TracedElsewhere, []string{"frontend"}) {
 		t.Fatalf("dependencies: %v, traced elsewhere %v, warnings %v, searched %v", names, fd.TracedElsewhere, got.Warnings, searched)
 	}
 	// Asked about frontend and postgres, over the half hour around the trace; never about redis-cart, called by cartservice,
@@ -152,6 +153,9 @@ func TestATracesDependenciesAreTheServicesItTalksToThatItDoesNotShow(t *testing.
 	}
 	if pg.Case != DepUntraced || pg.Strength != "weak" || len(pg.Resources) != 1 {
 		t.Errorf("postgres: %+v", pg)
+	}
+	if dns := fd.Entries[2]; dns.Case != DepInfrastructure || dns.Strength != "weak" || len(dns.Via) != 1 || dns.Via[0].Direction != "calls" {
+		t.Errorf("coredns: %+v", dns)
 	}
 	// redis-cart's pod is a resource, marked as a dependency, and was looked up: its context lines were read.
 	var dep *Resource
@@ -190,11 +194,17 @@ func TestATracesDependenciesAreTheServicesItTalksToThatItDoesNotShow(t *testing.
 	if pm == nil || !slices.Equal(pm.Resources, []string{dep.Key}) || pm.SpanTime == nil || !pm.SpanTime.From.Equal(call) {
 		t.Errorf("the dependency's pod measures: %+v", pm)
 	}
+	// (the DNS is infrastructure, with its workload's figures too: whether it had its replicas)
+	if !slices.ContainsFunc(queries, func(q string) bool {
+		return strings.Contains(q, "k8s_deployment_available{") && strings.Contains(q, "coredns")
+	}) {
+		t.Errorf("the DNS's workload was not read: %v", queries)
+	}
 	if !slices.ContainsFunc(got.Measures.Workloads, func(w WorkloadMeasures) bool { return w.Name == "redis-cart" }) {
 		t.Errorf("no workload measures for the dependency: %+v", got.Measures.Workloads)
 	}
 	for _, q := range queries {
-		if strings.Contains(q, "vault") || strings.Contains(q, "legacy") || strings.Contains(q, "coredns") {
+		if strings.Contains(q, "vault") || strings.Contains(q, "legacy") {
 			t.Errorf("a query about what is no dependency: %s", q)
 		}
 	}

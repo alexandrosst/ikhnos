@@ -50,7 +50,7 @@ func TestANoisySourceDoesNotTakeTheRoomOfTheOthers(t *testing.T) {
 	}
 	lines = append(lines, line("quiet", "", "lease renewed", 500), line("quiet", "", "leader elected", 400),
 		line("dns", "error", "SERVFAIL upstream", 300))
-	got, sources := fairShare(lines, 6, at(2000), func(k LogSource) bool { return k.Pod == "noisy" })
+	got, sources := fairShare(lines, 6, at(2000), func(k LogSource) bool { return k.Pod == "noisy" }, true)
 	by := map[string]LogSource{}
 	for _, s := range sources {
 		by[s.Pod] = s
@@ -59,7 +59,7 @@ func TestANoisySourceDoesNotTakeTheRoomOfTheOthers(t *testing.T) {
 		by["noisy"].Dropped != 1000-by["noisy"].Shown*0-sumRepeats(got, "noisy") || !by["noisy"].More || by["quiet"].More {
 		t.Fatalf("kept %d, sources %+v", len(got), sources)
 	}
-	if got2, _ := fairShare(lines[len(lines)-3:], 6, at(2000), nil); len(got2) != 3 || got2[0].Line != "SERVFAIL upstream" {
+	if got2, _ := fairShare(lines[len(lines)-3:], 6, at(2000), nil, true); len(got2) != 3 || got2[0].Line != "SERVFAIL upstream" {
 		t.Fatalf("lines that fit, oldest first: %+v", got2)
 	}
 }
@@ -89,6 +89,24 @@ func TestAStreamThatStopsIsSaid(t *testing.T) {
 	}
 	if s := silentSince(steady[:3], at(5000)); s != nil {
 		t.Fatalf("too few lines to tell: %v", s)
+	}
+	// A burst, then quiet: no pace to have stopped from.
+	var burst []LogEntry
+	for i := 0; i < 20; i++ {
+		burst = append(burst, line("p", "", "x", 100))
+	}
+	if s := silentSince(burst, at(1000)); s != nil {
+		t.Fatalf("one burst: %v", s)
+	}
+	// Bursts every five minutes, and five minutes and a half since the last: not stopped.
+	var periodic []LogEntry
+	for b := 0; b < 3; b++ {
+		for i := 0; i < 5; i++ {
+			periodic = append(periodic, line("p", "", "x", 100+300*b+i))
+		}
+	}
+	if s := silentSince(periodic, at(100+600+4+330)); s != nil {
+		t.Fatalf("bursts: %v", s)
 	}
 }
 

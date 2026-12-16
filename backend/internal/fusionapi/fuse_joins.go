@@ -1,6 +1,10 @@
 package fusionapi
 
-import "slices"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // The joins of a fused read, one method of fuseRun each: what it reads, and where in the answer it puts it (see FuseTrace).
 
@@ -71,16 +75,28 @@ func (r *fuseRun) traceLogs() {
 			r.warn(SignalLogs, err)
 			return
 		}
-		// Newest first: when the trace has more lines than max_logs, those cut are the oldest, not the ones near its end, where a
-		// failing request usually writes what went wrong. They are put back in time order for the answer.
-		lines, truncated, err := r.c.Logs(r.ctx, r.s, LogFilter{TraceID: r.f.TraceID, Services: r.logServices, Severity: r.opts.LogSeverity,
-			Contains: r.opts.LogContains, Backward: true}, r.window, r.opts.MaxLogs)
+		// Newest first, so that what a pod loses to the cap is its oldest lines, not the ones near the trace's end, where a
+		// failing request usually writes what went wrong. They are put back in time order for the answer. A pool larger than max_logs is read, for the cap to be shared between the pods that wrote them when they do not fit;
+		// when a few pods filled it on their own, the others are read again without them.
+		f := LogFilter{TraceID: r.f.TraceID, Services: r.logServices, Severity: r.opts.LogSeverity, Contains: r.opts.LogContains, Backward: true}
+		pool := min(tracePool*r.opts.MaxLogs, lokiMaxEntries)
+		lines, full, err := r.c.Logs(r.ctx, r.s, f, r.window, pool)
+		more := func(LogSource) bool { return full }
+		if noisy := noisyPods(lines, full); err == nil && len(noisy) > 0 {
+			f.notPods = noisy
+			rest, restFull, rerr := r.c.Logs(r.ctx, r.s, f, r.window, pool)
+			if rerr != nil {
+				r.note("logs: the pods %s filled the read; the other pods' lines could not be read without them: %v", strings.Join(noisy, ", "), rerr)
+			} else {
+				lines = append(slices.DeleteFunc(lines, func(l LogEntry) bool { return !slices.Contains(noisy, l.Pod) }), rest...)
+				more = func(k LogSource) bool { return slices.Contains(noisy, k.Pod) || restFull }
+			}
+		}
 		release()
 		if err != nil {
 			r.warn(SignalLogs, err)
 			return
 		}
-		reverseLogs(lines)
 		if narrowed {
 			// The read named the services; a line is kept only if it is from one of the application's resources' own places (a
 			// service of the same name in another namespace or cluster, on the same trace, is not part of what was asked for).
@@ -89,8 +105,18 @@ func (r *fuseRun) traceLogs() {
 			// application= (logs.onFilteredSpans), not dropped.
 			lines = slices.DeleteFunc(lines, func(l LogEntry) bool { return !fromOneOf(l, r.appResources) })
 		}
+		// When they do not fit, each pod gets its turn, its errors and newest lines first: one service that logs a line for
+		// every item of a loop cannot hide the one line another wrote when it failed. Each line sits on its own span, so its
+		// repeats are not collapsed.
+		// (No end: a trace's lines end with it, which is no source going quiet.)
+		lines, sources := fairShare(lines, r.opts.MaxLogs, time.Time{}, more, false)
+		truncated := false
+		for _, src := range sources {
+			truncated = truncated || src.More || src.Dropped > 0
+		}
 		r.apply(func() {
 			r.f.Sources[SignalLogs] = SourceOK
+			r.f.Logs.Sources = sources
 			attachLogs(r.f, lines, truncated)
 			if len(lines) == 0 {
 				// The commonest reason, said so that an empty list is not read as a quiet request.
@@ -99,6 +125,9 @@ func (r *fuseRun) traceLogs() {
 		})
 	})
 }
+
+// tracePool is how many times max_logs the read of the trace's own lines asks for.
+const tracePool = 4
 
 // noTraceLines is the warning of a trace none of whose services wrote a line with its id.
 const noTraceLines = "logs: no line carries this trace's id. Its services may log without their trace context (an " +
@@ -155,7 +184,7 @@ func (r *fuseRun) contextPool() int { return min(4*r.opts.MaxContextLogs, lokiMa
 func (r *fuseRun) setContext(res *Resource, lines []LogEntry, more bool) {
 	c := condense(lines, r.opts.MaxContextLogs)
 	src := &LogSource{Cluster: res.Cluster, Node: res.Node, Namespace: res.Namespace, Pod: res.Pod, Service: res.Service,
-		Read: len(lines), Shown: len(c.Entries), Dropped: c.Dropped, More: more, SilentSince: silentSince(lines, readEnd(r.around()))}
+		Read: len(lines), Shown: len(c.Entries), Dropped: c.Dropped, More: more, SilentSince: silentSince(lines, r.c.readEnd(r.around()))}
 	r.apply(func() { res.Logs, res.LogsTruncated, res.LogsSource = c.Entries, more || c.Dropped > 0, src })
 }
 
@@ -187,11 +216,13 @@ func (r *fuseRun) systemLogs() {
 		if err != nil {
 			r.warn(SourceSystemLogs, err) // (the read of all the nodes failed, or, read one by one, every one of them did)
 		}
-		var kernel []LogEntry
-		var kernelCut bool
-		var kerr error
+		var kernel, units []LogEntry
+		var unitSources []LogSource
+		var kernelCut, unitsCut bool
+		var kerr, uerr error
 		if err == nil && len(sl.Nodes) > 0 { // (no node read: the system namespaces are not the token's, or the trace names none)
 			kernel, kernelCut, kerr = r.kernel(nodesOf)
+			units, unitSources, unitsCut, uerr = r.nodeServices(nodesOf)
 		}
 		r.apply(func() {
 			if err == nil {
@@ -199,12 +230,20 @@ func (r *fuseRun) systemLogs() {
 				if kernel == nil {
 					kernel = []LogEntry{}
 				}
+				if units == nil {
+					units = []LogEntry{}
+				}
 				sl.Kernel, sl.KernelTruncated = kernel, kernelCut
+				sl.NodeServices, sl.NodeServicesTruncated = units, unitsCut
+				sl.Sources = append(sl.Sources, unitSources...)
 				r.f.SystemLogs = sl
 			}
 			r.f.Warnings = append(r.f.Warnings, warns...)
 			if kerr != nil {
 				r.f.Warnings = append(r.f.Warnings, "system_logs: the nodes' kernel lines: "+kerr.Error())
+			}
+			if uerr != nil {
+				r.f.Warnings = append(r.f.Warnings, "system_logs: the nodes' Kubernetes services' lines: "+uerr.Error())
 			}
 		})
 	})
@@ -212,9 +251,38 @@ func (r *fuseRun) systemLogs() {
 
 // kernel reads the kernel's lines of the nodes the resources ran on (at most maxSystemNodes of them, as their system lines).
 func (r *fuseRun) kernel(resources []*Resource) ([]LogEntry, bool, error) {
+	locs := r.journalNodes(resources)
+	if len(locs) == 0 {
+		return nil, false, nil
+	}
+	release, err := acquire(r.ctx, r.sem)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	return r.c.kernelLines(r.ctx, r.s, locs, r.opts, r.around())
+}
+
+// nodeServices reads the lines of the Kubernetes services in the journals of the nodes the resources ran on.
+func (r *fuseRun) nodeServices(resources []*Resource) ([]LogEntry, []LogSource, bool, error) {
+	locs := r.journalNodes(resources)
+	if len(locs) == 0 {
+		return nil, nil, false, nil
+	}
+	release, err := acquire(r.ctx, r.sem)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer release()
+	return r.c.nodeServiceLines(r.ctx, r.s, locs, r.opts, r.around())
+}
+
+// journalNodes are the nodes whose journals are read (at most maxSystemNodes, as their system lines); none for a token
+// limited to namespaces, since a node's journal belongs to none.
+func (r *fuseRun) journalNodes(resources []*Resource) []sysLoc {
 	if len(r.s.Namespaces) > 0 {
 		r.note(kernelNote)
-		return nil, false, nil
+		return nil
 	}
 	var locs []sysLoc
 	for _, res := range resources {
@@ -225,15 +293,7 @@ func (r *fuseRun) kernel(resources []*Resource) ([]LogEntry, bool, error) {
 	if locs = uniqueInOrder(locs); len(locs) > maxSystemNodes {
 		locs = locs[:maxSystemNodes]
 	}
-	if len(locs) == 0 {
-		return nil, false, nil
-	}
-	release, err := acquire(r.ctx, r.sem)
-	if err != nil {
-		return nil, false, err
-	}
-	defer release()
-	return r.c.kernelLines(r.ctx, r.s, locs, r.opts, r.around())
+	return locs
 }
 
 // systemLogsAllowed says whether the system lines were asked for and may be read, recording why not when they may not: the

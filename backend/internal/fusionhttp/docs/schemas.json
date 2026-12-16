@@ -217,6 +217,7 @@
       "note": {"type": "string", "description": "The same in words, and what is uncertain (which of the workload's pods the call reached)."}}},
     "dependency": {"type": "object", "description": "Fused with include=dependencies: set on a resource made of a dependency, a service the trace's services were seen talking to that the trace does not show (one of its pods, or the service by name when its pods are not known). Every join reaches it like any other resource: its context lines, its node's system and kernel lines, the Kubernetes events about it, its metrics and measures. Associated, never proven.", "properties": {
       "of": {"type": "string", "description": "The key of its entry in `dependencies` (d1, d2 ...)."},
+      "case": {"type": "string", "description": "Its entry's case."},
       "via": {"type": "array", "items": {"type": "string"}, "description": "The keys of the trace's resources it is tied to."}}},
     "errors": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Fused: why this resource's own read of a part failed, by part (`metrics`, `contextLogs`), so that it is not taken for a resource with nothing to read. Absent when every read of it went through."}}},
   "K8sEvent": {"type": "object", "description": "One event Kubernetes recorded, as its newest record (a repeating event is recorded again with its count).", "properties": {
@@ -225,6 +226,7 @@
     "count": {"type": "integer"}, "reporter": {"type": "string", "description": "The component that recorded it (kubelet, default-scheduler ...)."},
     "resources": {"type": "array", "items": {"type": "string"}, "description": "The keys of the trace's resources it is about."}}},
   "FusedMeasures": {"type": "object", "description": "Fused with include=measures: the figures the Grafana dashboards show, with their PromQL, for the places the trace ran on. A place is listed with the figures the store had for it; a figure it had for no place is in `missing`.", "properties": {
+    "truncated": {"type": "array", "items": {"type": "string"}, "description": "The measures whose read had more series than it takes: some places may lack some of theirs."},
     "groups": {"type": "array", "items": {"type": "string", "enum": ["pod", "workload", "node", "cluster", "links", "service", "availability"]}, "description": "The groups asked for."},
     "stepSeconds": {"type": "number", "description": "The step of every figure's points."},
     "rateWindow": {"type": "string", "description": "The window of the figures' rates, as Grafana's `$__rate_interval`, such as `120s`."},
@@ -308,13 +310,16 @@
     "logs": {"type": "object", "description": "What became of the trace-linked log lines. The lines of a span are on the span.", "properties": {
       "total": {"type": "integer", "description": "Lines returned: at most max_logs. When the trace has more (truncated), these are its newest lines, in time order."}, "matched": {"type": "integer", "description": "Lines attached to a span."},
       "unmatched": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "Lines that carry the trace id but no span id, or the id of a span the trace does not have."},
-      "truncated": {"type": "boolean", "description": "The trace has more lines than max_logs; the oldest were left out."}, "onFilteredSpans": {"type": "integer", "description": "Lines on spans a span_* filter left out (included in total and matched)."}}},
+      "truncated": {"type": "boolean", "description": "The trace has more lines than max_logs; the oldest were left out."}, "onFilteredSpans": {"type": "integer", "description": "Lines on spans a span_* filter left out (included in total and matched)."},
+      "sources": {"type": "array", "items": {"$ref": "#/components/schemas/LogSource"}, "description": "The pods the lines came from. When they do not fit max_logs, the cap is shared between them in turns, each giving its errors and newest lines first, and pods that filled the read on their own are left out of a second read of the others."}}},
     "systemLogs": {"type": "object", "description": "Fused with system_logs.", "properties": {
       "namespaces": {"type": "array", "items": {"type": "string"}}, "nodes": {"type": "array", "items": {"type": "string"}},
       "entries": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "At most max_system_logs, shared between the sources in turns so that one pod that logs a lot cannot hide the others; when they did not fit, repeats are collapsed (repeats) and errors, warnings and rare lines are kept first."}, "truncated": {"type": "boolean"},
       "sources": {"type": "array", "items": {"$ref": "#/components/schemas/LogSource"}, "description": "Each pod the lines came from, with what it gave and lost."},
       "kernel": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "The kernel's lines in the nodes' journals (the OOM killer's \"Killed process ...\", drivers), oldest first, each the journal entry's MESSAGE. There when the agent reads the nodes' journals (telemetry.systemLogs with journaling); a credential limited to namespaces does not read them."},
-      "kernelTruncated": {"type": "boolean"}}},
+      "kernelTruncated": {"type": "boolean"},
+      "nodeServices": {"type": "array", "items": {"$ref": "#/components/schemas/LogEntry"}, "description": "The lines of the nodes' Kubernetes services in their journals (the kubelet and the container runtime, or the single service of k3s, rke2 or MicroK8s): a pod that cannot start, an image that cannot be pulled, a sandbox not made, an eviction. Each line is the entry's message, its service the unit and its severity the entry's priority; max_system_logs of them, shared between the nodes and units (in `sources`). There when the agent reads the nodes' journals; a credential limited to namespaces does not read them."},
+      "nodeServicesTruncated": {"type": "boolean"}}},
     "k8sEvents": {"type": "object", "description": "Fused with include=k8s_events: the events Kubernetes recorded about the trace's pods, their workloads and nodes, from changes_before before the trace to pad after it, oldest first.", "properties": {
       "entries": {"type": "array", "items": {"$ref": "#/components/schemas/K8sEvent"}}, "truncated": {"type": "boolean", "description": "There were more than max_k8s_events. Those kept are the ones inside the trace's own time first, then warnings, then the newest."},
       "dropped": {"type": "integer", "description": "Events left out by max_k8s_events."},
@@ -349,12 +354,13 @@
     "key": {"type": "string", "description": "d1, d2 ... in the order of the list."},
     "service": {"type": "string"}, "namespace": {"type": "string"}, "cluster": {"type": "string"}, "clusterName": {"type": "string"},
     "kind": {"type": "string", "description": "Deployment, StatefulSet, DaemonSet ..."},
-    "case": {"type": "string", "enum": ["uninstrumented_dependency", "caller", "untraced_dependency"], "description": "How it is tied to the trace: a service of the trace that sent no span was seen calling it (it most probably needed it); it was seen calling the service of a root span (an ingress or gateway with no tracing); an instrumented service was seen calling it and the trace has no span for it (a client library with no tracing, or this request did not call it)."},
+    "case": {"type": "string", "enum": ["intermediary", "uninstrumented_dependency", "caller", "untraced_dependency", "infrastructure"], "description": "How it is tied to the trace: it sits between the two ends of a call that failed or got no span back (the caller was seen calling it and it was seen calling the callee: a proxy, a gateway; see `between`); a service of the trace that sent no span was seen calling it (it most probably needed it); it was seen calling the service of a root span (an ingress or gateway with no tracing); an instrumented service was seen calling it and the trace has no span for it (a client library with no tracing, or this request did not call it); infrastructure the trace's pods depend on without calling it in the trace (the DNS they were seen asking, or their cluster's; a DaemonSet of the system or infrastructure namespaces on a node they ran on, with its pods there), listed after the others with a bound of its own (6)."},
     "strength": {"type": "string", "enum": ["medium", "weak"], "description": "The same as `case`, as how strongly it ties it to the trace."},
     "via": {"type": "array", "items": {"type": "object", "properties": {
       "resource": {"type": "string", "description": "The key of the trace's resource."},
-      "direction": {"type": "string", "enum": ["calls", "calledBy"], "description": "calls: the resource was seen calling it; calledBy: it was seen calling the resource."},
+      "direction": {"type": "string", "enum": ["calls", "calledBy", "sameNode"], "description": "calls: the resource was seen calling it; calledBy: it was seen calling the resource; sameNode: it runs on the node the resource ran on."},
       "protocol": {"type": "string"}, "port": {"type": "integer"}}}},
+    "between": {"type": "array", "description": "For an intermediary: the failed or unanswered calls it sits in.", "items": {"type": "object", "properties": {"caller": {"type": "string", "description": "The key of the calling resource."}, "callee": {"type": "string", "description": "The key of the resource the call went to."}}}},
     "resources": {"type": "array", "items": {"type": "string"}, "description": "The keys of the resources made of it, which every join reached: its pods in the window (at most 3), or the service by name when they are not known."}}},
   "TraceSummary": {"type": "object", "properties": {"traceId": {"type": "string"}, "rootService": {"type": "string"}, "rootName": {"type": "string"},
     "start": {"type": "string", "format": "date-time"}, "durationMs": {"type": "number"}, "services": {"type": "array", "items": {"type": "string"}}, "matchedSpans": {"type": "integer"}}},

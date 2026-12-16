@@ -141,6 +141,9 @@ func (f LogFilter) pipeline(s Scope, q string) (string, error) {
 	if f.lineHas != "" {
 		q += " |= " + quote(f.lineHas)
 	}
+	if f.lineMatches != "" {
+		q += " |~ " + quote(f.lineMatches)
+	}
 	if f.Node != "" {
 		if err := checkValue("node", f.Node); err != nil {
 			return "", err

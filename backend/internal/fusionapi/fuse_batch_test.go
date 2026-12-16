@@ -521,7 +521,7 @@ func systemLogsOneByOne(t *testing.T, c *Client, s Scope, locs []sysLoc, opts Fu
 	if len(all) > pool {
 		all, full = all[:pool], true
 	}
-	sl.Entries, sl.Sources = fairShare(all, opts.MaxSystemLogs, readEnd(rangeAll), func(LogSource) bool { return full })
+	sl.Entries, sl.Sources = fairShare(all, opts.MaxSystemLogs, (&Client{}).readEnd(rangeAll), func(LogSource) bool { return full }, true)
 	for _, src := range sl.Sources {
 		sl.Truncated = sl.Truncated || src.More || src.Dropped > 0
 	}
@@ -981,7 +981,8 @@ func TestAFusedReadOfEverythingAsksEachStoreForEachPartOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked, _ := ps.reads()
-	if len(ls.asked()) != 4 || len(asked) != 1 {
+	// (the trace's lines, the context lines, the system lines, and the nodes' journal: the kernel's and the Kubernetes services')
+	if len(ls.asked()) != 5 || len(asked) != 1 {
 		t.Fatalf("Loki was asked %d times, Prometheus %d: %v %v", len(ls.asked()), len(asked), ls.asked(), asked)
 	}
 	for _, k := range []string{SignalLogs, SourceContextLogs, SourceSystemLogs, SignalMetrics, SourceTopology, SourceChanges} {

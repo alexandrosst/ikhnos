@@ -35,6 +35,10 @@ type TopologyHistory interface {
 
 // How a dependency is tied to the trace (TraceDependency.Case), strongest first.
 const (
+	// DepIntermediary: a call of the trace failed or got no span back, and its caller was seen calling it and it was seen
+	// calling the service the call went to: it sits between the two (a proxy, a gateway, a load balancer that runs as a
+	// service), and the error may be its own.
+	DepIntermediary = "intermediary"
 	// DepUninstrumented: a service of the trace that sent no span (inferred from the calls to it) was seen calling it. It
 	// most probably needed it for the request; nothing of that service shows whether it did.
 	DepUninstrumented = "uninstrumented_dependency"
@@ -46,12 +50,24 @@ const (
 	DepUntraced = "untraced_dependency"
 )
 
+// DepInfrastructure: a service of the system namespaces the trace's pods depend on without calling it in the trace: the
+// DNS they were seen asking (or their cluster's), and the node agents (network, proxy, storage: a DaemonSet) on the nodes
+// they ran on. Listed apart from the others, with their own bound, since nothing of the trace would ever name them.
+const DepInfrastructure = "infrastructure"
+
 // depStrength is how strongly each case ties a dependency to the trace, in words.
-var depStrength = map[string]string{DepUninstrumented: "medium", DepCaller: "medium", DepUntraced: "weak"}
+var depStrength = map[string]string{DepIntermediary: "medium", DepUninstrumented: "medium", DepCaller: "medium", DepUntraced: "weak",
+	DepInfrastructure: "weak"}
+
+// infraNamespaces are namespaces whose services are the clusters' own machinery, besides the system namespaces asked for:
+// those the common network, ingress, mesh and storage add-ons install into.
+var infraNamespaces = []string{"kube-system", "kube-flannel", "calico-system", "tigera-operator", "cilium", "cilium-system",
+	"istio-system", "linkerd", "metallb-system", "longhorn-system", "openebs", "kube-ovn"}
 
 // The bounds of the dependencies of one read.
 const (
 	maxDeps         = 8  // joined (the strongest ties first); Omitted counts the rest
+	maxInfra        = 6  // infrastructure joined, on top of those
 	maxDepPods      = 3  // pods of one of them made resources
 	maxTraceChecks  = 16 // services asked at most whether they send traces of their own (as many as fill the list)
 	depTraceIsFresh = 10 * time.Minute
@@ -65,7 +81,8 @@ type FusedDependencies struct {
 	// one of the trace's time could not be had (the trace is recent, or the server keeps no history).
 	TopologyAt time.Time `json:"topologyAt"`
 	AsOfNow    bool      `json:"asOfNow,omitempty"`
-	// Entries are the dependencies, the strongest ties first. Omitted counts those past the most that are joined (8).
+	// Entries are the dependencies, the strongest ties first, then the infrastructure. Omitted counts those past the most
+	// that are joined (8, and 6 of the infrastructure).
 	Entries []TraceDependency `json:"entries"`
 	Omitted int               `json:"omitted,omitempty"`
 	// TracedElsewhere names the services left out because they send traces of their own (an instrumented service the
@@ -82,46 +99,98 @@ type TraceDependency struct {
 	Cluster     string `json:"cluster,omitempty"`
 	ClusterName string `json:"clusterName,omitempty"`
 	Kind        string `json:"kind,omitempty"` // Deployment, StatefulSet ...
-	// Case is how it is tied to the trace (uninstrumented_dependency, caller, untraced_dependency), and Strength the same as
-	// medium or weak. Associated, never proven: the topology says the services talk, not that this request did.
+	// Case is how it is tied to the trace (intermediary, uninstrumented_dependency, caller, untraced_dependency,
+	// infrastructure), and Strength the same as medium or weak. Associated, never proven: the topology says the services
+	// talk, not that this request did.
 	Case     string `json:"case"`
 	Strength string `json:"strength"`
 	// Via are the trace's resources it is tied to, and how the topology saw them talk.
 	Via []TraceDependencyEdge `json:"via"`
+	// Between are, for an intermediary, the failed or unanswered calls it sits in: the caller's resource and the callee's.
+	Between []TraceDependencyHop `json:"between,omitempty"`
 	// Resources are the keys of the resources made of it (its pods, or the service by name when they are not known), which
 	// every join reached.
 	Resources []string `json:"resources"`
 }
 
+// TraceDependencyHop is a call an intermediary sits in.
+type TraceDependencyHop struct {
+	Caller string `json:"caller"` // the key of the calling resource
+	Callee string `json:"callee"` // the key of the resource the call went to
+}
+
 // TraceDependencyEdge is how the topology saw a resource of the trace and a dependency talk.
 type TraceDependencyEdge struct {
-	Resource  string `json:"resource"`  // the key of the trace's resource
-	Direction string `json:"direction"` // calls (the resource called it) or calledBy (it called the resource)
+	Resource string `json:"resource"` // the key of the trace's resource
+	// Direction is calls (the resource called it), calledBy (it called the resource), or, for infrastructure, sameNode (it
+	// runs on the node the resource ran on).
+	Direction string `json:"direction"`
 	Protocol  string `json:"protocol,omitempty"`
 	Port      int    `json:"port,omitempty"`
 }
 
 // ResourceDependency marks a resource made of a dependency (Resource.Dependency).
 type ResourceDependency struct {
-	Of  string   `json:"of"`  // the key of the entry in dependencies
-	Via []string `json:"via"` // the keys of the trace's resources it is tied to
+	Of   string   `json:"of"`   // the key of the entry in dependencies
+	Case string   `json:"case"` // its case
+	Via  []string `json:"via"`  // the keys of the trace's resources it is tied to
 }
 
 // depCandidate is a dependency being worked out.
 type depCandidate struct {
-	sv  *TopoService
-	cas string
-	via []TraceDependencyEdge
+	sv      *TopoService
+	cas     string
+	via     []TraceDependencyEdge
+	between []TraceDependencyHop
+	// nodes, for infrastructure on the trace's nodes, are those nodes' names: only its pods there are joined.
+	nodes []string
 }
 
 func caseRank(c string) int {
 	switch c {
-	case DepUninstrumented:
+	case DepIntermediary:
 		return 0
-	case DepCaller:
+	case DepUninstrumented:
 		return 1
+	case DepCaller:
+		return 2
+	case DepUntraced:
+		return 3
 	}
-	return 2
+	return 4
+}
+
+// failedCalls are the trace's calls that failed or got no span back, as the caller's resource and the callee's: a client
+// (or producer) span in error, or answered by a span in error, with the resources of the spans that answered it, and one no
+// span answered with the resources inferred for its callee (Span.Callees).
+func failedCalls(tr *Trace) []TraceDependencyHop {
+	children := map[string][]*Span{}
+	for _, sp := range tr.Spans {
+		children[sp.ParentSpanID] = append(children[sp.ParentSpanID], sp)
+	}
+	var out []TraceDependencyHop
+	for _, sp := range tr.Spans {
+		if sp.Kind != "client" && sp.Kind != "producer" {
+			continue
+		}
+		failed := sp.Status == "error" || len(children[sp.SpanID]) == 0
+		var to []string
+		for _, ch := range children[sp.SpanID] {
+			if ch.Resource != sp.Resource {
+				to = append(to, ch.Resource)
+				failed = failed || ch.Status == "error"
+			}
+		}
+		if !failed {
+			continue
+		}
+		for _, k := range uniqueInOrder(append(to, sp.Callees...)) {
+			if h := (TraceDependencyHop{Caller: sp.Resource, Callee: k}); !slices.Contains(out, h) {
+				out = append(out, h)
+			}
+		}
+	}
+	return out
 }
 
 // dependencyTopology is the topology the dependencies are read from: as recorded at the trace's time when the server keeps
@@ -205,7 +274,34 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 			}
 		}
 	}
-	if len(byID) == 0 {
+	// What sits between the two ends of a call that failed or got no span back: a service the caller was seen calling that
+	// was seen calling the callee.
+	keyed := map[string]*Resource{}
+	for _, r := range tr.Resources {
+		keyed[r.Key] = r
+	}
+	for _, h := range failedCalls(tr) {
+		from, to := svOf[keyed[h.Caller]], svOf[keyed[h.Callee]]
+		if from == nil || to == nil || from.ID == to.ID {
+			continue
+		}
+		for _, li := range ix.linksOf[from.ID] {
+			l := ix.v.Links[li]
+			if !serviceLink(l) || l.From != from.ID || l.To == to.ID || l.To == from.ID {
+				continue
+			}
+			x := l.To
+			if !slices.ContainsFunc(ix.linksOf[x], func(j int) bool { m := ix.v.Links[j]; return serviceLink(m) && m.From == x && m.To == to.ID }) {
+				continue
+			}
+			add(ix.byID[x], DepIntermediary, TraceDependencyEdge{Resource: h.Caller, Direction: "calls", Protocol: l.Protocol, Port: l.Port})
+			if cd := byID[x]; cd != nil && !slices.Contains(cd.between, h) {
+				cd.between = append(cd.between, h)
+			}
+		}
+	}
+	infra := slices.DeleteFunc(c.infrastructure(s, tr, opts, ix, inTrace, named), func(cd *depCandidate) bool { return byID[cd.sv.ID] != nil })
+	if len(byID) == 0 && len(infra) == 0 {
 		return fd, nil
 	}
 	cands := make([]*depCandidate, 0, len(byID))
@@ -219,6 +315,11 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 	})
 	var warns []string
 	cands, fd.Omitted, fd.TracedElsewhere, warns = c.pickDependencies(ctx, s, tr, cands)
+	if len(infra) > maxInfra {
+		fd.Omitted += len(infra) - maxInfra
+		infra = infra[:maxInfra]
+	}
+	cands = append(cands, infra...)
 	// Their pods.
 	var callees []*callee
 	for _, cd := range cands {
@@ -231,13 +332,23 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 		var d TraceDependency
 		d.Key = "d" + strconv.Itoa(i+1)
 		d.Service, d.Namespace, d.Cluster, d.Kind = cd.sv.Name, cd.sv.Namespace, cd.sv.Cluster, cd.sv.Kind
-		d.Case, d.Strength, d.Via = cd.cas, depStrength[cd.cas], cd.via
+		d.Case, d.Strength, d.Via, d.Between = cd.cas, depStrength[cd.cas], cd.via, cd.between
 		var vias []string
 		for _, e := range cd.via {
 			vias = append(vias, e.Resource)
 		}
 		vias = uniqueInOrder(vias)
 		pods := seen[callees[i].key()]
+		if len(cd.nodes) > 0 {
+			// A node agent: its pods on the trace's nodes, and none of the others.
+			pods = slices.DeleteFunc(slices.Clone(pods), func(p podSeen) bool { return !slices.Contains(cd.nodes, p.node) })
+			if len(pods) == 0 {
+				warns = append(warns, fmt.Sprintf("dependencies: the pods of %s/%s on the trace's nodes are not known, so it is listed and not joined", d.Namespace, d.Service))
+				d.Resources = []string{}
+				fd.Entries = append(fd.Entries, d)
+				continue
+			}
+		}
 		if len(pods) > maxDepPods {
 			pods = pods[:maxDepPods]
 		}
@@ -257,13 +368,130 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 				attrs[attrNode] = p.node
 			}
 			r := &Resource{Key: "r" + strconv.Itoa(n), Service: d.Service, Namespace: d.Namespace, Pod: p.pod, Node: p.node,
-				Cluster: d.Cluster, Attributes: attrs, Dependency: &ResourceDependency{Of: d.Key, Via: vias}}
+				Cluster: d.Cluster, Attributes: attrs, Dependency: &ResourceDependency{Of: d.Key, Case: d.Case, Via: vias}}
 			tr.Resources = append(tr.Resources, r)
 			d.Resources = append(d.Resources, r.Key)
 		}
 		fd.Entries = append(fd.Entries, d)
 	}
 	return fd, warns
+}
+
+// serviceLink is a link between two services that is neither gone quiet nor the machinery's.
+func serviceLink(l TopoLink) bool {
+	return !l.Stale && l.Noise == "" && l.FromKind == "service" && l.ToKind == "service"
+}
+
+// infrastructure are the system services the trace's pods depend on without calling them in the trace (DepInfrastructure):
+// the DNS services they were seen asking (or, when none was seen, those of their clusters), and the DaemonSets of the system
+// and infrastructure namespaces on the nodes they ran on. In a stable order: the DNS first, then by name.
+func (c *Client) infrastructure(s Scope, tr *Trace, opts FuseOptions, ix *topoIndex, inTrace map[string]bool, named map[[3]string]bool) []*depCandidate {
+	ns := uniqueInOrder(append(slices.Clone(opts.SystemNamespaces), infraNamespaces...))
+	clusters := map[string]bool{}
+	nodeIDs := map[string][]string{} // node id (or name, for a node the topology does not know) -> the trace's resources on it
+	nodeName := map[string]string{}  // node id -> name
+	var own []*Resource
+	for _, r := range tr.Resources {
+		if r.Dependency != nil {
+			continue
+		}
+		own = append(own, r)
+		if r.Cluster != "" {
+			clusters[r.Cluster] = true
+		}
+		if r.Node == "" {
+			continue
+		}
+		for _, n := range ix.v.Nodes {
+			if n.Name == r.Node && (r.Cluster == "" || n.Cluster == r.Cluster) {
+				nodeIDs[n.ID] = append(nodeIDs[n.ID], r.Key)
+				nodeName[n.ID] = n.Name
+			}
+		}
+		nodeIDs[r.Node] = append(nodeIDs[r.Node], r.Key)
+		nodeName[r.Node] = r.Node
+	}
+	inCluster := func(sv *TopoService) bool { return len(clusters) == 0 || clusters[sv.Cluster] }
+	ok := func(sv *TopoService) bool {
+		return sv != nil && !inTrace[sv.ID] && !named[[3]string{sv.Name, sv.Namespace, sv.Cluster}] && s.serviceVisible(sv) &&
+			slices.Contains(ns, sv.Namespace) && inCluster(sv)
+	}
+	byID := map[string]*depCandidate{}
+	var dns, agents []*depCandidate
+	edge := func(cd *depCandidate, e TraceDependencyEdge) {
+		if !slices.Contains(cd.via, e) {
+			cd.via = append(cd.via, e)
+		}
+	}
+	// The DNS the trace's services were seen asking.
+	for _, r := range own {
+		sv, _ := ix.matchService(r)
+		if sv == nil {
+			continue
+		}
+		for _, li := range ix.linksOf[sv.ID] {
+			l := ix.v.Links[li]
+			if l.Noise != "dns" || l.From != sv.ID || l.ToKind != "service" || l.Stale {
+				continue
+			}
+			to := ix.byID[l.To]
+			if !ok(to) {
+				continue
+			}
+			cd := byID[to.ID]
+			if cd == nil {
+				cd = &depCandidate{sv: to, cas: DepInfrastructure}
+				byID[to.ID] = cd
+				dns = append(dns, cd)
+			}
+			edge(cd, TraceDependencyEdge{Resource: r.Key, Direction: "calls", Protocol: l.Protocol, Port: l.Port})
+		}
+	}
+	for i := range ix.v.Services {
+		sv := &ix.v.Services[i]
+		if !ok(sv) || byID[sv.ID] != nil {
+			continue
+		}
+		switch {
+		case len(dns) == 0 && clusterDNS.MatchString(sv.Name):
+			// No query was seen (the topology leaves DNS out below some tiers): the clusters' DNS, tied to their resources.
+			cd := &depCandidate{sv: sv, cas: DepInfrastructure}
+			for _, r := range own {
+				if r.Cluster == sv.Cluster || r.Cluster == "" {
+					edge(cd, TraceDependencyEdge{Resource: r.Key, Direction: "calls"})
+				}
+			}
+			if len(cd.via) > 0 {
+				byID[sv.ID] = cd
+				agents = append([]*depCandidate{cd}, agents...)
+			}
+		case sv.Kind == "DaemonSet":
+			cd := &depCandidate{sv: sv, cas: DepInfrastructure}
+			for _, id := range sv.NodeIDs {
+				for _, k := range nodeIDs[id] {
+					edge(cd, TraceDependencyEdge{Resource: k, Direction: "sameNode"})
+				}
+				if len(nodeIDs[id]) > 0 && !slices.Contains(cd.nodes, nodeName[id]) {
+					cd.nodes = append(cd.nodes, nodeName[id])
+				}
+			}
+			if len(cd.nodes) > 0 {
+				byID[sv.ID] = cd
+				agents = append(agents, cd)
+			}
+		}
+	}
+	slices.SortStableFunc(agents, func(a, b *depCandidate) int {
+		da, db := clusterDNS.MatchString(a.sv.Name), clusterDNS.MatchString(b.sv.Name)
+		if da != db {
+			if da {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.sv.Namespace+"/"+a.sv.Name+"/"+a.sv.Cluster, b.sv.Namespace+"/"+b.sv.Name+"/"+b.sv.Cluster)
+	})
+	return append(dns, agents...)
 }
 
 // pickDependencies takes the first maxDeps of the candidates, in their order, that are gaps: a caller or an untraced

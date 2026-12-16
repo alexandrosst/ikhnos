@@ -50,10 +50,14 @@ type FusedLogs struct {
 	Matched int `json:"matched"` // lines attached to a span
 	// Unmatched carries a trace id but no span id, or the id of a span this read does not have.
 	Unmatched []LogEntry `json:"unmatched,omitempty"`
-	// Truncated says the trace has more lines than were returned; the oldest are the ones left out.
+	// Truncated says the trace has more lines than were returned: max_logs is shared between the pods that wrote them, each
+	// giving its errors and newest lines first (Sources says which lost how many).
 	Truncated bool `json:"truncated,omitempty"`
 	// OnFilteredSpans counts lines that sit on spans span_* filters left out of the answer (they are in Total and Matched).
 	OnFilteredSpans int `json:"onFilteredSpans,omitempty"`
+	// Sources are the pods the lines came from, each with what it gave (read, shown, dropped, more). When the lines do not
+	// fit max_logs, the cap is shared between them in turns, each giving its errors and newest lines first.
+	Sources []LogSource `json:"sources,omitempty"`
 }
 
 // SystemLogs are the lines of the system namespaces on the nodes a trace ran on.
@@ -71,6 +75,12 @@ type SystemLogs struct {
 	// more.
 	Kernel          []LogEntry `json:"kernel"`
 	KernelTruncated bool       `json:"kernelTruncated,omitempty"`
+	// NodeServices are the lines of the nodes' Kubernetes services in their journals (the kubelet and the container runtime,
+	// or the one service of k3s, rke2 or MicroK8s): a pod that cannot start, an image that cannot be pulled, an eviction.
+	// Oldest first, max_system_logs of them shared between the nodes and units (their sources are in Sources, with the unit
+	// as service); there with the kernel's lines, when the agent reads the nodes' journals.
+	NodeServices          []LogEntry `json:"nodeServices"`
+	NodeServicesTruncated bool       `json:"nodeServicesTruncated,omitempty"`
 }
 
 // Fused is a trace with the logs and metrics saved around it: each span carries the log lines written under its id,
