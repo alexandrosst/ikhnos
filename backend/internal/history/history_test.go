@@ -184,6 +184,12 @@ func TestObservedDependenciesAppearAndGoQuiet(t *testing.T) {
 	if kinds(NewDiffer().Diff(&b, c, t0)) != "dependency-quiet" {
 		t.Fatal("quiet")
 	}
+	// Dated when its traffic was last seen, with when it was noticed.
+	stale.LastSeen = t0.Add(-12 * time.Minute).Format(time.RFC3339)
+	if evs := NewDiffer().Diff(&b, topo(cs, nil, ss, stale), t0); len(evs) != 1 || !evs[0].At.Equal(t0.Add(-12*time.Minute)) ||
+		!strings.Contains(evs[0].Detail, "(12m0s later)") {
+		t.Fatalf("quiet, dated: %+v", evs)
+	}
 	// noise and declared-only links are not news
 	noisy := dep
 	noisy.Noise = "dns"

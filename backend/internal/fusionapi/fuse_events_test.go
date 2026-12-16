@@ -106,7 +106,7 @@ func TestAFusedReadCarriesTheKubernetesEventsAndTheKernelLinesOfWhereTheTraceRan
 	}
 	var asked string
 	for _, q := range lk.queries {
-		if strings.Contains(q, "k8s-events") {
+		if strings.Contains(q, `ikhnos_source="k8s-events"`) {
 			asked = q
 		}
 	}
@@ -134,7 +134,7 @@ func TestAFusedReadCarriesTheKubernetesEventsAndTheKernelLinesOfWhereTheTraceRan
 	if got.SystemLogs != nil && len(got.SystemLogs.Kernel) != 0 || !slices.Contains(got.Warnings, kernelNote) {
 		t.Errorf("a namespace token's kernel lines: %+v, warnings %v", got.SystemLogs, got.Warnings)
 	}
-	if slices.ContainsFunc(lk.queries, func(q string) bool { return strings.Contains(q, "journald") }) {
+	if slices.ContainsFunc(lk.queries, func(q string) bool { return strings.Contains(q, `ikhnos_source="journald"`) }) {
 		t.Errorf("the journal was read for a namespace token: %v", lk.queries)
 	}
 }

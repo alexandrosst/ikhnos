@@ -62,6 +62,10 @@ type SystemLogs struct {
 	Nodes      []string   `json:"nodes"`
 	Entries    []LogEntry `json:"entries"`
 	Truncated  bool       `json:"truncated,omitempty"`
+	// Sources are the pods (and journals) the lines came from, each with what it gave: the lines read of it, the entries
+	// shown, the lines the cap left out, whether there were more further back, and when it stopped logging. The cap is
+	// shared between them, so one that logs a lot cannot hide the others.
+	Sources []LogSource `json:"sources"`
 	// Kernel are the kernel's lines in the nodes' journals (the OOM killer, drivers), oldest first, max_system_logs of them:
 	// there when the agent reads the nodes' journals (telemetry.systemLogs with journaling). KernelTruncated says there were
 	// more.
@@ -111,6 +115,10 @@ type Fused struct {
 	// Measures are the dashboards' figures for the pods, workloads, nodes and clusters the trace ran on and the links between
 	// its clusters (include=measures).
 	Measures *FusedMeasures `json:"measures,omitempty"`
+	// Coverage says, for each part that was asked for, what its contents mean: complete (read in full), nothing_found (read
+	// in full, and empty: nothing happened as far as the store knows), cut (a cap or the read's size left some out), stopped
+	// (a source stopped reporting inside the window), or, for a part that was not read, its Sources status.
+	Coverage map[string]string `json:"coverage,omitempty"`
 	// Context names the organisation, the clusters and the applications the trace is part of, where ikhnos knows them.
 	Context  *FusedContext `json:"context,omitempty"`
 	Warnings []string      `json:"warnings,omitempty"`
@@ -279,6 +287,7 @@ func (c *Client) FuseTrace(ctx context.Context, s Scope, id string, opts FuseOpt
 	}
 	run.failureWarnings()
 	f := run.f
+	coverage(f)
 	// A span is cut with at least one step either side: the samples of a long trace are a step apart, and a span shorter than
 	// that, widened by span_pad alone, would often fall between two of them and get none of the points that cover its time.
 	cuts := spanCuts{metrics: opts.Metrics, queries: len(opts.PromQL) > 0 && opts.PromQLSpans,

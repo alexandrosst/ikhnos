@@ -63,7 +63,7 @@ func (c *Client) fuseIkhnos(ctx context.Context, s Scope, f *Fused, looked []*Re
 		}
 	}
 	clusters = uniqueInOrder(clusters)
-	touched := touchedBy(ix, about, only)
+	touched := touchedBy(ix, about, only, opts.SystemNamespaces)
 	ids := touched.ids()
 	if len(ids) == 0 {
 		return // nothing of the trace is known to have events

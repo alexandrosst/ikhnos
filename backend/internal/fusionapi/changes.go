@@ -1,6 +1,8 @@
 package fusionapi
 
 import (
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -13,12 +15,23 @@ type touched struct {
 	nodes    map[string]*Resource // node id, and node name for a node the topology does not know
 	clusters map[string]bool
 	ns       map[string]string // service id -> namespace
+	// system are the system namespaces' services the trace depends on without calling them (id -> namespace): those on the
+	// nodes its pods ran on, and the cluster DNS of its clusters. Their changes (scaled, fewer ready, restarts) are the
+	// trace's too, though they are about none of its resources.
+	system map[string]string
 }
+
+// clusterDNS is the name of a cluster's DNS service.
+var clusterDNS = regexp.MustCompile(`(?i)^(core-?dns|kube-dns|rke2-coredns.*|coredns-.*)$`)
 
 // touchedBy is what the resources are about; only is the application the read is narrowed to ("" for none), whose events are
 // then the only application events kept (the others' services may be on the resources too).
-func touchedBy(ix *topoIndex, resources []*Resource, only string) touched {
-	t := touched{map[string]*Resource{}, map[string]*Resource{}, map[string]*Resource{}, map[string]*Resource{}, map[string]bool{}, map[string]string{}}
+//
+// systemNS are the system namespaces (system_namespaces), whose services on the trace's nodes, and whose cluster DNS, are
+// touched too.
+func touchedBy(ix *topoIndex, resources []*Resource, only string, systemNS []string) touched {
+	t := touched{map[string]*Resource{}, map[string]*Resource{}, map[string]*Resource{}, map[string]*Resource{}, map[string]bool{},
+		map[string]string{}, map[string]string{}}
 	var v *TopologyView
 	if ix != nil {
 		v = ix.v
@@ -47,6 +60,15 @@ func touchedBy(ix *topoIndex, resources []*Resource, only string) touched {
 		}
 	}
 	if v != nil {
+		for _, sv := range v.Services {
+			if !slices.Contains(systemNS, sv.Namespace) || !t.clusters[sv.Cluster] || t.services[sv.ID] != nil {
+				continue
+			}
+			onNode := slices.ContainsFunc(sv.NodeIDs, func(id string) bool { return t.nodes[id] != nil })
+			if onNode || clusterDNS.MatchString(sv.Name) {
+				t.system[sv.ID] = sv.Namespace
+			}
+		}
 		for _, l := range v.Links {
 			if l.Noise != "" || l.ID == "" {
 				continue
@@ -68,6 +90,9 @@ func (t touched) ids() []string {
 		for id := range m {
 			out = append(out, id)
 		}
+	}
+	for id := range t.system {
+		out = append(out, id)
 	}
 	for c := range t.clusters {
 		out = append(out, c)
@@ -95,7 +120,12 @@ func relevantChanges(evs []ChangeEvent, ix *topoIndex, s Scope, t touched) []Cha
 		case "service":
 			r, ok := t.services[e.TargetID]
 			if !ok {
-				continue
+				ns, sys := t.system[e.TargetID]
+				if !sys {
+					continue
+				}
+				e.Namespace = ns // (about none of the trace's resources: a system service it depends on)
+				break
 			}
 			e.Namespace, e.Resource = t.ns[e.TargetID], r.Key
 		case "dependency":

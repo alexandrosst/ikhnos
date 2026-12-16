@@ -9,6 +9,7 @@ package fusionapi
 // are in the node's journal (telemetry.systemLogs with journaling), and the system lines of a fused read carry them.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -43,11 +44,82 @@ type K8sEvent struct {
 	Resources []string `json:"resources"`
 }
 
-// K8sEvents are the events of a fused read, oldest first: the newest max_k8s_events of them when there were more (Truncated).
+// K8sEvents are the events of a fused read, oldest first. When there were more than max_k8s_events, those kept are the
+// ones inside the trace's own time first, then warnings before normal events, then the newest (Truncated, with how many
+// were left out in Dropped).
 type K8sEvents struct {
 	Entries   []K8sEvent `json:"entries"`
 	Truncated bool       `json:"truncated,omitempty"`
+	Dropped   int        `json:"dropped,omitempty"`
+	// Scope is what was looked at, so that no events can be told from events not read.
+	Scope EventScope `json:"scope"`
 }
+
+// EventScope is what the events were read for: the time, and the places (the namespaces of the trace's pods and
+// workloads, its nodes, its clusters). ReadFrom is set when the store had more records than the read could take: the
+// events before it were not read.
+type EventScope struct {
+	From       time.Time  `json:"from"`
+	To         time.Time  `json:"to"`
+	Namespaces []string   `json:"namespaces"`
+	Nodes      []string   `json:"nodes"`
+	Clusters   []string   `json:"clusters"`
+	ReadFrom   *time.Time `json:"readFrom,omitempty"`
+}
+
+// eventScope is the places the events of the resources are read for.
+func eventScope(resources []*Resource, w TimeRange) EventScope {
+	sc := EventScope{From: w.From, To: w.To, Namespaces: []string{}, Nodes: []string{}, Clusters: []string{}}
+	for _, r := range resources {
+		if r.Namespace != "" {
+			sc.Namespaces = append(sc.Namespaces, r.Namespace)
+		}
+		if r.Node != "" {
+			sc.Nodes = append(sc.Nodes, r.Node)
+		}
+		if r.Cluster != "" {
+			sc.Clusters = append(sc.Clusters, r.Cluster)
+		}
+	}
+	for _, l := range []*[]string{&sc.Namespaces, &sc.Nodes, &sc.Clusters} {
+		slices.Sort(*l)
+		*l = slices.Compact(*l)
+	}
+	return sc
+}
+
+// keepEvents keeps at most max of the events (newest first, as read): those inside the trace's own time [from, to] first,
+// then warnings, then the newest. They are returned oldest first, with how many were left out.
+func keepEvents(es []K8sEvent, max int, from, to time.Time) ([]K8sEvent, int) {
+	dropped := 0
+	if len(es) > max {
+		in := func(e K8sEvent) int {
+			if !e.Time.Before(from) && !e.Time.After(to) {
+				return 1
+			}
+			return 0
+		}
+		warn := func(e K8sEvent) int {
+			if e.Type == "Warning" {
+				return 1
+			}
+			return 0
+		}
+		es = slices.Clone(es)
+		slices.SortStableFunc(es, func(a, b K8sEvent) int {
+			return cmp.Or(cmp.Compare(in(b), in(a)), cmp.Compare(warn(b), warn(a)), b.Time.Compare(a.Time))
+		})
+		dropped = len(es) - max
+		es = es[:max]
+	}
+	slices.SortStableFunc(es, func(a, b K8sEvent) int { return a.Time.Compare(b.Time) })
+	return es, dropped
+}
+
+// eventsPool is how many times max_k8s_events a read of the events asks for: events repeat (Kubernetes records one again,
+// with its count, each time it recurs, and only the newest record of each is kept), and the cap is spent on the events
+// that matter most among all of them.
+const eventsPool = 5
 
 // eventPlaces are what the events are read for: the looked-up resources' pods, nodes and workloads (and a Deployment's
 // ReplicaSet), each name under the label the agent puts it on an event's resource.
@@ -97,7 +169,12 @@ func (r *fuseRun) k8sEvents() {
 		return
 	}
 	r.setSource(SourceK8sEvents, SourceOK)
-	ev := &K8sEvents{Entries: []K8sEvent{}}
+	// From changes_before before the trace (an OOM kill or an eviction comes before the failures it causes) to pad after it.
+	w := r.window
+	if before := r.f.Start.Add(-r.opts.ChangesBefore); before.Before(w.From) {
+		w.From = before
+	}
+	ev := &K8sEvents{Entries: []K8sEvent{}, Scope: eventScope(r.looked, w)}
 	r.apply(func() { r.f.K8sEvents = ev })
 	conds, err := eventPlaces(r.looked)
 	if err != nil {
@@ -112,31 +189,27 @@ func (r *fuseRun) k8sEvents() {
 	if cl := clustersOf(r.looked); len(cl) == 1 {
 		f.Cluster = cl[0]
 	}
-	// From changes_before before the trace (an OOM kill or an eviction comes before the failures it causes) to pad after it.
-	w := r.window
-	if before := r.f.Start.Add(-r.opts.ChangesBefore); before.Before(w.From) {
-		w.From = before
-	}
 	r.start(func() {
 		release, err := acquire(r.ctx, r.sem)
 		if err != nil {
 			r.warn(SourceK8sEvents, err)
 			return
 		}
-		// Events repeat: Kubernetes records an event again, with its count, each time it recurs, and only the newest record of
-		// each is kept. Twice the limit is read so that repeats do not crowd the others out.
-		lines, truncated, err := r.c.Logs(r.ctx, r.s, f, w, 2*r.opts.MaxK8sEvents)
+		lines, more, err := r.c.Logs(r.ctx, r.s, f, w, min(eventsPool*r.opts.MaxK8sEvents, lokiMaxEntries))
 		release()
 		if err != nil {
 			r.warn(SourceK8sEvents, err)
 			return
 		}
-		entries := eventsOf(lines, r.looked)
-		if len(entries) > r.opts.MaxK8sEvents {
-			entries, truncated = entries[:r.opts.MaxK8sEvents], true
+		entries, dropped := keepEvents(eventsOf(lines, r.looked), r.opts.MaxK8sEvents, r.f.Start, r.f.End)
+		var readFrom *time.Time
+		if more && len(lines) > 0 {
+			t := lines[len(lines)-1].Time // (newest first: the oldest record read)
+			readFrom = &t
 		}
-		slices.Reverse(entries) // newest first out of the store, oldest first in the answer
-		r.apply(func() { ev.Entries, ev.Truncated = entries, truncated })
+		r.apply(func() {
+			ev.Entries, ev.Dropped, ev.Truncated, ev.Scope.ReadFrom = entries, dropped, dropped > 0, readFrom
+		})
 	})
 }
 

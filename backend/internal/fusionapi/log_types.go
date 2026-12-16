@@ -28,6 +28,9 @@ type LogEntry struct {
 	// Labels are the stream's index labels; Metadata the record's structured metadata (everything else OTLP carried).
 	Labels   map[string]string `json:"labels,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// Repeats, in a fused read's context and system lines, is how many lines this entry stands for: the same line, or the
+	// same with other numbers, ids or addresses in it, said again in the window (this is the newest of them). Absent for one.
+	Repeats int `json:"repeats,omitempty"`
 }
 
 // LogFilter picks log lines. Every field is optional and combines with AND.
@@ -64,6 +67,11 @@ type LogFilter struct {
 	source  string
 	anyOf   []string
 	lineHas string
+	// notRecords leaves out the lines of the extractors that are not lines a program wrote (the Kubernetes events and the
+	// journal, which their own parts of a fused read give); notPods leaves out these pods' lines. They are for the fused read's
+	// context and system lines; a caller cannot set them.
+	notRecords bool
+	notPods    []string
 }
 
 // labelAnyOf is a label condition for anyOf: the label holds one of the values. An empty list gives none.

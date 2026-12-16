@@ -29,7 +29,8 @@ type storedLine struct {
 // lokiStore is a small Loki: it answers a query_range by the query's own selector and filters, newest first and cut to
 // the limit, so that a read of several resources at once and a read of each can be checked against the same lines. It
 // understands what the fused read sends: label matchers (= and =~) in the selector, label filters after a pipe, and a
-// filter that is an alternation of conjunctions. Other stages (a line filter, a severity) are not used by these tests.
+// filter that is an alternation of conjunctions, and the negations (!= and !~). Other stages (a line filter, a severity)
+// are not used by these tests.
 type lokiStore struct {
 	mu      sync.Mutex
 	lines   []storedLine
@@ -39,7 +40,7 @@ type lokiStore struct {
 	fail func(q string) int
 }
 
-var matcherRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)(=~|!=|=)("(?:[^"\\]|\\.)*")`)
+var matcherRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)(=~|!~|!=|=)("(?:[^"\\]|\\.)*")`)
 
 // labelCond is one matcher or label filter.
 type labelCond struct {
@@ -55,6 +56,8 @@ func (c labelCond) holds(labels map[string]string) bool {
 		return v == c.val
 	case "!=":
 		return v != c.val
+	case "!~":
+		return !c.re.MatchString(v)
 	}
 	return c.re.MatchString(v)
 }
@@ -67,7 +70,7 @@ func parseConds(t *testing.T, s string) []labelCond {
 			t.Errorf("a value that is not quoted right: %s", m[3])
 		}
 		c := labelCond{key: m[1], op: m[2], val: v}
-		if c.op == "=~" {
+		if c.op == "=~" || c.op == "!~" {
 			c.re = regexp.MustCompile("^(?:" + v + ")$")
 		}
 		out = append(out, c)
@@ -213,9 +216,22 @@ func appLines(service, ns, pod, cluster string, newest, n int, meta map[string]s
 		if cluster != "" {
 			stream["ikhnos_cluster_id"] = cluster
 		}
-		out = append(out, storedLine{stream: stream, meta: meta, at: at(newest - i), text: pod + " line " + strconv.Itoa(i)})
+		out = append(out, storedLine{stream: stream, meta: meta, at: at(newest - i), text: pod + " line " + word(i)})
 	}
 	return out
+}
+
+// word is a different word for each i, so that the lines a test stores are each a line of their own and not the same line
+// with another number in it, which a fused read would count as one.
+func word(i int) string {
+	w := ""
+	for {
+		w = string(rune('a'+i%26)) + w
+		if i /= 26; i == 0 {
+			return w
+		}
+		i--
+	}
 }
 
 // contextLogsOneByOne is what each resource's own read of its context lines returns: the answer before the reads were
@@ -229,12 +245,12 @@ func contextLogsOneByOne(t *testing.T, c *Client, s Scope, got *Fused, opts Fuse
 	window, _ := windowAround(got.Trace, opts.Pad, MaxLogWindow)
 	want := map[string][2]any{}
 	for _, res := range got.Resources {
-		lines, truncated, err := c.Logs(context.Background(), s, run.contextFilter(res), window, opts.MaxContextLogs)
+		lines, truncated, err := c.Logs(context.Background(), s, run.contextFilter(res), window, run.contextPool())
 		if err != nil {
 			t.Fatal(err)
 		}
-		reverseLogs(lines)
-		want[res.Key] = [2]any{lines, truncated}
+		cut := condense(lines, opts.MaxContextLogs)
+		want[res.Key] = [2]any{cut.Entries, truncated || cut.Dropped > 0}
 	}
 	return want
 }
@@ -305,9 +321,9 @@ func TestAResourceTheFullAnswerCannotTellIsReadOnItsOwn(t *testing.T) {
 			testRes{"billing", "pay", "billing-7", "", "cl-1"}, testRes{"audit", "secret", "audit-0", "", "cl-1"}))
 	}
 	st := &lokiStore{}
-	// max 2 for 3 resources asks for 9 lines: billing's one line and cart's 8 newest fill them, audit's lines are older than
-	// all of those.
-	st.lines = append(st.lines, appLines("cart", "shop", "cart-1", "cl-1", 100, 20, nil)...)
+	// max 2 (a pool of 8 each) for 3 resources asks for 27 lines: billing's one line and cart's 26 newest fill them, audit's
+	// lines are older than all of those.
+	st.lines = append(st.lines, appLines("cart", "shop", "cart-1", "cl-1", 100, 40, nil)...)
 	st.lines = append(st.lines, appLines("billing", "pay", "billing-7", "cl-1", 101, 1, nil)...)
 	st.lines = append(st.lines, appLines("audit", "secret", "audit-0", "cl-1", 50, 4, nil)...)
 	f.loki = st.handler(t)
@@ -486,23 +502,29 @@ func TestTheContextLinesReadAtOnceOpenOnlyTheResourcesStreams(t *testing.T) {
 // systemLogsOneByOne is what the system lines were when each node was read on its own and the answers merged.
 func systemLogsOneByOne(t *testing.T, c *Client, s Scope, locs []sysLoc, opts FuseOptions) *SystemLogs {
 	t.Helper()
-	sl := &SystemLogs{Namespaces: opts.SystemNamespaces, Nodes: []string{}, Entries: []LogEntry{}}
+	sl := &SystemLogs{Namespaces: opts.SystemNamespaces}
+	pool := systemPool * opts.MaxSystemLogs
+	var all []LogEntry
+	full := false
 	for _, l := range locs {
-		f := LogFilter{Namespaces: opts.SystemNamespaces, Node: l.node, Cluster: l.cluster, Backward: true}
-		lines, trunc, err := c.Logs(context.Background(), s, f, rangeAll, opts.MaxSystemLogs)
+		f := LogFilter{Namespaces: opts.SystemNamespaces, Node: l.node, Cluster: l.cluster, Backward: true, notRecords: true}
+		lines, trunc, err := c.Logs(context.Background(), s, f, rangeAll, pool)
 		if err != nil {
 			t.Fatal(err)
 		}
 		sl.Nodes = append(sl.Nodes, l.node)
-		sl.Entries = append(sl.Entries, lines...)
-		sl.Truncated = sl.Truncated || trunc
+		all = append(all, lines...)
+		full = full || trunc
 	}
 	sort.Strings(sl.Nodes)
-	sort.SliceStable(sl.Entries, func(i, j int) bool { return sl.Entries[i].Time.After(sl.Entries[j].Time) })
-	if len(sl.Entries) > opts.MaxSystemLogs {
-		sl.Entries, sl.Truncated = sl.Entries[:opts.MaxSystemLogs], true
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Time.After(all[j].Time) })
+	if len(all) > pool {
+		all, full = all[:pool], true
 	}
-	reverseLogs(sl.Entries)
+	sl.Entries, sl.Sources = fairShare(all, opts.MaxSystemLogs, readEnd(rangeAll), func(LogSource) bool { return full })
+	for _, src := range sl.Sources {
+		sl.Truncated = sl.Truncated || src.More || src.Dropped > 0
+	}
 	return sl
 }
 
@@ -516,7 +538,7 @@ func nodeLines(node, cluster string, newest, n int, meta map[string]string) []st
 			m[k] = v
 		}
 		out = append(out, storedLine{stream: map[string]string{"service_name": "kubelet", "k8s_namespace_name": "kube-system",
-			"ikhnos_cluster_id": cluster}, meta: m, at: at(newest - 3*i), text: node + " line " + strconv.Itoa(i)})
+			"ikhnos_cluster_id": cluster}, meta: m, at: at(newest - 3*i), text: node + " line " + word(i)})
 	}
 	return out
 }
@@ -525,6 +547,9 @@ func nodeLines(node, cluster string, newest, n int, meta map[string]string) []st
 // newest max_system_logs of them all and whether there were more. Where that could differ (a full answer holding a line
 // the caller may not be given, or one node named both with and without a cluster) the nodes are read one by one.
 func TestTheSystemLinesOfAllTheNodesAreOneRead(t *testing.T) {
+	// (A pool of the cap itself: what is compared here is the reads, not how the cap is shared, which has its own test.)
+	defer func(p int) { systemPool = p }(systemPool)
+	systemPool = 1
 	f := newFake(t)
 	st := &lokiStore{}
 	st.lines = append(st.lines, nodeLines("n1", "cl-1", 100, 3, nil)...)
@@ -581,7 +606,7 @@ func TestTheSystemLinesOfAllTheNodesAreOneRead(t *testing.T) {
 	if _, _, err := c.systemLogs(context.Background(), clusters, res, opts, rangeAll, make(chan struct{}, 1)); err != nil {
 		t.Fatal(err)
 	}
-	want := `{service_name=~".+",k8s_namespace_name=~"kube-system"} | ikhnos_cluster_id=~"cl-1|cl-2" | ` +
+	want := `{service_name=~".+",k8s_namespace_name=~"kube-system"} | ikhnos_source!~"k8s-events|journald" | ikhnos_cluster_id=~"cl-1|cl-2" | ` +
 		`(k8s_node_name="n1" and ikhnos_cluster_id="cl-1") or (k8s_node_name="n2")`
 	if q := st.asked(); len(q) != 1 || q[0] != want {
 		t.Fatalf("query = %v", q)

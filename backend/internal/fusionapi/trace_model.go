@@ -65,6 +65,9 @@ type Resource struct {
 	// Logs are lines this resource wrote around the trace that carry no trace id (include=context_logs).
 	Logs          []LogEntry `json:"logs,omitempty"`
 	LogsTruncated bool       `json:"logsTruncated,omitempty"`
+	// LogsSource says what the context lines' read found: how many lines it read, how many entries are shown (repeats
+	// collapsed), how many the cap left out, whether the store had more further back, and when the source stopped logging.
+	LogsSource *LogSource `json:"logsSource,omitempty"`
 	// Queries are the caller's own PromQL queries, evaluated for this resource over the trace's window (promql).
 	Queries []QueryResult `json:"queries,omitempty"`
 	// Topology is what ikhnos knows about the service: what it calls and what calls it (include=topology).

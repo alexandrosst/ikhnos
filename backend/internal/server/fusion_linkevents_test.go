@@ -43,6 +43,10 @@ func TestTheLinkWatchRecordsAPairsChangesOnceTheyHold(t *testing.T) {
 		t.Fatalf("one failed run: %s", kinds(evs))
 	}
 	evs := step(failing)
+	// Dated at the first failed reading, a minute before it was recorded, which the detail says.
+	if !evs[0].At.Equal(at.Add(-time.Minute)) || !evs[1].At.Equal(evs[0].At) || !strings.Contains(evs[0].Detail, "Recorded at 10:03:00 UTC, 1m0s after it began") {
+		t.Fatalf("down, dated: %+v", evs)
+	}
 	if kinds(evs) != "link-down@cl-a>cl-b link-down@cl-b>cl-a" || evs[0].Name != "edge ↔ core" || evs[0].Severity != store.SeverityWarning ||
 		!strings.Contains(evs[0].Detail, "core → edge (timeout)") || evs[0].ClusterName != "edge" || evs[1].ClusterName != "core" {
 		t.Fatalf("down: %+v", evs)
@@ -58,8 +62,10 @@ func TestTheLinkWatchRecordsAPairsChangesOnceTheyHold(t *testing.T) {
 	if evs := step(fusionapi.LinkStates{Up: up(1, 1), Traffic: traffic(0)}); len(evs) != 0 {
 		t.Fatalf("one quiet reading: %s", kinds(evs))
 	}
-	if evs := step(fusionapi.LinkStates{Up: up(1, 1), Traffic: traffic(0)}); kinds(evs) != "link-quiet@cl-a>cl-b link-quiet@cl-b>cl-a" {
-		t.Fatalf("quiet: %s", kinds(evs))
+	// (The reading is a 10-minute rate: the traffic stopped 10 minutes before the first that reads none.)
+	if evs := step(fusionapi.LinkStates{Up: up(1, 1), Traffic: traffic(0)}); kinds(evs) != "link-quiet@cl-a>cl-b link-quiet@cl-b>cl-a" ||
+		!evs[0].At.Equal(at.Add(-11*time.Minute)) {
+		t.Fatalf("quiet: %s %+v", kinds(evs), evs)
 	}
 	if evs := step(fusionapi.LinkStates{Up: up(1, 1), Traffic: traffic(5)}); kinds(evs) != "link-traffic@cl-a>cl-b link-traffic@cl-b>cl-a" || !strings.Contains(evs[0].Detail, "seen again") {
 		t.Fatalf("traffic: %+v", evs)
@@ -70,10 +76,11 @@ func TestTheLinkWatchRecordsAPairsChangesOnceTheyHold(t *testing.T) {
 			t.Fatalf("reading %d without the probe: %s", i, kinds(evs))
 		}
 	}
-	if evs := step(fusionapi.LinkStates{}); kinds(evs) != "link-unmeasured@cl-a>cl-b link-unmeasured@cl-b>cl-a" {
+	if evs := step(fusionapi.LinkStates{}); kinds(evs) != "link-unmeasured@cl-a>cl-b link-unmeasured@cl-b>cl-a" || !evs[0].At.Equal(at.Add(-2*time.Minute)) {
 		t.Fatalf("unmeasured: %s", kinds(evs))
 	}
-	if evs := step(fusionapi.LinkStates{Up: up(1, 1)}); kinds(evs) != "link-up@cl-a>cl-b link-up@cl-b>cl-a" || !strings.Contains(evs[0].Detail, "stopped reporting") {
+	if evs := step(fusionapi.LinkStates{Up: up(1, 1)}); kinds(evs) != "link-up@cl-a>cl-b link-up@cl-b>cl-a" || !strings.Contains(evs[0].Detail, "stopped reporting") ||
+		!evs[0].At.Equal(at) || strings.Contains(evs[0].Detail, "Recorded at") {
 		t.Fatalf("back: %+v", evs)
 	}
 }

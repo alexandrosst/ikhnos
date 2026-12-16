@@ -34,6 +34,9 @@ const (
 	linkQuietAfter      = 2
 )
 
+// trafficRateWindow is the window of the rate the traffic reading is (fusionapi.LinkStates).
+const trafficRateWindow = 10 * time.Minute
+
 // The kinds of link event.
 const (
 	evLinkDown       = "link-down"
@@ -55,6 +58,9 @@ type linkPair struct {
 	// counts the readings in a row with none.
 	traffic  string
 	quietFor int
+	// downSince, goneSince and quietSince are the readings that began each streak: an event that waits for its streak is
+	// dated when its condition began, not when the streak was long enough to record it.
+	downSince, goneSince, quietSince time.Time
 }
 
 // linkWatch is the server's memory of the pairs between readings.
@@ -126,9 +132,17 @@ func (w *linkWatch) step(st fusionapi.LinkStates, now time.Time, names map[strin
 	sort.Strings(keys)
 
 	var out []store.Event
-	ev := func(p *linkPair, kind, detail string, sev store.EventSeverity) {
+	// ev records an event that began at began (now for one recorded at the first reading that shows it); one recorded later
+	// says when, so that a reader knows how long the detection lagged.
+	ev := func(p *linkPair, kind, detail string, sev store.EventSeverity, began time.Time) {
+		if began.IsZero() || began.After(now) {
+			began = now
+		}
+		if lag := now.Sub(began); lag >= time.Second {
+			detail += fmt.Sprintf(". Recorded at %s, %s after it began: the readings must hold before it is called", now.UTC().Format(time.TimeOnly+" UTC"), lag.Round(time.Second))
+		}
 		for _, c := range [][2]string{{p.a, p.b}, {p.b, p.a}} {
-			out = append(out, store.Event{At: now, Kind: kind, TargetKind: store.TargetCluster, TargetID: c[1], Name: name(p.a) + " ↔ " + name(p.b),
+			out = append(out, store.Event{At: began, Kind: kind, TargetKind: store.TargetCluster, TargetID: c[1], Name: name(p.a) + " ↔ " + name(p.b),
 				ClusterID: c[0], ClusterName: names[c[0]], Detail: detail, Severity: sev})
 		}
 	}
@@ -153,10 +167,13 @@ func (w *linkWatch) step(st fusionapi.LinkStates, now time.Time, names map[strin
 		case len(ds) == 0:
 			p.downFor = 0
 			if p.probe != "" && p.probe != "unmeasured" {
+				if p.goneFor == 0 {
+					p.goneSince = now
+				}
 				if p.goneFor++; p.goneFor >= linkUnmeasuredAfter {
 					if primed {
 						ev(p, evLinkUnmeasured, fmt.Sprintf("the one-way probe between %s and %s stopped reporting: the cluster that runs it stopped sending, or the pair's probe was turned off. Whether the link works is not known from then on",
-							name(p.a), name(p.b)), store.SeverityNotice)
+							name(p.a), name(p.b)), store.SeverityNotice, p.goneSince)
 					}
 					p.probe, p.goneFor = "unmeasured", 0
 				}
@@ -164,9 +181,12 @@ func (w *linkWatch) step(st fusionapi.LinkStates, now time.Time, names map[strin
 		case len(down) > 0:
 			p.goneFor = 0
 			if p.probe != "down" {
+				if p.downFor == 0 {
+					p.downSince = now
+				}
 				if p.downFor++; p.downFor >= linkDownAfter || p.probe == "" {
 					if primed && p.probe != "" {
-						ev(p, evLinkDown, fmt.Sprintf("the one-way probe between %s and %s fails: %s", name(p.a), name(p.b), strings.Join(down, ", ")), store.SeverityWarning)
+						ev(p, evLinkDown, fmt.Sprintf("the one-way probe between %s and %s fails: %s", name(p.a), name(p.b), strings.Join(down, ", ")), store.SeverityWarning, p.downSince)
 					}
 					p.probe, p.downFor = "down", 0
 				}
@@ -179,7 +199,7 @@ func (w *linkWatch) step(st fusionapi.LinkStates, now time.Time, names map[strin
 					if p.probe == "unmeasured" {
 						was = "stopped reporting"
 					}
-					ev(p, evLinkUp, fmt.Sprintf("the one-way probe between %s and %s completes again, in every direction it measures (it had %s)", name(p.a), name(p.b), was), store.SeverityInfo)
+					ev(p, evLinkUp, fmt.Sprintf("the one-way probe between %s and %s completes again, in every direction it measures (it had %s)", name(p.a), name(p.b), was), store.SeverityInfo, now)
 				}
 				p.probe = "up"
 			}
@@ -198,13 +218,19 @@ func (w *linkWatch) step(st fusionapi.LinkStates, now time.Time, names map[strin
 				if p.traffic == "idle" {
 					again = ""
 				}
-				ev(p, evLinkTraffic, fmt.Sprintf("traffic between %s and %s is seen%s", name(p.a), name(p.b), again), store.SeverityInfo)
+				ev(p, evLinkTraffic, fmt.Sprintf("traffic between %s and %s is seen%s", name(p.a), name(p.b), again), store.SeverityInfo, now)
 			}
 			p.traffic = "busy"
 		case p.traffic == "busy":
+			if p.quietFor == 0 {
+				// The reading is a rate over the last trafficRateWindow: the first that reads none means the traffic
+				// stopped that long before it (and, the reading before having seen some, not much earlier).
+				p.quietSince = now.Add(-trafficRateWindow)
+			}
 			if p.quietFor++; p.quietFor >= linkQuietAfter {
 				if primed {
-					ev(p, evLinkQuiet, fmt.Sprintf("no traffic between %s and %s for at least 10 minutes, as their agents' flow meters see it", name(p.a), name(p.b)), store.SeverityNotice)
+					ev(p, evLinkQuiet, fmt.Sprintf("no traffic between %s and %s since about %s, as their agents' flow meters see it", name(p.a), name(p.b),
+						p.quietSince.UTC().Format(time.TimeOnly+" UTC")), store.SeverityNotice, p.quietSince)
 				}
 				p.traffic, p.quietFor = "quiet", 0
 			}

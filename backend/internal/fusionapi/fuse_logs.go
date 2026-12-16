@@ -3,6 +3,7 @@ package fusionapi
 // The log lines of a fused read: those of the trace placed on their spans, and the system namespaces' lines of its nodes.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 func reverseLogs(l []LogEntry) {
@@ -36,7 +38,7 @@ func (c *Client) systemLogs(ctx context.Context, s Scope, resources []*Resource,
 		}
 	}
 	locs = uniqueInOrder(locs)
-	sl := &SystemLogs{Namespaces: opts.SystemNamespaces, Nodes: []string{}, Entries: []LogEntry{}}
+	sl := &SystemLogs{Namespaces: opts.SystemNamespaces, Nodes: []string{}, Entries: []LogEntry{}, Sources: []LogSource{}}
 	var warns []string
 	visible := false
 	for _, ns := range opts.SystemNamespaces {
@@ -53,30 +55,101 @@ func (c *Client) systemLogs(ctx context.Context, s Scope, resources []*Resource,
 		locs = locs[:maxSystemNodes]
 	}
 	base := LogFilter{Namespaces: opts.SystemNamespaces, Severity: opts.LogSeverity, Contains: opts.LogContains,
-		Backward: true}
+		Backward: true, notRecords: true}
+	// The cap is shared between the pods (and journals) the lines come from, so a pool several times the cap is read.
+	pool := min(systemPool*opts.MaxSystemLogs, lokiMaxEntries)
+	lines, full, nodes, w, err := c.readSystemLines(ctx, s, base, locs, window, pool, sem)
+	warns = append(warns, w...)
+	if err != nil {
+		return sl, warns, err
+	}
+	sl.Nodes = nodes
+	more := func(LogSource) bool { return full }
+	if noisy := noisyPods(lines, full); len(noisy) > 0 {
+		// A few pods filled the read on their own, within the newest part of the window: the others are read again
+		// without them, back as far as their own lines go.
+		f := base
+		f.notPods = noisy
+		rest, restFull, _, w, err := c.readSystemLines(ctx, s, f, locs, window, pool, sem)
+		if err != nil {
+			warns = append(warns, fmt.Sprintf("system_logs: the pods %s filled the read; the lines of the others could not be read without them: %v",
+				strings.Join(noisy, ", "), err))
+		} else {
+			warns = append(warns, w...)
+			isNoisy := func(pod string) bool { return slices.Contains(noisy, pod) }
+			lines = append(slices.DeleteFunc(lines, func(l LogEntry) bool { return !isNoisy(l.Pod) }), rest...)
+			more = func(k LogSource) bool {
+				if isNoisy(k.Pod) {
+					return true
+				}
+				return restFull
+			}
+		}
+	}
+	sl.Entries, sl.Sources = fairShare(lines, opts.MaxSystemLogs, readEnd(window), more)
+	for _, src := range sl.Sources {
+		sl.Truncated = sl.Truncated || src.More || src.Dropped > 0
+	}
+	return sl, warns, nil
+}
+
+// systemPool is how many times max_system_logs a read of the system lines asks for, for the cap to be shared out of. (A
+// variable for the tests.)
+var systemPool = 10
+
+// noisyPods are the pods that hold a quarter or more of a full read's lines (at most three, most first): pods that log so
+// much that the read ended within their newest lines.
+func noisyPods(lines []LogEntry, full bool) []string {
+	if !full || len(lines) == 0 {
+		return nil
+	}
+	n := map[string]int{}
+	for _, l := range lines {
+		if l.Pod != "" {
+			n[l.Pod]++
+		}
+	}
+	var out []string
+	for p, k := range n {
+		if 4*k >= len(lines) {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return cmp.Or(cmp.Compare(n[out[j]], n[out[i]]), cmp.Compare(out[i], out[j])) < 0 })
+	return out[:min(len(out), 3)]
+}
+
+// readEnd is where a read's lines could end: the window's end, or now when that is still to come.
+func readEnd(w TimeRange) time.Time {
+	if now := time.Now(); w.To.After(now) {
+		return now
+	}
+	return w.To
+}
+
+// readSystemLines reads the system lines of the nodes: the newest limit of them in all, newest first, full saying the store
+// had more. The nodes are read together, in one query that keeps a line of any of them: the answer is the newest lines of
+// them all, which is what one read per node, merged, keeps too. Where the two could differ the nodes are read one by one
+// (see systemLogsAtOnce). nodes are the nodes read; a node whose own read fails is named in a warning, and err is set only
+// when every node failed.
+func (c *Client) readSystemLines(ctx context.Context, s Scope, base LogFilter, locs []sysLoc, window TimeRange, limit int,
+	sem chan struct{}) (lines []LogEntry, full bool, nodes, warns []string, err error) {
 	if len(locs) > 1 {
-		entries, truncated, exact, err := c.systemLogsAtOnce(ctx, s, base, locs, window, opts.MaxSystemLogs, sem)
+		entries, truncated, exact, err := c.systemLogsAtOnce(ctx, s, base, locs, window, limit, sem)
 		if err != nil && !batchRefused(err) {
 			// The read of every node failed as each node's own read would have (a store that is down or too slow), so the
-			// part fails as a whole, as it did when every node failed, without spending the time again on each.
-			return sl, warns, err
+			// part fails as a whole, without spending the time again on each.
+			return nil, false, nil, nil, err
 		}
 		// (Refused for what it is, the query of all the nodes is not; the nodes are read one by one below.)
 		if exact {
 			for _, l := range locs {
-				sl.Nodes = append(sl.Nodes, l.node)
+				nodes = append(nodes, l.node)
 			}
-			sort.Strings(sl.Nodes)
-			reverseLogs(entries)
-			if entries != nil {
-				sl.Entries = entries
-			}
-			sl.Truncated = truncated
-			return sl, warns, nil
+			sort.Strings(nodes)
+			return entries, truncated, nodes, nil, nil
 		}
 	}
-	// One read per node; a node whose read fails is named in a warning and costs only its own lines. err is set only when
-	// every node failed (sl is then empty, and still returned).
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var failed []string
@@ -86,13 +159,13 @@ func (c *Client) systemLogs(ctx context.Context, s Scope, resources []*Resource,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			var lines []LogEntry
+			var got []LogEntry
 			var trunc bool
 			release, err := acquire(ctx, sem)
 			if err == nil {
 				f := base
 				f.Node, f.Cluster = l.node, l.cluster
-				lines, trunc, err = c.Logs(ctx, s, f, window, opts.MaxSystemLogs)
+				got, trunc, err = c.Logs(ctx, s, f, window, limit)
 				release()
 			}
 			mu.Lock()
@@ -104,26 +177,25 @@ func (c *Client) systemLogs(ctx context.Context, s Scope, resources []*Resource,
 				}
 				return
 			}
-			sl.Nodes = append(sl.Nodes, l.node)
-			sl.Entries = append(sl.Entries, lines...)
-			sl.Truncated = sl.Truncated || trunc
+			nodes = append(nodes, l.node)
+			lines = append(lines, got...)
+			full = full || trunc
 		}()
 	}
 	wg.Wait()
 	if len(failed) == len(locs) {
-		return sl, warns, firstErr
+		return nil, false, nil, nil, firstErr
 	}
 	if len(failed) > 0 {
 		sort.Strings(failed)
 		warns = append(warns, fmt.Sprintf("system_logs: the lines of %d node(s) could not be read (%s): %v", len(failed), strings.Join(failed, ", "), firstErr))
 	}
-	sort.Strings(sl.Nodes)
-	sort.SliceStable(sl.Entries, func(i, j int) bool { return sl.Entries[i].Time.After(sl.Entries[j].Time) })
-	if len(sl.Entries) > opts.MaxSystemLogs {
-		sl.Entries, sl.Truncated = sl.Entries[:opts.MaxSystemLogs], true
+	sort.Strings(nodes)
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].Time.After(lines[j].Time) })
+	if len(lines) > limit {
+		lines, full = lines[:limit], true
 	}
-	reverseLogs(sl.Entries)
-	return sl, warns, nil
+	return lines, full, nodes, warns, nil
 }
 
 // systemLogsAtOnce reads the lines of every node in one query (base's, plus a filter that keeps a line of any of the
@@ -218,7 +290,7 @@ const lokiMaxEntries = 5000
 // every resource is read on its own; when the read fails otherwise, each own read would have failed the same way, and the
 // failure is reported for each resource, as those reads would have.
 func (r *fuseRun) contextLogsAtOnce() (rest []*Resource) {
-	most := r.opts.MaxContextLogs
+	most := r.contextPool()
 	var batch []*Resource
 	for _, res := range r.looked {
 		if f := r.contextFilter(res); f.Service == "" || res.Namespace == "" {
@@ -274,8 +346,7 @@ func (r *fuseRun) contextLogsAtOnce() (rest []*Resource) {
 			mine = mine[:most+1] // what its own read, asking for most+1, would have been answered
 		}
 		entries, truncated := cutLines(mine, true, most)
-		reverseLogs(entries) // newest first out of the store; a resource's lines read oldest first
-		r.apply(func() { res.Logs, res.LogsTruncated = entries, truncated })
+		r.setContext(res, entries, truncated)
 	}
 	if again > 0 {
 		slog.Debug("fused read: the context lines of all the resources were a full answer; some are read again on their own",
@@ -289,7 +360,7 @@ func (r *fuseRun) contextLogsAtOnce() (rest []*Resource) {
 // the filters every one of their reads has (and the Scope's), and then a filter that keeps a line of any one of them by
 // its service, namespace, pod and cluster, each where the resource names one.
 func (r *fuseRun) contextQuery(resources []*Resource) (string, error) {
-	f := LogFilter{NoTrace: true, Severity: r.opts.LogSeverity, Contains: r.opts.LogContains, Backward: true}
+	f := LogFilter{NoTrace: true, Severity: r.opts.LogSeverity, Contains: r.opts.LogContains, Backward: true, notRecords: true}
 	var services, namespaces, pods []string
 	allPods := true
 	for _, res := range resources {

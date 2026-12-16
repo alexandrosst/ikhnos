@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -565,5 +566,46 @@ func TestFuseTraceSaysWhenTheWindowHeldMoreEventsThanItRead(t *testing.T) {
 	got, _ = f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Changes: true, Extras: ex, ChangesBefore: time.Hour, MaxChanges: 500})
 	if w := strings.Join(got.Warnings, " "); strings.Contains(w, "more than 2000 events") {
 		t.Errorf("a complete window is reported as cut: %v", got.Warnings)
+	}
+}
+
+// The changes of the system services a trace depends on without calling them are the trace's too: those on the nodes its
+// pods ran on, and its clusters' DNS. A system service on another node is not.
+func TestChangesIncludeTheSystemServicesOnTheTracesNodesAndTheClusterDNS(t *testing.T) {
+	f := newFake(t)
+	f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tempoTraceOnNode()) }
+	at := time.Date(2026, 10, 5, 11, 20, 0, 0, time.UTC)
+	v := testView()
+	v.Services = append(v.Services,
+		TopoService{ID: "s-proxy", Name: "kube-proxy", Namespace: "kube-system", Cluster: "cl-1", NodeIDs: []string{"node-a"}},
+		TopoService{ID: "s-dns", Name: "coredns", Namespace: "kube-system", Cluster: "cl-1"},
+		TopoService{ID: "s-metrics", Name: "metrics-server", Namespace: "kube-system", Cluster: "cl-1", NodeIDs: []string{"node-z"}},
+		TopoService{ID: "s-dns-2", Name: "coredns", Namespace: "kube-system", Cluster: "cl-2"})
+	ex := &fakeExtras{view: v, events: []ChangeEvent{
+		{Time: at, Kind: "service-status", TargetKind: "service", TargetID: "s-dns", Name: "coredns", Cluster: "cl-1", Detail: "0/2 ready"},
+		{Time: at, Kind: "service-restarts", TargetKind: "service", TargetID: "s-proxy", Name: "kube-proxy", Cluster: "cl-1"},
+		{Time: at, Kind: "service-scaled", TargetKind: "service", TargetID: "s-metrics", Name: "metrics-server", Cluster: "cl-1"},
+		{Time: at, Kind: "service-scaled", TargetKind: "service", TargetID: "s-dns-2", Name: "coredns", Cluster: "cl-2"},
+	}}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Changes: true, Extras: ex, ChangesBefore: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, c := range got.Changes {
+		kept = append(kept, c.TargetID+"/"+c.Namespace+"/"+c.Resource)
+	}
+	if strings.Join(kept, " ") != "s-dns/kube-system/ s-proxy/kube-system/" {
+		t.Fatalf("changes %v", kept)
+	}
+	if !slices.Contains(ex.ids, "s-dns") || !slices.Contains(ex.ids, "s-proxy") || slices.Contains(ex.ids, "s-metrics") {
+		t.Fatalf("asked for %v", ex.ids)
+	}
+	// A token limited to the application's namespace does not see them.
+	got, _ = f.client().FuseTrace(context.Background(), Scope{Signals: Signals, Namespaces: []string{"shop"}}, traceHex, FuseOptions{Changes: true, Extras: ex})
+	for _, c := range got.Changes {
+		if c.Namespace == "kube-system" {
+			t.Fatalf("%+v", got.Changes)
+		}
 	}
 }

@@ -382,6 +382,9 @@ func checkEventsAndKernel(t *testing.T, ctx context.Context, c *fusionapi.Client
 			t.Errorf("a warning: %s", w)
 		}
 	}
+	if f.Sources[fusionapi.SourceSystemLogs] != fusionapi.SourceOK || f.Coverage[fusionapi.SourceK8sEvents] == "" {
+		t.Errorf("the system lines' read (which leaves the events' and the journal's records out): %v, coverage %v, warnings %v", f.Sources, f.Coverage, f.Warnings)
+	}
 	if f.SystemLogs == nil || f.SystemLogs.Kernel == nil || len(f.SystemLogs.Nodes) == 0 {
 		t.Errorf("the system lines, with the kernel's, of the trace's nodes: %+v, warnings %v", f.SystemLogs, f.Warnings)
 	}

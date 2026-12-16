@@ -143,17 +143,29 @@ func (r *fuseRun) contextFilter(res *Resource) LogFilter {
 		svc = ""
 	}
 	return LogFilter{Service: svc, Namespace: res.Namespace, Pod: res.Pod, Cluster: res.Cluster, NoTrace: true,
-		Severity: r.opts.LogSeverity, Contains: r.opts.LogContains, Backward: true}
+		Severity: r.opts.LogSeverity, Contains: r.opts.LogContains, Backward: true, notRecords: true}
+}
+
+// contextPool is how many of a resource's newest context lines are read for its cap (max_context_logs) to be spent on:
+// enough that a line said a hundred times takes one place and the rarer ones around it are still there.
+func (r *fuseRun) contextPool() int { return min(4*r.opts.MaxContextLogs, lokiMaxEntries) }
+
+// setContext gives a resource its context lines: the lines read (newest first, more says the store had more further back)
+// condensed into max_context_logs entries, and what its source gave.
+func (r *fuseRun) setContext(res *Resource, lines []LogEntry, more bool) {
+	c := condense(lines, r.opts.MaxContextLogs)
+	src := &LogSource{Cluster: res.Cluster, Node: res.Node, Namespace: res.Namespace, Pod: res.Pod, Service: res.Service,
+		Read: len(lines), Shown: len(c.Entries), Dropped: c.Dropped, More: more, SilentSince: silentSince(lines, readEnd(r.around()))}
+	r.apply(func() { res.Logs, res.LogsTruncated, res.LogsSource = c.Entries, more || c.Dropped > 0, src })
 }
 
 // contextLogsOf reads one resource's context lines on their own.
 func (r *fuseRun) contextLogsOf(res *Resource) error {
-	lines, truncated, err := r.c.Logs(r.ctx, r.s, r.contextFilter(res), r.around(), r.opts.MaxContextLogs)
+	lines, truncated, err := r.c.Logs(r.ctx, r.s, r.contextFilter(res), r.around(), r.contextPool())
 	if err != nil {
 		return err
 	}
-	reverseLogs(lines) // newest first out of the store; a resource's lines read oldest first
-	r.apply(func() { res.Logs, res.LogsTruncated = lines, truncated })
+	r.setContext(res, lines, truncated)
 	return nil
 }
 

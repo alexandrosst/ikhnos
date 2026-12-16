@@ -1120,6 +1120,15 @@ export interface EventDoc {
   severity: EventSeverity
 }
 
+export interface EventScope {
+  from: string
+  to: string
+  namespaces: string[]
+  nodes: string[]
+  clusters: string[]
+  readFrom?: string
+}
+
 export type EventSeverity = 'info' | 'notice' | 'warning'
 
 export type EventTarget = 'cluster' | 'node' | 'service' | 'dependency' | 'agent'
@@ -1298,6 +1307,7 @@ export interface Fused {
   promqlWindow?: ReadWindow
   promqlStepSeconds?: number
   measures?: FusedMeasures
+  coverage?: Record<string, string>
   context?: FusedContext
   warnings?: string[]
 }
@@ -1675,6 +1685,8 @@ export interface K8sEvent {
 export interface K8sEvents {
   entries: K8sEvent[]
   truncated?: boolean
+  dropped?: number
+  scope: EventScope
 }
 
 export interface LabelDoc {
@@ -1841,6 +1853,20 @@ export interface LogEntry {
   category?: string
   labels?: Record<string, string>
   metadata?: Record<string, string>
+  repeats?: number
+}
+
+export interface LogSource {
+  cluster?: string
+  node?: string
+  namespace?: string
+  pod?: string
+  service?: string
+  read: number
+  shown: number
+  dropped: number
+  more?: boolean
+  silentSince?: string
 }
 
 export interface Login2FARequest {
@@ -2559,6 +2585,7 @@ export interface Resource {
   metricsTruncated?: boolean
   logs?: LogEntry[]
   logsTruncated?: boolean
+  logsSource?: LogSource
   queries?: QueryResult[]
   topology?: ResourceTopology
   applications?: AppRef[]
@@ -3198,6 +3225,7 @@ export interface SystemLogs {
   nodes: string[]
   entries: LogEntry[]
   truncated?: boolean
+  sources: LogSource[]
   kernel: LogEntry[]
   kernelTruncated?: boolean
 }

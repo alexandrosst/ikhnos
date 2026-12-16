@@ -51,7 +51,9 @@ func (d *Differ) Diff(prev *model.Topology, cur model.Topology, now time.Time) [
 	}
 	var evs []store.Event
 	add := func(e store.Event) {
-		e.At = now
+		if e.At.IsZero() || e.At.After(now) {
+			e.At = now
+		}
 		if e.Severity == "" {
 			e.Severity = store.SeverityInfo
 		}
@@ -345,8 +347,16 @@ func (d *Differ) Diff(prev *model.Topology, cur model.Topology, now time.Time) [
 				Detail: label + " seen in traffic for the first time", Severity: sev})
 		} else if !p.Stale && x.Stale {
 			label := fmt.Sprintf("%s → %s (%s %d)", endName(x.From, x.FromKind), endName(x.To, x.ToKind), x.Protocol, x.Port)
-			add(store.Event{Kind: "dependency-quiet", TargetKind: store.TargetDependency, TargetID: x.ID, Name: label, ClusterID: clusterID, ClusterName: clusterName(clusterID),
-				Detail: label + " has gone quiet"})
+			// Dated when its traffic was last seen, not when the quiet period that marks it was over: the change is when the
+			// traffic stopped, and the detail says how much later it was noticed.
+			e := store.Event{Kind: "dependency-quiet", TargetKind: store.TargetDependency, TargetID: x.ID, Name: label, ClusterID: clusterID, ClusterName: clusterName(clusterID),
+				Detail: label + " has gone quiet"}
+			if last, err := time.Parse(time.RFC3339, x.LastSeen); err == nil && last.Before(now) {
+				e.At = last
+				e.Detail += fmt.Sprintf(": last seen in traffic at %s, noticed at %s (%s later)", last.UTC().Format(time.TimeOnly+" UTC"),
+					now.UTC().Format(time.TimeOnly+" UTC"), now.Sub(last).Round(time.Second))
+			}
+			add(e)
 		} else if p.Stale && !x.Stale {
 			label := fmt.Sprintf("%s → %s (%s %d)", endName(x.From, x.FromKind), endName(x.To, x.ToKind), x.Protocol, x.Port)
 			add(store.Event{Kind: "dependency-seen", TargetKind: store.TargetDependency, TargetID: x.ID, Name: label, ClusterID: clusterID, ClusterName: clusterName(clusterID),

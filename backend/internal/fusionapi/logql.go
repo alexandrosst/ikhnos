@@ -124,6 +124,17 @@ func (f LogFilter) pipeline(s Scope, q string) (string, error) {
 	if f.source != "" {
 		q += " | " + lblSource + "=" + quote(f.source)
 	}
+	if f.notRecords {
+		q += " | " + lblSource + `!~"k8s-events|journald"`
+	}
+	if len(f.notPods) > 0 {
+		for _, p := range f.notPods {
+			if err := checkValue("pod", p); err != nil {
+				return "", err
+			}
+		}
+		q += " | " + lblPod + "!~" + quote(regexAny(f.notPods))
+	}
 	if len(f.anyOf) > 0 {
 		q += " | (" + strings.Join(f.anyOf, " or ") + ")"
 	}
