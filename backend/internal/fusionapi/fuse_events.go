@@ -40,8 +40,12 @@ type K8sEvent struct {
 	// default-scheduler, ...).
 	Count    int    `json:"count,omitempty"`
 	Reporter string `json:"reporter,omitempty"`
-	// Resources are the keys of the trace's resources it is about (their pod, node or workload).
+	// Resources are the keys of the trace's resources it is about (their pod, node or workload), or, for an event about an
+	// object of the system namespaces on a node they ran on (OnNode), the resources on that node.
 	Resources []string `json:"resources"`
+	// OnNode is set on an event about an object of the system or infrastructure namespaces (a CoreDNS pod killed, a CNI
+	// agent backing off) that is on a node the trace's resources ran on: what was happening beside them, not to them.
+	OnNode string `json:"onNode,omitempty"`
 }
 
 // K8sEvents are the events of a fused read, oldest first. When there were more than max_k8s_events, those kept are the
@@ -67,8 +71,9 @@ type EventScope struct {
 	ReadFrom   *time.Time `json:"readFrom,omitempty"`
 }
 
-// eventScope is the places the events of the resources are read for.
-func eventScope(resources []*Resource, w TimeRange) EventScope {
+// eventScope is the places the events of the resources are read for: their own namespaces, and, on their nodes, the system
+// namespaces (systemNS, those the caller may see).
+func eventScope(resources []*Resource, w TimeRange, systemNS []string) EventScope {
 	sc := EventScope{From: w.From, To: w.To, Namespaces: []string{}, Nodes: []string{}, Clusters: []string{}}
 	for _, r := range resources {
 		if r.Namespace != "" {
@@ -76,6 +81,7 @@ func eventScope(resources []*Resource, w TimeRange) EventScope {
 		}
 		if r.Node != "" {
 			sc.Nodes = append(sc.Nodes, r.Node)
+			sc.Namespaces = append(sc.Namespaces, systemNS...)
 		}
 		if r.Cluster != "" {
 			sc.Clusters = append(sc.Clusters, r.Cluster)
@@ -174,7 +180,13 @@ func (r *fuseRun) k8sEvents() {
 	if before := r.f.Start.Add(-r.opts.ChangesBefore); before.Before(w.From) {
 		w.From = before
 	}
-	ev := &K8sEvents{Entries: []K8sEvent{}, Scope: eventScope(r.looked, TimeRange{From: w.From, To: r.c.readEnd(w)})}
+	var systemNS []string
+	for _, ns := range uniqueInOrder(append(slices.Clone(r.opts.SystemNamespaces), infraNamespaces...)) {
+		if r.s.NamespaceVisible(ns) {
+			systemNS = append(systemNS, ns)
+		}
+	}
+	ev := &K8sEvents{Entries: []K8sEvent{}, Scope: eventScope(r.looked, TimeRange{From: w.From, To: r.c.readEnd(w)}, systemNS)}
 	r.apply(func() { r.f.K8sEvents = ev })
 	conds, err := eventPlaces(r.looked)
 	if err != nil {
@@ -201,7 +213,7 @@ func (r *fuseRun) k8sEvents() {
 			r.warn(SourceK8sEvents, err)
 			return
 		}
-		entries, dropped := keepEvents(eventsOf(lines, r.looked), r.opts.MaxK8sEvents, r.f.Start, r.f.End)
+		entries, dropped := keepEvents(eventsOf(lines, r.looked, systemNS), r.opts.MaxK8sEvents, r.f.Start, r.f.End)
 		var readFrom *time.Time
 		if more && len(lines) > 0 {
 			t := lines[len(lines)-1].Time // (newest first: the oldest record read)
@@ -227,7 +239,10 @@ func clustersOf(resources []*Resource) []string {
 
 // eventsOf reads events from their lines (newest first), keeping the newest record of each event and only those about one of
 // the resources' places, by the place's whole identity: a pod of the same name in another namespace or cluster is not one.
-func eventsOf(lines []LogEntry, resources []*Resource) []K8sEvent {
+// An event about an object of the system namespaces (systemNS) whose record says it is on a node of the resources is kept
+// too (OnNode), tied to the resources on that node: the node read finds it, the system lines no longer carry it, and a
+// CoreDNS pod killed or a CNI agent backing off beside the trace's pods is part of what happened to them.
+func eventsOf(lines []LogEntry, resources []*Resource, systemNS []string) []K8sEvent {
 	var out []K8sEvent
 	seen := map[string]bool{}
 	for _, l := range lines {
@@ -261,6 +276,17 @@ func eventsOf(lines []LogEntry, resources []*Resource) []K8sEvent {
 		for _, r := range resources {
 			if eventAbout(e, r) {
 				e.Resources = append(e.Resources, r.Key)
+			}
+		}
+		if node := firstNonEmpty(l.Labels[lblNode], l.Metadata[lblNode]); len(e.Resources) == 0 && node != "" && e.Kind != "Node" &&
+			slices.Contains(systemNS, e.Namespace) {
+			for _, r := range resources {
+				if r.Node == node && (cluster == "" || r.Cluster == "" || r.Cluster == cluster) {
+					e.Resources = append(e.Resources, r.Key)
+				}
+			}
+			if len(e.Resources) > 0 {
+				e.OnNode = node
 			}
 		}
 		if len(e.Resources) == 0 {

@@ -1682,6 +1682,7 @@ export interface K8sEvent {
   count?: number
   reporter?: string
   resources: string[]
+  onNode?: string
 }
 
 export interface K8sEvents {

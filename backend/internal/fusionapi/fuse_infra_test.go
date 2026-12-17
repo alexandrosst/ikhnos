@@ -231,3 +231,22 @@ func TestAWindowThatEndsAfterNowIsReadUpToNow(t *testing.T) {
 		t.Fatalf("stopped: %v", s)
 	}
 }
+
+// An event about a system pod on a node the trace ran on is kept, tied to the resources on that node; one about another
+// application's pod there, or about a system pod on another node, is not.
+func TestAnEventAboutASystemPodBesideTheTraceIsKept(t *testing.T) {
+	rec := func(ns, pod, node, reason string) LogEntry {
+		return LogEntry{Time: at(100), Cluster: "cl-1", Labels: map[string]string{lblNode: node},
+			Line: `{"object":{"metadata":{"name":"` + pod + `.1","namespace":"` + ns + `","uid":"` + pod + `"},"type":"Normal","reason":"` + reason +
+				`","involvedObject":{"kind":"Pod","name":"` + pod + `","namespace":"` + ns + `"}}}`}
+	}
+	res := []*Resource{{Key: "r1", Service: "checkout", Namespace: "boutique", Pod: "checkout-1", Node: "n1", Cluster: "cl-1"}}
+	evs := eventsOf([]LogEntry{rec("kube-system", "coredns-x", "n1", "Killing"), rec("other-app", "noisy-1", "n1", "Evicted"),
+		rec("kube-system", "coredns-y", "n2", "Killing")}, res, []string{"kube-system"})
+	if len(evs) != 1 || evs[0].Name != "coredns-x" || evs[0].OnNode != "n1" || !slices.Equal(evs[0].Resources, []string{"r1"}) {
+		t.Fatalf("%+v", evs)
+	}
+	if evs := eventsOf([]LogEntry{rec("kube-system", "coredns-x", "n1", "Killing")}, res, nil); len(evs) != 0 {
+		t.Fatalf("a caller who may not see the system namespaces: %+v", evs)
+	}
+}

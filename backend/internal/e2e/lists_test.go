@@ -413,6 +413,10 @@ func checkEventsAndKernel(t *testing.T, ctx context.Context, c *fusionapi.Client
 	if ev := f.K8sEvents; ev == nil || !slices.ContainsFunc(ev.Entries, func(e fusionapi.K8sEvent) bool { return e.Reason == "BackOff" }) {
 		t.Errorf("the event about checkout's pod: %+v", ev)
 	}
+	if ev := f.K8sEvents; ev == nil || !slices.ContainsFunc(ev.Entries, func(e fusionapi.K8sEvent) bool { return e.Reason == "Killing" && e.OnNode == "node-b" }) ||
+		!slices.Contains(ev.Scope.Namespaces, "kube-system") {
+		t.Errorf("the event about a system pod on checkout's node: %+v", ev)
+	}
 	if f.SystemLogs == nil || f.SystemLogs.Kernel == nil || len(f.SystemLogs.Nodes) == 0 {
 		t.Errorf("the system lines, with the kernel's, of the trace's nodes: %+v, warnings %v", f.SystemLogs, f.Warnings)
 	}

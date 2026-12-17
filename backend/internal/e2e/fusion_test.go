@@ -175,6 +175,13 @@ func sendTelemetry(t *testing.T, ctx context.Context, conn *grpc.ClientConn) sen
 			ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
 				line(-time.Second, `{"object":{"metadata":{"name":"checkout-0.1","namespace":"payments","uid":"ev-1"},"type":"Warning","reason":"BackOff","message":"Back-off restarting failed container","count":3,"involvedObject":{"kind":"Pod","name":"checkout-0","namespace":"payments"}}}`, "", nil),
 			}}}},
+		// An event about a system pod on checkout's node, as the agent stores it (the pod's node added from its pod):
+		// about none of the trace's resources, beside them.
+		{Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("service.name", "coredns"), str("k8s.namespace.name", "kube-system"),
+			str("k8s.node.name", "node-b"), str("k8s.pod.name", "coredns-7b98-x"), str("ikhnos.cluster.id", clusterID), str("ikhnos.source", "k8s-events")}},
+			ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
+				line(-time.Second, `{"object":{"metadata":{"name":"coredns-7b98-x.2","namespace":"kube-system","uid":"ev-2"},"type":"Normal","reason":"Killing","message":"Stopping container coredns","count":1,"involvedObject":{"kind":"Pod","name":"coredns-7b98-x","namespace":"kube-system"}}}`, "", nil),
+			}}}},
 	}}
 	if _, err := collogs.NewLogsServiceClient(conn).Export(ctx, logs); err != nil {
 		t.Fatalf("the gateway refused the logs: %v", err)
