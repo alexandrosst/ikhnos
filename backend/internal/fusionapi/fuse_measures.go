@@ -171,7 +171,57 @@ type MissingMeasure struct {
 	Group string `json:"group"`
 	// Needs is the telemetry that gives it.
 	Needs string `json:"needs"`
+	// Reason is not_reported (the store has none of what it is made of for these places: Needs says what gives it), or none
+	// (what it is made of is sent from these clusters, and none of these places has any: no container here has stopped since
+	// it started, no workload is below its replicas). An empty measure is an answer only as none.
+	Reason string `json:"reason"`
 }
+
+// basisAsk is a question emptyIsNone answers: is what measure id is made of (basis) sent from these clusters?
+type basisAsk struct {
+	id, basis string
+	clusters  []string
+	scope     Scope
+}
+
+// emptyIsNone answers, for each measure that came back empty, whether the series it is made of are sent from its places'
+// clusters at all (some over the window, up to its end or now): if they are, its places have none, which is an answer.
+// One question per measure, few of them; one that fails leaves the measure "not reported".
+func (r *fuseRun) emptyIsNone(asks []basisAsk) map[string]bool {
+	out := map[string]bool{}
+	done := map[string]bool{}
+	end := r.c.readEnd(r.window)
+	secs := strconv.Itoa(int(math.Ceil(max(end.Sub(r.window.From), time.Minute).Seconds()))) + "s"
+	for _, a := range asks {
+		if done[a.id] {
+			continue // (a workload measure is read once per kind; the clusters are the same)
+		}
+		done[a.id] = true
+		basis := strings.ReplaceAll(a.basis, "{SEL, ", "{")
+		if len(a.clusters) > 0 {
+			sel := lblCluster + matchAny(a.clusters)
+			basis = strings.ReplaceAll(strings.ReplaceAll(a.basis, "{SEL, ", "{"+sel+", "), "{SEL}", "{"+sel+"}")
+		}
+		basis = strings.ReplaceAll(basis, "{SEL}", "")
+		expr := `count(last_over_time(` + basis + `[` + secs + `]))`
+		release, err := acquire(r.ctx, r.sem)
+		if err != nil {
+			return out
+		}
+		series, _, err := r.c.promRangeLookback(r.ctx, a.scope, expr, TimeRange{From: end, To: end}, time.Minute, 2, measureLookback)
+		release()
+		if err == nil && len(series) > 0 && len(series[0].Points) > 0 && series[0].Points[len(series[0].Points)-1][1] > 0 {
+			out[a.id] = true
+		}
+	}
+	return out
+}
+
+// The reasons of a MissingMeasure.
+const (
+	MissingNotReported = "not_reported"
+	MissingNone        = "none"
+)
 
 var workloadKindNames = []string{"Deployment", "StatefulSet", "DaemonSet"}
 
@@ -675,6 +725,20 @@ func (r *fuseRun) measures() {
 			}
 		}
 
+		// For an empty measure whose emptiness can be an answer, whether what it is made of is sent from the places' clusters.
+		var asks []basisAsk
+		for _, j := range jobs {
+			if b := measureBasis[j.def.id]; b != "" && ran[j.def.id] && !found[j.def.id] && j.err == nil {
+				var cl []string
+				for _, p := range j.places {
+					if c := p.keys[lblCluster]; c != "" {
+						cl = append(cl, c)
+					}
+				}
+				asks = append(asks, basisAsk{id: j.def.id, basis: b, clusters: uniqueInOrder(cl), scope: j.scope})
+			}
+		}
+		none := r.emptyIsNone(asks)
 		r.apply(func() {
 			for _, g := range groups {
 				for _, p := range placesOf[g] {
@@ -688,14 +752,18 @@ func (r *fuseRun) measures() {
 			}
 			for _, d := range allMeasureDefs() {
 				if ran[d.id] && !found[d.id] {
-					fm.Missing = append(fm.Missing, MissingMeasure{ID: d.id, Group: d.group, Needs: d.needs})
+					why := MissingNotReported
+					if none[d.id] {
+						why = MissingNone
+					}
+					fm.Missing = append(fm.Missing, MissingMeasure{ID: d.id, Group: d.group, Needs: d.needs, Reason: why})
 				}
 			}
 			if av != nil {
 				fm.Availability = av
 				for _, id := range availabilityIDs {
 					if ran[id] && !found[id] {
-						fm.Missing = append(fm.Missing, MissingMeasure{ID: id, Group: MeasureAvailability, Needs: availabilityNeeds[id]})
+						fm.Missing = append(fm.Missing, MissingMeasure{ID: id, Group: MeasureAvailability, Needs: availabilityNeeds[id], Reason: MissingNotReported})
 					}
 				}
 			}

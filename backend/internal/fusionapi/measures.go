@@ -45,7 +45,7 @@ const (
 	needUsage        = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
 	needState        = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
 	needUsageState   = needUsage + ", and " + needState
-	needTermination  = needState + ", from an agent of this release or later (it puts why each container's last run ended on its series)"
+	needTermination  = needState + ", from an agent of this release or later (it puts why each container's last run ended on its series; a cluster none of whose containers has restarted since it started has none to put)"
 	needThrottling   = "the agent's telemetry.resourceUsage with cpuThrottling (the CFS counters of the kubelet's cAdvisor endpoint), for containers that set a CPU limit"
 	needVolumes      = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
 	needFlows        = "the agent's telemetry.clusterLinks metrics (with flowObserver), and the pair turned on in ikhnos"
@@ -71,6 +71,21 @@ type measureDef struct {
 	needs     string
 	expr      string
 }
+
+// measureBasis are, for the measures whose empty answer can be an answer, a selector of the series that show their
+// telemetry is sent in the places' clusters ({SEL}: their cluster). With some of those, an empty measure is "none" (no
+// container here stopped, no workload below its replicas), not "not reported".
+var measureBasis = map[string]string{
+	"pod.last_termination":              basisTermination,
+	"workload.oom_killed":               basisTermination,
+	"cluster.restarts_by_workload":      `k8s_container_restarts{SEL}`,
+	"cluster.workloads_below_desired":   `k8s_deployment_desired{SEL}`,
+	"cluster.pods_not_running_by_pod":   `k8s_pod_phase{SEL}`,
+	"cluster.deployments_below_desired": `k8s_deployment_desired{SEL}`,
+}
+
+// basisTermination: the cluster's agent puts why containers' last runs ended on their series.
+const basisTermination = `k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""}`
 
 // measureDefs are the measures, by group, in the order the answer gives them.
 var measureDefs = []measureDef{
@@ -157,6 +172,13 @@ var measureDefs = []measureDef{
 		`max by (ikhnos_cluster_id) (100 * k8s_node_memory_working_set_bytes{SEL} / on (ikhnos_cluster_id, k8s_node_name) k8s_node_allocatable_memory_bytes{SEL})`},
 	{"cluster.deployments_below_desired", "Deployments below their desired replicas", unitCount, MeasureCluster, "Clusters and nodes › Deployments below their desired replicas", needState,
 		`sum by (ikhnos_cluster_id) (k8s_deployment_available{SEL} < bool on (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) k8s_deployment_desired{SEL})`},
+	// Which ones: the counts above name no workload, so these say which (at most 10 of each, by their figure).
+	{"cluster.restarts_by_workload", "Container restarts in the last hour, by workload: those that restarted (at most 10, the most first)", unitCount, MeasureCluster, "", needState,
+		`topk(10, sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name, k8s_statefulset_name, k8s_daemonset_name) (increase(k8s_container_restarts{SEL}[1h])) > 0)`},
+	{"cluster.workloads_below_desired", "Replicas missing, by workload: the Deployments and StatefulSets below their desired replicas (at most 10, the most first)", unitCount, MeasureCluster, "", needState,
+		`topk(10, (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) (k8s_deployment_desired{SEL}) - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) (k8s_deployment_available{SEL})) > 0 or (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_statefulset_name) (k8s_statefulset_desired_pods{SEL}) - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_statefulset_name) (k8s_statefulset_ready_pods{SEL})) > 0)`},
+	{"cluster.pods_not_running_by_pod", "Pods pending, failed or unknown, by pod: its phase (1 pending, 4 failed, 5 unknown; at most 10)", unitState, MeasureCluster, "", needState,
+		`topk(10, max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{SEL}) != 2 != 3)`},
 
 	// The links between two clusters a call of the trace crossed: what each cluster measured towards the other, so most
 	// come in both directions (cluster, peer, and direction where the series has one).

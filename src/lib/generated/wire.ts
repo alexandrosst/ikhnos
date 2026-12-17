@@ -1992,6 +1992,7 @@ export interface MissingMeasure {
   id: string
   group: string
   needs: string
+  reason: string
 }
 
 export type Modality = 'metrics' | 'logs' | 'traces' | 'unreadable'
@@ -3434,6 +3435,7 @@ export interface TraceDependency {
   strength: string
   via: TraceDependencyEdge[]
   between?: TraceDependencyHop[]
+  through?: string
   resources: string[]
 }
 

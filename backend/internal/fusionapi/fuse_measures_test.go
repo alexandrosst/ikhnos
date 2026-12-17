@@ -44,12 +44,18 @@ func measuresTrace() map[string]any {
 type measuresProm struct {
 	mu      sync.Mutex
 	queries []string
+	// bases are the questions whether what an empty measure is made of is sent at all (emptyIsNone), apart.
+	bases []string
 }
 
 func (m *measuresProm) serve(w http.ResponseWriter, r *http.Request) {
 	q := r.Form.Get("query")
 	m.mu.Lock()
-	m.queries = append(m.queries, q)
+	if strings.HasPrefix(q, "count(last_over_time(") {
+		m.bases = append(m.bases, q)
+	} else {
+		m.queries = append(m.queries, q)
+	}
 	m.mu.Unlock()
 	mid := float64(time.Date(2026, 10, 5, 11, 30, 0, 0, time.UTC).Unix())
 	vals := func(a, b string) []any { return []any{[]any{mid - 60, a}, []any{mid, b}, []any{mid + 60, a}} }

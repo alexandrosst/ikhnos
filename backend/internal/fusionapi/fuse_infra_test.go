@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/prometheus/prometheus/promql/parser"
 	"time"
 )
 
@@ -248,5 +250,121 @@ func TestAnEventAboutASystemPodBesideTheTraceIsKept(t *testing.T) {
 	}
 	if evs := eventsOf([]LogEntry{rec("kube-system", "coredns-x", "n1", "Killing")}, res, nil); len(evs) != 0 {
 		t.Fatalf("a caller who may not see the system namespaces: %+v", evs)
+	}
+}
+
+// What a dependency forwards to is joined too: a proxy the trace's service was seen calling on a port, and the datastore
+// the proxy was seen calling on that same port, right after it. What the proxy calls on another port is not.
+func TestWhatAProxyForwardsToIsJoined(t *testing.T) {
+	f := newFake(t)
+	var searched []string
+	var mu sync.Mutex
+	f.tempo = depsTempo(&searched, &mu)
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/series") {
+			writeJSON(w, map[string]any{"status": "success", "data": []any{map[string]string{"__name__": "k8s_pod_phase",
+				"ikhnos_cluster_id": "cl-1", "k8s_namespace_name": "boutique", "k8s_statefulset_name": "redis-ha",
+				"k8s_pod_name": "redis-ha-0", "k8s_node_name": "alex-nuc"}}})
+			return
+		}
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{}}})
+	}
+	v := boutiqueView()
+	v.Services = append(v.Services,
+		TopoService{ID: "gw", Name: "redis-proxy", Namespace: "boutique", Cluster: "cl-1", Kind: "Deployment"},
+		TopoService{ID: "rh", Name: "redis-ha", Namespace: "boutique", Cluster: "cl-1", Kind: "StatefulSet"},
+		TopoService{ID: "metrics", Name: "stats", Namespace: "boutique", Cluster: "cl-1", Kind: "Deployment"},
+		TopoService{ID: "adb", Name: "a-db", Namespace: "boutique", Cluster: "cl-1", Kind: "StatefulSet"},
+	)
+	v.Links = append(v.Links,
+		TopoLink{From: "checkout", To: "gw", FromKind: "service", ToKind: "service", Protocol: "tcp", Port: 6379},
+		TopoLink{From: "gw", To: "rh", FromKind: "service", ToKind: "service", Protocol: "tcp", Port: 6379},
+		TopoLink{From: "gw", To: "metrics", FromKind: "service", ToKind: "service", Protocol: "tcp", Port: 9000},
+		TopoLink{From: "catalog", To: "adb", FromKind: "service", ToKind: "service", Protocol: "tcp", Port: 5432},
+	)
+	opts, err := ParseFuseOptions(map[string][]string{ParamInclude: {"dependencies,context_logs,k8s_events"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Extras = &fakeExtras{view: v}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	byName := map[string]TraceDependency{}
+	for _, d := range got.Dependencies.Entries {
+		order = append(order, d.Service+":"+d.Case)
+		byName[d.Service] = d
+	}
+	i := slices.Index(order, "redis-proxy:"+DepUntraced)
+	if i < 0 || i+1 >= len(order) || order[i+1] != "redis-ha:"+DepBackend {
+		t.Fatalf("dependencies %v", order)
+	}
+	if _, ok := byName["stats"]; ok {
+		t.Errorf("what the proxy calls on another port: %v", order)
+	}
+	rh := byName["redis-ha"]
+	if rh.Through != "boutique/redis-proxy" || rh.Strength != "weak" || len(rh.Via) != 1 || rh.Via[0].Direction != "callsThrough" || rh.Via[0].Port != 6379 {
+		t.Errorf("redis-ha: %+v", rh)
+	}
+	// Its pod is a resource every join reaches.
+	if !slices.ContainsFunc(got.Resources, func(r *Resource) bool {
+		return r.Pod == "redis-ha-0" && r.Dependency != nil && r.Dependency.Case == DepBackend
+	}) {
+		t.Errorf("redis-ha's pod is not a resource: %+v", got.Resources)
+	}
+	// The dependencies of the service whose spans are in error (checkoutservice) come before the others of their case.
+	// (a-db, of the healthy productcatalogservice, sorts first by name)
+	if j := slices.Index(order, "a-db:"+DepUntraced); j < 0 || j < i {
+		t.Errorf("a healthy service's dependency before the failing one's: %v", order)
+	}
+}
+
+// A measure that comes back empty is "none" when what it is made of is sent from the places' clusters (no container here
+// stopped since it started), and "not reported" when it is not (an older agent): an agent reading the answer can tell
+// "nothing happened" from "nothing is known".
+func TestAnEmptyMeasureSaysWhetherItIsNoneOrNotReported(t *testing.T) {
+	for _, sent := range []bool{true, false} {
+		f := newFake(t)
+		f.tempo = func(w http.ResponseWriter, r *http.Request) { writeJSON(w, tempoTrace()) }
+		var bases []string
+		var mu sync.Mutex
+		f.prom = func(w http.ResponseWriter, r *http.Request) {
+			q := r.Form.Get("query")
+			res := []any{}
+			if strings.HasPrefix(q, "count(last_over_time(") {
+				mu.Lock()
+				bases = append(bases, q)
+				mu.Unlock()
+				if _, err := parser.ParseExpr(q); err != nil {
+					t.Errorf("%s: %v", q, err)
+				}
+				if sent && strings.Contains(q, "last_terminated_reason") {
+					res = append(res, map[string]any{"metric": map[string]string{}, "values": []any{[]any{float64(at(100).Unix()), "3"}}})
+				}
+			}
+			writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": res}})
+		}
+		got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, FuseOptions{Measures: []string{MeasurePod, MeasureCluster}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		why := map[string]string{}
+		for _, m := range got.Measures.Missing {
+			why[m.ID] = m.Reason
+		}
+		want := MissingNotReported
+		if sent {
+			want = MissingNone
+		}
+		if why["pod.last_termination"] != want || why["pod.cpu"] != MissingNotReported || why["cluster.restarts_by_workload"] != MissingNotReported {
+			t.Errorf("sent %v: %v (asked %v)", sent, why, bases)
+		}
+		if !slices.ContainsFunc(bases, func(q string) bool {
+			return strings.Contains(q, `ikhnos_cluster_id="cl-1"`) && strings.Contains(q, "last_terminated_reason!=")
+		}) {
+			t.Errorf("the question: %v", bases)
+		}
 	}
 }

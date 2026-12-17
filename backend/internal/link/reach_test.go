@@ -14,7 +14,10 @@ import (
 // A responder whose control port does not answer is a failed test in a few seconds per address, not half a minute of an
 // owping stuck in its connect: so a cut link reads as down within a round, and its last good reading does not stay up.
 func TestAResponderThatDoesNotAnswerFailsAtOnce(t *testing.T) {
-	f := &fakeOwping{run: func([]string) ([]byte, []byte, error) { t.Fatal("owping run towards a responder that does not answer"); return nil, nil, nil }}
+	f := &fakeOwping{run: func([]string) ([]byte, []byte, error) {
+		t.Fatal("owping run towards a responder that does not answer")
+		return nil, nil, nil
+	}}
 	r := runnerFor(t, f, "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4")
 	var dialed []string
 	r.Reach = func(_ context.Context, _ netip.Addr, dst netip.AddrPort, timeout time.Duration) error {

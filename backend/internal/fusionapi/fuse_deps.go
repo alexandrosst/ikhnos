@@ -50,6 +50,12 @@ const (
 	DepUntraced = "untraced_dependency"
 )
 
+// DepBackend: what a dependency of the trace forwards to: the dependency (a proxy, a gateway, a load balancer that runs as a
+// service) was seen calling it on the port the trace's service reached the dependency on, or it is the only service the
+// dependency was seen calling. A datastore behind a proxy sends no span and is two hops from the trace, and is what a
+// failure behind the proxy is about. Listed right after the dependency it is reached through (Through), with its strength.
+const DepBackend = "backend"
+
 // DepInfrastructure: a service of the system namespaces the trace's pods depend on without calling it in the trace: the
 // DNS they were seen asking (or their cluster's), and the node agents (network, proxy, storage: a DaemonSet) on the nodes
 // they ran on. Listed apart from the others, with their own bound, since nothing of the trace would ever name them.
@@ -108,6 +114,8 @@ type TraceDependency struct {
 	Via []TraceDependencyEdge `json:"via"`
 	// Between are, for an intermediary, the failed or unanswered calls it sits in: the caller's resource and the callee's.
 	Between []TraceDependencyHop `json:"between,omitempty"`
+	// Through names, for a backend, the dependency it is reached through (its namespace/name), which is in the list too.
+	Through string `json:"through,omitempty"`
 	// Resources are the keys of the resources made of it (its pods, or the service by name when they are not known), which
 	// every join reached.
 	Resources []string `json:"resources"`
@@ -144,6 +152,19 @@ type depCandidate struct {
 	between []TraceDependencyHop
 	// nodes, for infrastructure on the trace's nodes, are those nodes' names: only its pods there are joined.
 	nodes []string
+	// through is, for a backend, the candidate it is reached through.
+	through *depCandidate
+}
+
+// failingResources are the keys of the trace's resources that have a span in error.
+func failingResources(tr *Trace) map[string]bool {
+	out := map[string]bool{}
+	for _, sp := range tr.Spans {
+		if sp.Status == "error" {
+			out[sp.Resource] = true
+		}
+	}
+	return out
 }
 
 func caseRank(c string) int {
@@ -304,14 +325,23 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 	if len(byID) == 0 && len(infra) == 0 {
 		return fd, nil
 	}
+	// What the dependencies forward to (DepBackend): one hop further, through a dependency only.
+	c.backends(ix, byID, inTrace, named, s)
 	cands := make([]*depCandidate, 0, len(byID))
 	for _, cd := range byID {
 		cands = append(cands, cd)
 	}
-	// The strongest ties first, then by name, so that the same trace gives the same list.
+	// The strongest ties first, those of a resource with a span in error before the others, then by name, so that the same
+	// trace gives the same list; a backend right after what it is reached through.
+	failing := failingResources(tr)
 	slices.SortFunc(cands, func(a, b *depCandidate) int {
-		return cmp.Or(cmp.Compare(caseRank(a.cas), caseRank(b.cas)),
-			cmp.Compare(a.sv.Namespace+"/"+a.sv.Name+"/"+a.sv.Cluster, b.sv.Namespace+"/"+b.sv.Name+"/"+b.sv.Cluster))
+		ka, kb := depKey(a, failing), depKey(b, failing)
+		for i := range ka {
+			if c := cmp.Compare(ka[i], kb[i]); c != 0 {
+				return c
+			}
+		}
+		return 0
 	})
 	var warns []string
 	cands, fd.Omitted, fd.TracedElsewhere, warns = c.pickDependencies(ctx, s, tr, cands)
@@ -333,6 +363,10 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 		d.Key = "d" + strconv.Itoa(i+1)
 		d.Service, d.Namespace, d.Cluster, d.Kind = cd.sv.Name, cd.sv.Namespace, cd.sv.Cluster, cd.sv.Kind
 		d.Case, d.Strength, d.Via, d.Between = cd.cas, depStrength[cd.cas], cd.via, cd.between
+		if cd.through != nil {
+			d.Through = cd.through.sv.Namespace + "/" + cd.through.sv.Name
+			d.Strength = depStrength[cd.through.cas] // as strong as the tie of what it is reached through
+		}
 		var vias []string
 		for _, e := range cd.via {
 			vias = append(vias, e.Resource)
@@ -375,6 +409,66 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 		fd.Entries = append(fd.Entries, d)
 	}
 	return fd, warns
+}
+
+// depKey orders the candidates: by the case of the tie (a backend by that of what it is reached through), those tied to a
+// resource with a span in error first, by name, and a backend after what it is reached through.
+func depKey(cd *depCandidate, failing map[string]bool) []string {
+	head, after := cd, "0"
+	if cd.through != nil {
+		head, after = cd.through, "1"+cd.sv.Namespace+"/"+cd.sv.Name+"/"+cd.sv.Cluster
+	}
+	fail := "1"
+	if slices.ContainsFunc(head.via, func(e TraceDependencyEdge) bool { return failing[e.Resource] }) {
+		fail = "0"
+	}
+	return []string{strconv.Itoa(caseRank(head.cas)), fail, head.sv.Namespace + "/" + head.sv.Name + "/" + head.sv.Cluster, after}
+}
+
+// backends adds what the candidates reached from the trace forward to (DepBackend): for each candidate the trace's services
+// were seen calling (on a port), the services it was seen calling on that same port, or, when it was seen calling only one
+// service, that one. A proxy forwards what it receives; a service that calls many on other ports is no proxy, and what it
+// calls is no part of the trace's path. Only one hop past the trace's own dependencies, and never past a backend.
+func (c *Client) backends(ix *topoIndex, byID map[string]*depCandidate, inTrace map[string]bool, named map[[3]string]bool, s Scope) {
+	proxies := make([]*depCandidate, 0, len(byID))
+	for _, cd := range byID {
+		proxies = append(proxies, cd)
+	}
+	slices.SortFunc(proxies, func(a, b *depCandidate) int { return cmp.Compare(a.sv.ID, b.sv.ID) })
+	for _, px := range proxies {
+		var ports []int
+		for _, e := range px.via {
+			if e.Direction == "calls" {
+				ports = append(ports, e.Port)
+			}
+		}
+		if len(ports) == 0 {
+			continue // (a caller of the trace's root: what it calls is the trace itself)
+		}
+		var out []TopoLink
+		for _, li := range ix.linksOf[px.sv.ID] {
+			if l := ix.v.Links[li]; serviceLink(l) && l.From == px.sv.ID && l.To != px.sv.ID {
+				out = append(out, l)
+			}
+		}
+		for _, l := range out {
+			to := ix.byID[l.To]
+			if to == nil || inTrace[to.ID] || named[[3]string{to.Name, to.Namespace, to.Cluster}] || !s.serviceVisible(to) || byID[to.ID] != nil {
+				continue
+			}
+			samePort := l.Port != 0 && slices.Contains(ports, l.Port)
+			if !samePort && len(out) != 1 {
+				continue
+			}
+			cd := &depCandidate{sv: to, cas: DepBackend, through: px}
+			for _, e := range px.via {
+				if e.Direction == "calls" {
+					cd.via = append(cd.via, TraceDependencyEdge{Resource: e.Resource, Direction: "callsThrough", Protocol: l.Protocol, Port: l.Port})
+				}
+			}
+			byID[to.ID] = cd
+		}
+	}
 }
 
 // serviceLink is a link between two services that is neither gone quiet nor the machinery's.
@@ -527,6 +621,9 @@ func (c *Client) pickDependencies(ctx context.Context, s Scope, tr *Trace, cands
 			if has[cd] {
 				traced = append(traced, cd.sv.Name)
 				continue
+			}
+			if cd.through != nil && !slices.Contains(kept, cd.through) {
+				continue // what it is reached through was not on this request's path, so neither is it
 			}
 			kept = append(kept, cd)
 		}
