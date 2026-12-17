@@ -218,6 +218,18 @@ func sendTelemetry(t *testing.T, ctx context.Context, conn *grpc.ClientConn) sen
 			{Name: "k8s.pod.memory.working_set", Unit: "By", Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
 				DataPoints: []*metricspb.NumberDataPoint{{TimeUnixNano: ns(at), Value: &metricspb.NumberDataPoint_AsInt{AsInt: 64 << 20}}}}}},
 		}}}})
+		// The cluster's object states of a datastore no span names (it is behind the cache, see depExtras): running, its container
+		// restarted three times, the last time killed for want of memory.
+		gauge := func(name string, v int64) *metricspb.Metric {
+			return &metricspb.Metric{Name: name, Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
+				DataPoints: []*metricspb.NumberDataPoint{{TimeUnixNano: ns(at), Value: &metricspb.NumberDataPoint_AsInt{AsInt: v}}}}}}
+		}
+		backend := &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("k8s.namespace.name", "shop"), str("k8s.pod.name", "cache-backend-0"),
+			str("k8s.node.name", "node-a"), str("k8s.statefulset.name", "cache-backend"), str("k8s.container.name", "redis"),
+			str("k8s.container.status.last_terminated_reason", "OOMKilled"), str("ikhnos.cluster.id", clusterID), str("ikhnos.source", "k8s-cluster")}}
+		rms = append(rms, &metricspb.ResourceMetrics{Resource: backend, ScopeMetrics: []*metricspb.ScopeMetrics{{Metrics: []*metricspb.Metric{
+			gauge("k8s.pod.phase", 2), gauge("k8s.container.restarts", int64(2+round)),
+		}}}})
 		if _, err := colmetrics.NewMetricsServiceClient(conn).Export(ctx, &colmetrics.ExportMetricsServiceRequest{ResourceMetrics: rms}); err != nil {
 			t.Fatalf("the gateway refused the metrics: %v", err)
 		}

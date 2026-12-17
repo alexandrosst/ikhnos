@@ -435,7 +435,8 @@ func (depExtras) Topology(context.Context) (*fusionapi.TopologyView, error) {
 	return &fusionapi.TopologyView{At: time.Now(), Services: []fusionapi.TopoService{
 		svc("fe", "frontend", "shop", "Deployment"), svc("co", "checkout", "payments", "StatefulSet"),
 		svc("c1", "cache", "shop", "Deployment"), svc("c2", "store", "shop", "StatefulSet"), svc("c3", "agent", "shop", "DaemonSet"),
-	}, Links: []fusionapi.TopoLink{link("fe", "c1"), link("fe", "c2"), link("fe", "c3")}}, nil
+		svc("b1", "cache-backend", "shop", "StatefulSet"),
+	}, Links: []fusionapi.TopoLink{link("fe", "c1"), link("fe", "c2"), link("fe", "c3"), link("c1", "b1")}}, nil
 }
 func (depExtras) Applications(context.Context) ([]fusionapi.AppGroup, error) { return nil, nil }
 func (depExtras) Changes(context.Context, time.Time, time.Time, []string, []string, int) ([]fusionapi.ChangeEvent, error) {
@@ -450,7 +451,8 @@ func checkDependencies(t *testing.T, ctx context.Context, c *fusionapi.Client, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Sources[fusionapi.SourceDependencies] != fusionapi.SourceOK || f.Dependencies == nil || len(f.Dependencies.Entries) != 3 {
+	// (and what cache forwards to on the same port, right after it)
+	if f.Sources[fusionapi.SourceDependencies] != fusionapi.SourceOK || f.Dependencies == nil || len(f.Dependencies.Entries) != 4 {
 		t.Fatalf("dependencies: %v %+v, warnings %v", f.Sources, f.Dependencies, f.Warnings)
 	}
 	for _, w := range f.Warnings {
@@ -459,8 +461,44 @@ func checkDependencies(t *testing.T, ctx context.Context, c *fusionapi.Client, s
 		}
 	}
 	for _, d := range f.Dependencies.Entries {
-		if len(d.Resources) != 1 || d.Case != fusionapi.DepUntraced {
+		want := fusionapi.DepUntraced
+		if d.Service == "cache-backend" {
+			want = fusionapi.DepBackend
+		}
+		if len(d.Resources) != 1 || d.Case != want {
 			t.Errorf("%+v", d)
 		}
+	}
+	if e := f.Dependencies.Entries; e[1].Service != "cache" || e[2].Service != "cache-backend" || e[2].Through != "shop/cache" {
+		t.Errorf("the backend after what it is reached through: %+v", e)
+	}
+	// The datastore behind the cache is joined by its pod, and says why its container last stopped: the fault a trace that
+	// stops at the cache is about.
+	var why []string
+	for _, p := range f.Measures.Pods {
+		if p.Pod != "cache-backend-0" {
+			continue
+		}
+		for _, m := range p.Measures {
+			if m.ID == "pod.last_termination" {
+				for _, ms := range m.Series {
+					why = append(why, ms.Labels["k8s_container_status_last_terminated_reason"])
+				}
+			}
+		}
+	}
+	if !slices.Equal(why, []string{"OOMKilled"}) {
+		t.Errorf("why the backend's container last stopped: %q (pods %+v, missing %+v)", why, f.Measures.Pods, f.Measures.Missing)
+	}
+	oom := false
+	for _, w := range f.Measures.Workloads {
+		for _, m := range w.Measures {
+			if w.Name == "cache-backend" && m.ID == "workload.oom_killed" && len(m.Series) == 1 && m.Series[0].Last != nil && *m.Series[0].Last == 1 {
+				oom = true
+			}
+		}
+	}
+	if !oom {
+		t.Errorf("the backend's workload: %+v", f.Measures.Workloads)
 	}
 }
