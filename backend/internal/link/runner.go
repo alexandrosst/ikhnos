@@ -45,6 +45,12 @@ type Runner struct {
 	DSCP int
 
 	Exec ExecFunc
+	// Reach checks that the responder's control port answers before a test is run (default: a TCP connection within
+	// ReachTimeout, 5 seconds, from the address the test leaves from). A black-holed responder otherwise holds owping in its
+	// connect until the test is killed (maxTime, half a minute), once per address tried, and the last good reading stays up
+	// for minutes after the link is cut. When Exec is replaced and Reach is not (tests), there is no check.
+	Reach        func(ctx context.Context, src netip.Addr, dst netip.AddrPort, timeout time.Duration) error
+	ReachTimeout time.Duration
 	// Source, if set, replaces the lookup of the local address the system uses to reach an address (for tests).
 	Source func(netip.Addr) (netip.Addr, bool)
 
@@ -83,8 +89,9 @@ const (
 	// maxSlowFailures is how many attempts that ended in silence (a black-holed port costs a whole timeout each) are made
 	// towards one peer in one direction before giving up on its remaining addresses for the round.
 	maxSlowFailures = 3
-	// maxBackoff is the longest a failing peer is left alone.
-	maxBackoff = 10 * time.Minute
+	// maxBackoff is the longest a failing peer is left alone: how long its recovery may go unseen. A peer that does not answer
+	// costs a few seconds per address (Reach), so it need not be left alone long.
+	maxBackoff = 3 * time.Minute
 	// maxAfterAllLost is how many more addresses are tried once one has completed a run in which every packet was lost. A
 	// run costs about a test time (15 s with the defaults), so more would not fit in the interval.
 	maxAfterAllLost = 1
@@ -117,8 +124,17 @@ func (r *Runner) Defaults() {
 	if r.PathEvery == 0 {
 		r.PathEvery = 10 * time.Minute
 	}
+	if r.Reach == nil && r.Exec == nil {
+		r.Reach = dialControl
+	}
+	if r.ReachTimeout == 0 {
+		r.ReachTimeout = 5 * time.Second
+	}
 	if r.Exec == nil {
 		r.Exec = osExec
+	}
+	if r.Meter != nil {
+		r.Meter.SetProbeOverdue(r.testTime() + 5*time.Second)
 	}
 	if r.Log == nil {
 		r.Log = slog.Default()
@@ -585,7 +601,7 @@ func (r *Runner) measure(ctx context.Context, p Peer, d Direction) string {
 	// failed, why.
 	try := func(a string) (settled bool, why string) {
 		tried[a] = true
-		res, why, n := r.once(ctx, a, d)
+		res, why, n := r.once(ctx, p.ID, a, d)
 		switch {
 		case why != "":
 			reason, note = why, n
@@ -675,7 +691,7 @@ func (r *Runner) candidates(p Peer) []string {
 
 // once runs one test towards addr and returns the result, or why it failed, and one line of what the program said on stderr
 // (made safe to log: see stderrNote).
-func (r *Runner) once(ctx context.Context, addr string, d Direction) (OwampResult, string, string) {
+func (r *Runner) once(ctx context.Context, peer, addr string, d Direction) (OwampResult, string, string) {
 	ip, err := netip.ParseAddr(addr)
 	if err != nil || ip.IsUnspecified() || ip.IsMulticast() {
 		return OwampResult{}, "other", ""
@@ -700,11 +716,20 @@ func (r *Runner) once(ctx context.Context, addr string, d Direction) (OwampResul
 		args = append(args, "-D", strconv.Itoa(r.DSCP))
 	}
 	args = append(args, net.JoinHostPort(ip.String(), strconv.Itoa(r.Port)))
+	if r.Reach != nil {
+		src, _ := r.sourceFor(ip)
+		if err := r.Reach(ctx, src, netip.AddrPortFrom(ip, uint16(r.Port)), r.ReachTimeout); err != nil {
+			var ne net.Error
+			timedOut := errors.As(err, &ne) && ne.Timeout()
+			return OwampResult{}, classify(err.Error(), timedOut), tidy("the control port did not answer: "+err.Error(), maxNote)
+		}
+	}
 	release, err := r.Gate.Acquire(ctx)
 	if err != nil {
 		return OwampResult{}, "timeout", ""
 	}
 	defer release()
+	r.Meter.ProbeStarted(peer, d)
 	cctx, cancel := context.WithTimeout(ctx, r.maxTime())
 	defer cancel()
 	out, errOut, err := r.Exec(cctx, r.Bin, args...)
@@ -807,6 +832,19 @@ func (r *Runner) sourceFor(ip netip.Addr) (netip.Addr, bool) {
 		return r.Source(ip)
 	}
 	return routeSource(ip)
+}
+
+// dialControl opens and closes a TCP connection to the responder's control port, from src when it is set.
+func dialControl(ctx context.Context, src netip.Addr, dst netip.AddrPort, timeout time.Duration) error {
+	d := net.Dialer{Timeout: timeout}
+	if src.IsValid() {
+		d.LocalAddr = &net.TCPAddr{IP: src.AsSlice(), Zone: src.Zone()}
+	}
+	c, err := d.DialContext(ctx, "tcp", dst.String())
+	if err != nil {
+		return err
+	}
+	return c.Close()
 }
 
 // routeSource is the local address the system sends to ip from, or false if there is no route (or ip cannot be sent to).

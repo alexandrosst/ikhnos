@@ -224,12 +224,12 @@ func TestARunThatCannotBeWhatWasAskedForIsNotRecorded(t *testing.T) {
 	} {
 		f := &fakeOwping{run: func([]string) ([]byte, []byte, error) { return []byte(in), nil, nil }}
 		r := runnerFor(t, f, "10.0.0.1")
-		if _, why, _ := r.once(context.Background(), "10.0.0.1", Forward); why == "" {
+		if _, why, _ := r.once(context.Background(), "cl-a", "10.0.0.1", Forward); why == "" {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	f := &fakeOwping{run: func([]string) ([]byte, []byte, error) { return summary(t, "owping_to.txt"), nil, nil }}
-	if _, why, _ := runnerFor(t, f, "10.0.0.1").once(context.Background(), "10.0.0.1", Forward); why != "" {
+	if _, why, _ := runnerFor(t, f, "10.0.0.1").once(context.Background(), "cl-a", "10.0.0.1", Forward); why != "" {
 		t.Errorf("a real run was refused: %s", why)
 	}
 }
@@ -300,7 +300,7 @@ func TestAddressesAreCheckedBeforeTheyReachTheCommandLine(t *testing.T) {
 	f := &fakeOwping{run: func([]string) ([]byte, []byte, error) { return nil, nil, nil }}
 	r := runnerFor(t, f)
 	for _, bad := range []string{"-A", "10.0.0.1; rm -rf /", "0.0.0.0", "224.0.0.1", "host.example", ""} {
-		if _, why, _ := r.once(context.Background(), bad, Forward); why == "" {
+		if _, why, _ := r.once(context.Background(), "cl-a", bad, Forward); why == "" {
 			t.Errorf("%q was accepted", bad)
 		}
 	}
@@ -313,7 +313,7 @@ func TestTheDSCPIsSetAndIPv6IsBracketed(t *testing.T) {
 	f := &fakeOwping{run: func([]string) ([]byte, []byte, error) { return summary(t, "owping_to.txt"), nil, nil }}
 	r := runnerFor(t, f)
 	r.DSCP = 46
-	r.once(context.Background(), "2001:db8::1", Forward)
+	r.once(context.Background(), "cl-a", "2001:db8::1", Forward)
 	joined := strings.Join(f.calls[0], " ")
 	for _, want := range []string{"-A O", "-D 46", "[2001:db8::1]:861"} {
 		if !strings.Contains(joined, want) {

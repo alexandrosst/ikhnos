@@ -208,6 +208,9 @@ type probeStats struct {
 	lastOK time.Time
 	// tried says an attempt has been recorded, and failedLast that the latest one failed.
 	tried, failedLast bool
+	// running is when the test under way in this direction started (zero when none is): one that runs past the time a
+	// healthy test takes (Meter.probeOverdue) leaves the direction's state unknown, not that of the run before it.
+	running time.Time
 	// onTraffic says whether the latest run went to an address the peer's real traffic is seen using (1) or to another
 	// (0): -1 when the traffic's addresses are not known, or there is no latest run.
 	onTraffic int8
@@ -234,6 +237,7 @@ func (m *Meter) ObserveProbe(peer string, d Direction, r OwampResult) {
 	s.last = &cp
 	s.lastOK = m.now()
 	s.tried, s.failedLast = true, false
+	s.running = time.Time{}
 	s.onTraffic = -1
 }
 
@@ -274,7 +278,35 @@ func (m *Meter) ProbeFailed(peer string, d Direction, reason string) {
 	s.failed[reason]++
 	s.last = nil
 	s.tried, s.failedLast = true, true
+	s.running = time.Time{}
 	s.onTraffic = -1
+}
+
+// ProbeStarted notes that a test in a direction has started. Until it ends, the direction keeps its last reading; once it has
+// run past the time a healthy test takes (SetProbeOverdue), the direction's per-run readings and its probe_up are withdrawn:
+// a test that hangs is what a link cut in the middle of it looks like, and the run before it no longer says how the link is.
+func (m *Meter) ProbeStarted(peer string, d Direction) {
+	if m == nil || !m.Peers.Has(peer) {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.probe(peer, d).running = m.now()
+}
+
+// SetProbeOverdue sets how long a test may run before its direction's state is withdrawn (zero: never).
+func (m *Meter) SetProbeOverdue(d time.Duration) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.probeOverdue = d
+	m.mu.Unlock()
+}
+
+// overdue says a direction's test has run past the time a healthy one takes. Called with m.mu held.
+func (m *Meter) overdue(s *probeStats) bool {
+	return s != nil && !s.running.IsZero() && m.probeOverdue > 0 && m.now().Sub(s.running) > m.probeOverdue
 }
 
 func (m *Meter) probe(peer string, d Direction) *probeStats {
@@ -336,7 +368,7 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 	gauge := func(name, help string, get func(*OwampResult) []sample) {
 		head(name, "gauge", help)
 		each(func(p string, d Direction, s *probeStats) {
-			if s == nil || s.last == nil {
+			if s == nil || s.last == nil || m.overdue(s) {
 				return
 			}
 			r := s.last
@@ -399,9 +431,9 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 	})
 	gauge("ikhnos_link_probe_clock_error_seconds", "The bound on the clock error the tool derived for the most recent run. Present only when the clocks were synchronised.", func(r *OwampResult) []sample { return one(r.ClockError, r.HasClockError && r.Synchronized) })
 	gauge("ikhnos_link_probe_path_hops", "Routers crossed by the test packets in the most recent run, from the TTL they arrived with.", func(r *OwampResult) []sample { return one(float64(r.Hops), r.Hops > 0) })
-	head("ikhnos_link_probe_up", "gauge", "1 if the latest probe run in this direction completed, 0 if it failed (the per-run gauges are then absent). Absent until the first attempt.")
+	head("ikhnos_link_probe_up", "gauge", "1 if the latest probe run in this direction completed, 0 if it failed (the per-run gauges are then absent). Absent until the first attempt, and while a test runs past the time a healthy one takes (a link cut in the middle of it), as are the per-run gauges.")
 	each(func(p string, d Direction, s *probeStats) {
-		if s != nil && s.tried {
+		if s != nil && s.tried && !m.overdue(s) {
 			v := 1
 			if s.failedLast {
 				v = 0
@@ -411,7 +443,7 @@ func (m *Meter) writeProbes(w io.Writer, own string, peerIDs []string) {
 	})
 	head("ikhnos_link_probe_on_traffic_path", "gauge", "1 if the latest probe run in this direction went to an address the peer's real traffic is seen using, 0 if it had to fall back to another address of the peer (it then measured another path than the one the services use). Absent when the traffic's addresses are not known, or the latest run failed.")
 	each(func(p string, d Direction, s *probeStats) {
-		if s != nil && s.last != nil && s.onTraffic >= 0 {
+		if s != nil && s.last != nil && s.onTraffic >= 0 && !m.overdue(s) {
 			fmt.Fprintf(w, "ikhnos_link_probe_on_traffic_path{%s} %d\n", lbl(p, d), s.onTraffic)
 		}
 	})

@@ -112,7 +112,7 @@
   {
     "name": "ikhnos_link_probe_up",
     "type": "gauge",
-    "description": "1 if the latest probe run in this direction completed, 0 if it failed (the per-run gauges are then absent). Absent until the first attempt."
+    "description": "1 if the latest probe run in this direction completed, 0 if it failed (the per-run gauges are then absent). Absent until the first attempt, and while a test runs past the time a healthy one takes (a link cut in the middle of it), as are the per-run gauges."
   },
   {
     "name": "ikhnos_link_receive_drops_total",

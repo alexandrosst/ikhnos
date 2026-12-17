@@ -78,9 +78,11 @@ type Meter struct {
 	probing    bool
 	probesOnly bool
 	probes     map[string]*probeStats
-	paths      map[string]*pathStats
-	tp         map[string]*tpStats
-	connects   map[string]*connectStats
+	// probeOverdue is how long a probe test may run before its direction's state is withdrawn (see ProbeStarted).
+	probeOverdue time.Duration
+	paths        map[string]*pathStats
+	tp           map[string]*tpStats
+	connects     map[string]*connectStats
 	// absent is since when each kind of state (see Forget) has belonged to a peer that is not in the peer list.
 	absent absence
 	// timingConnects turns the connect-timing series on.
