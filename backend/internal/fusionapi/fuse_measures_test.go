@@ -125,7 +125,7 @@ func TestFusedMeasuresAreTheDashboardsFiguresForWhereTheTraceRan(t *testing.T) {
 			}
 		}
 	}
-	want += 3 * 2 // availability: each workload's ready share, its restarts and their reasons, per kind
+	want += 4 * 2 // availability: each workload's ready share, its pods not running, its restarts and their reasons, per kind
 	want++        // whether each cluster of the trace was still sending at the end of the window
 	if len(m.queries) != want {
 		t.Errorf("%d queries, want %d", len(m.queries), want)

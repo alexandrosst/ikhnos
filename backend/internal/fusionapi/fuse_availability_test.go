@@ -60,6 +60,8 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 			result = []any{map[string]any{"metric": why, "values": []any{[]any{1791203400.0, "1"}}}}
 		case strings.HasPrefix(q, "sum by") && strings.Contains(q, "max_over_time(k8s_container_restarts"):
 			result = []any{map[string]any{"metric": co, "values": []any{[]any{1791203400.0, "3"}}}}
+		case strings.HasPrefix(q, "max_over_time((count by") && strings.Contains(q, "k8s_pod_phase"):
+			result = []any{map[string]any{"metric": co, "values": []any{[]any{1791203400.0, "1"}}}}
 		}
 		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": result}})
 	}
@@ -109,10 +111,15 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 			t.Errorf("missing: %+v", m)
 		}
 	}
-	// The ready share is read over the window; the restarts and their reasons at its end, over the whole of it.
+	// One of its pods at most was not running at a time in the window.
+	if nr := ws[0].NotRunning; nr == nil || *nr != 1 {
+		t.Errorf("not running: %v", nr)
+	}
+	// The ready share is read over the window; the pods not running, the restarts and their reasons at its end, over the
+	// whole of it.
 	mu.Lock()
 	defer mu.Unlock()
-	if len(promAsked) != 3 {
+	if len(promAsked) != 4 {
 		t.Errorf("asked Prometheus: %q", promAsked)
 	}
 }

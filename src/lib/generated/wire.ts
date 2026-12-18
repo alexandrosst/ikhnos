@@ -3578,6 +3578,7 @@ export interface WorkloadAvailability {
   name: string
   ready?: WindowReady
   restarts?: WindowRestarts
+  notRunning?: number
 }
 
 export interface WorkloadDoc {
