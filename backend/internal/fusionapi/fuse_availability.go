@@ -77,9 +77,10 @@ type WorkloadAvailability struct {
 	Name     string          `json:"name"`
 	Ready    *WindowReady    `json:"ready,omitempty"`
 	Restarts *WindowRestarts `json:"restarts,omitempty"`
-	// NotRunning is the most pods it had at once in the window that were not running (pending, failed or unknown). A low
-	// ready share with no restarts and pods not running is a workload whose pods could not run (a failed node or disk,
-	// nothing schedulable, an image that cannot be pulled), not one that crashed.
+	// NotRunning is the most pods it had at once in the window that were pending or unknown. A low ready share with no
+	// restarts and pods not running is a workload whose pods could not run (a failed node or disk, nothing schedulable, an
+	// image that cannot be pulled), not one that crashed. Failed pods are not counted: they are dead and kept until deleted
+	// (evicted ones among them), and would keep the figure up after the workload is healthy again.
 	NotRunning *float64 `json:"notRunning,omitempty"`
 }
 
@@ -125,7 +126,7 @@ var (
 		`(max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}) > 0), 1)`}
 	// A container's restart count is a gauge whose series is split when the reason of its last stop (a label) changes:
 	// the restarts in the window are, per container, the highest count it had less the lowest, whichever series had them.
-	availabilityNotRunning = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `max_over_time((count by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_pod_phase{SEL} != 2 != 3) or ` +
+	availabilityNotRunning = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `max_over_time((count by (ikhnos_cluster_id, k8s_namespace_name, {W}) ((k8s_pod_phase{SEL} == 1) or (k8s_pod_phase{SEL} == 5)) or ` +
 		`0 * max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}))[WINDOW:1m])`}
 	availabilityRestarts = measureDef{id: "availability.restarts", group: MeasureWorkload, expr: `sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (` + restartsInWindow + `)`}
 	availabilityReasons  = measureDef{id: "availability.restarts", group: MeasureWorkload, expr: `count by (ikhnos_cluster_id, k8s_namespace_name, {W}, k8s_container_status_last_terminated_reason) (` +

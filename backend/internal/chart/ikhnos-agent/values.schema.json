@@ -638,6 +638,10 @@
             "insecureSkipVerify": {
               "type": "boolean"
             },
+            "nodeInterval": {
+              "type": "string",
+              "pattern": "^$|^[0-9]+(ms|s|m|h)$"
+            },
             "address": {
               "enum": ["ip", "nodeName"]
             },

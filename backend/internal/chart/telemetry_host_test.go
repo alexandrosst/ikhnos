@@ -138,7 +138,8 @@ func TestHostmetricsHasNoNetworkScraperThatWouldReadThePodsOwnInterfaces(t *test
 			t.Errorf("hostmetrics lost its %s scraper: %v", want, scrapers)
 		}
 	}
-	if groups := stringsOf(t, sub(t, cfg, "receivers", "kubelet_stats")["metric_groups"]); indexOf(groups, "node") < 0 {
+	// (read by a receiver of its own, at the node's shorter interval: telemetry.kubelet.nodeInterval)
+	if groups := stringsOf(t, sub(t, cfg, "receivers", "kubelet_stats/node")["metric_groups"]); indexOf(groups, "node") < 0 {
 		t.Errorf("kubelet_stats' node group is where the node's network totals come from, got %v", groups)
 	}
 }
@@ -206,18 +207,34 @@ func TestKubeletStatsMetricGroupsFollowTheSignalsThatAskForThem(t *testing.T) {
 		set  []string
 		want string
 	}{
-		"resourceUsage":             {[]string{"telemetry.resourceUsage.metrics.enabled=true"}, "container,pod,node"},
-		"nodeRuntime":               {[]string{"telemetry.nodeRuntime.metrics.enabled=true"}, "pod,node,volume"},
-		"resourceUsage+nodeRuntime": {[]string{"telemetry.resourceUsage.metrics.enabled=true", "telemetry.nodeRuntime.metrics.enabled=true"}, "container,pod,node,volume"},
+		"resourceUsage":                    {[]string{"telemetry.resourceUsage.metrics.enabled=true"}, "container,pod,node"},
+		"nodeRuntime":                      {[]string{"telemetry.nodeRuntime.metrics.enabled=true"}, "pod,node,volume"},
+		"resourceUsage+nodeRuntime":        {[]string{"telemetry.resourceUsage.metrics.enabled=true", "telemetry.nodeRuntime.metrics.enabled=true"}, "container,pod,node,volume"},
+		"with the node read with the rest": {[]string{"telemetry.resourceUsage.metrics.enabled=true", "telemetry.kubelet.nodeInterval=30s"}, "container,pod,node"},
 	} {
 		var args []string
 		for _, s := range tc.set {
 			args = append(args, "--set", s)
 		}
 		cfg := hostConfig(t, withTel(args...)...)
-		got := strings.Join(stringsOf(t, sub(t, cfg, "receivers", "kubelet_stats")["metric_groups"]), ",")
-		if got != tc.want {
-			t.Errorf("%s: metric_groups = %s, want %s", name, got, tc.want)
+		// The node group is read by a receiver of its own at telemetry.kubelet.nodeInterval (10s), unless that is the others'.
+		var groups []string
+		for _, r := range []string{"kubelet_stats", "kubelet_stats/node"} {
+			if rc, ok := sub(t, cfg, "receivers")[r].(map[string]any); ok {
+				groups = append(groups, stringsOf(t, rc["metric_groups"])...)
+				if r == "kubelet_stats/node" && (rc["collection_interval"] != "10s" || strings.Join(stringsOf(t, rc["metric_groups"]), ",") != "node") {
+					t.Errorf("%s: the node's own receiver: %v", name, rc)
+				}
+			}
+		}
+		var ordered []string
+		for _, g := range []string{"container", "pod", "node", "volume"} {
+			if slices.Contains(groups, g) {
+				ordered = append(ordered, g)
+			}
+		}
+		if got := strings.Join(ordered, ","); got != tc.want || len(groups) != len(ordered) {
+			t.Errorf("%s: metric_groups = %v, want %s, each once", name, groups, tc.want)
 		}
 	}
 }

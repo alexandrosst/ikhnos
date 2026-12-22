@@ -45,6 +45,7 @@ const (
 	needUsage        = "the agent's telemetry.resourceUsage (or nodeRuntime) metrics: the kubelet's figures"
 	needState        = "the agent's telemetry.kubernetesState metrics: the cluster's object states"
 	needUsageState   = needUsage + ", and " + needState
+	needPressure     = needState + ", from an agent of this release or later (it reports the nodes' pressure conditions)"
 	needTermination  = needState + ", from an agent of this release or later (it puts why each container's last run ended on its series; a cluster none of whose containers has restarted since it started has none to put)"
 	needThrottling   = "the agent's telemetry.resourceUsage with cpuThrottling (the CFS counters of the kubelet's cAdvisor endpoint), for containers that set a CPU limit"
 	needVolumes      = "the agent's telemetry.nodeRuntime metrics (the kubelet's volume figures), with the pods' metadata that names the claim"
@@ -84,6 +85,11 @@ var measureBasis = map[string]string{
 	"cluster.deployments_below_desired": `k8s_deployment_desired{SEL}`,
 }
 
+// listMeasures are the measures that are lists of what is wrong, by name: empty for a place where nothing is, which is an
+// answer (given as the measure with no series) when what they are made of is sent.
+var listMeasures = map[string]bool{"cluster.restarts_by_workload": true, "cluster.workloads_below_desired": true,
+	"cluster.pods_not_running_by_pod": true}
+
 // basisTermination: the cluster's agent puts why containers' last runs ended on their series.
 const basisTermination = `k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""}`
 
@@ -116,6 +122,8 @@ var measureDefs = []measureDef{
 		`max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{SEL})`},
 	{"pod.containers_not_ready", "Containers not ready", unitCount, MeasurePod, "", needState,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (1 - k8s_container_ready{SEL})`},
+	{"pod.ephemeral_storage", "Ephemeral storage in use: its containers' writable layers, their logs and its emptyDir volumes, on its node's disk (what the kubelet evicts it for when that disk runs short, past its ephemeral-storage limit)", unitBytes, MeasurePod, "", needUsage,
+		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_filesystem_usage_bytes{SEL})`},
 	{"pod.volume_used", "Volume space used, share of capacity, by PersistentVolumeClaim", unitPercent, MeasurePod, "", needVolumes,
 		`100 * (1 - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_persistentvolumeclaim_name) (k8s_volume_available_bytes{SEL, k8s_persistentvolumeclaim_name!=""}) / max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_persistentvolumeclaim_name) (k8s_volume_capacity_bytes{SEL, k8s_persistentvolumeclaim_name!=""}))`},
 
@@ -128,6 +136,8 @@ var measureDefs = []measureDef{
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_pod_phase{SEL} == bool 2)`},
 	{"workload.pods_not_running", "Pods pending, failed or unknown", unitCount, MeasureWorkload, "Namespaces and workloads › Pods not running", needState,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) ((k8s_pod_phase{SEL} == bool 1) + (k8s_pod_phase{SEL} == bool 4) + (k8s_pod_phase{SEL} == bool 5))`},
+	{"workload.pods_by_phase", "Pods not running, by phase: pending (not yet scheduled or started), failed (dead and kept until deleted: evicted ones among them, so a count that stays up after the workload is healthy again is these) and unknown (its node stopped reporting)", unitCount, MeasureWorkload, "", needState,
+		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}, phase) (label_replace(k8s_pod_phase{SEL} == bool 1, "phase", "pending", "", "") or label_replace(k8s_pod_phase{SEL} == bool 4, "phase", "failed", "", "") or label_replace(k8s_pod_phase{SEL} == bool 5, "phase", "unknown", "", ""))`},
 	{"workload.cpu", "CPU in use, all its pods", unitCores, MeasureWorkload, "Namespaces and workloads › CPU in use (cores)", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_pod_cpu_usage{SEL})`},
 	{"workload.memory", "Memory in use, all its pods", unitBytes, MeasureWorkload, "Namespaces and workloads › Memory in use", needUsage,
@@ -140,6 +150,12 @@ var measureDefs = []measureDef{
 	// The nodes the trace's pods ran on.
 	{"node.ready", "Ready (1) or not (0)", unitState, MeasureNode, "Clusters and nodes › Nodes ready", needState,
 		`max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_condition_ready{SEL})`},
+	{"node.memory_pressure", "Memory pressure, as the kubelet set it: 1 under pressure (it evicts pods to free memory), 0 not, -1 unknown", unitState, MeasureNode, "", needPressure,
+		`max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_condition_memory_pressure{SEL})`},
+	{"node.disk_pressure", "Disk pressure, as the kubelet set it: 1 under pressure (it evicts pods to free their ephemeral storage and removes unused images), 0 not, -1 unknown", unitState, MeasureNode, "", needPressure,
+		`max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_condition_disk_pressure{SEL})`},
+	{"node.pid_pressure", "Process-ID pressure, as the kubelet set it: 1 under pressure (it evicts pods to free process IDs), 0 not, -1 unknown", unitState, MeasureNode, "", needPressure,
+		`max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_condition_pid_pressure{SEL})`},
 	{"node.cpu", "CPU in use", unitCores, MeasureNode, "Clusters and nodes › Node CPU use", needUsage,
 		`max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_cpu_usage{SEL})`},
 	{"node.cpu_of_allocatable", "CPU in use, share of allocatable", unitPercent, MeasureNode, "Clusters and nodes › Node CPU, share of allocatable", needUsageState,
@@ -150,6 +166,8 @@ var measureDefs = []measureDef{
 		`100 * max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_memory_working_set_bytes{SEL}) / on (ikhnos_cluster_id, k8s_node_name) max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_allocatable_memory_bytes{SEL})`},
 	{"node.disk_used", "Disk used, share of capacity", unitPercent, MeasureNode, "Clusters and nodes › Node disk used", needUsage,
 		`100 * max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_filesystem_usage_bytes{SEL}) / on (ikhnos_cluster_id, k8s_node_name) max by (ikhnos_cluster_id, k8s_node_name) (k8s_node_filesystem_capacity_bytes{SEL})`},
+	{"node.disk_by_pod", "Who uses its disk: the pods on it with the most ephemeral storage (writable layers, logs, emptyDir volumes), at most 5", unitBytes, MeasureNode, "", needUsage,
+		`topk(5, sum by (ikhnos_cluster_id, k8s_node_name, k8s_namespace_name, k8s_pod_name) (k8s_pod_filesystem_usage_bytes{SEL}))`},
 	{"node.network", "Network traffic, by direction", unitBytesPerSec, MeasureNode, "Clusters and nodes › Node network", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_node_name, direction) (rate(k8s_node_network_io_bytes_total{SEL}[RATE]))`},
 	{"node.network_errors", "Network errors, by direction", unitPerSec, MeasureNode, "", needUsage,
@@ -177,8 +195,10 @@ var measureDefs = []measureDef{
 		`topk(10, sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name, k8s_statefulset_name, k8s_daemonset_name) (increase(k8s_container_restarts{SEL}[1h])) > 0)`},
 	{"cluster.workloads_below_desired", "Replicas missing, by workload: the Deployments and StatefulSets below their desired replicas (at most 10, the most first)", unitCount, MeasureCluster, "", needState,
 		`topk(10, (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) (k8s_deployment_desired{SEL}) - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) (k8s_deployment_available{SEL})) > 0 or (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_statefulset_name) (k8s_statefulset_desired_pods{SEL}) - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_statefulset_name) (k8s_statefulset_ready_pods{SEL})) > 0)`},
-	{"cluster.pods_not_running_by_pod", "Pods pending, failed or unknown, by pod: its phase (1 pending, 4 failed, 5 unknown; at most 10)", unitState, MeasureCluster, "", needState,
-		`topk(10, max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{SEL}) != 2 != 3)`},
+	{"cluster.pods_not_running_by_pod", "Pods pending or unknown, by pod: its phase (1 pending, 5 unknown; at most 10). Failed pods, dead and kept until deleted (evicted ones among them), are not listed: they are counted in cluster.pods_by_phase", unitState, MeasureCluster, "", needState,
+		`topk(10, max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{SEL}) != 2 != 3 != 4)`},
+	{"cluster.pods_by_phase", "Pods not running, by phase: pending, failed (dead and kept until deleted: evicted ones among them) and unknown", unitCount, MeasureCluster, "", needState,
+		`sum by (ikhnos_cluster_id, phase) (label_replace(k8s_pod_phase{SEL} == bool 1, "phase", "pending", "", "") or label_replace(k8s_pod_phase{SEL} == bool 4, "phase", "failed", "", "") or label_replace(k8s_pod_phase{SEL} == bool 5, "phase", "unknown", "", ""))`},
 
 	// The links between two clusters a call of the trace crossed: what each cluster measured towards the other, so most
 	// come in both directions (cluster, peer, and direction where the series has one).

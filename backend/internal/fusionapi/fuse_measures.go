@@ -739,6 +739,21 @@ func (r *fuseRun) measures() {
 			}
 		}
 		none := r.emptyIsNone(asks)
+		// A list (the workloads that restarted, those below their replicas, the pods not running, by name) that has nothing in
+		// it for a place, where what it is made of is sent, is an empty list: given as the measure with no series, not as missing.
+		for _, j := range jobs {
+			if !listMeasures[j.def.id] || j.err != nil || !(found[j.def.id] || none[j.def.id]) {
+				continue
+			}
+			for _, p := range j.places {
+				if slices.ContainsFunc(p.measures, func(m Measure) bool { return m.ID == j.def.id }) {
+					continue
+				}
+				q, _ := j.def.exprFor(j.kind, measureSelector(j.def.group, []*mplace{p}), times)
+				p.measures = append(p.measures, Measure{ID: j.def.id, Label: j.def.label, Unit: j.def.unit, Dashboard: j.def.dashboard, Query: q, Series: []MeasureSeries{}})
+			}
+			found[j.def.id] = true
+		}
 		r.apply(func() {
 			for _, g := range groups {
 				for _, p := range placesOf[g] {

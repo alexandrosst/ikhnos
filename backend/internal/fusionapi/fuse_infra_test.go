@@ -340,7 +340,7 @@ func TestAnEmptyMeasureSaysWhetherItIsNoneOrNotReported(t *testing.T) {
 				if _, err := parser.ParseExpr(q); err != nil {
 					t.Errorf("%s: %v", q, err)
 				}
-				if sent && strings.Contains(q, "last_terminated_reason") {
+				if sent && (strings.Contains(q, "last_terminated_reason") || strings.Contains(q, "(k8s_container_restarts{")) {
 					res = append(res, map[string]any{"metric": map[string]string{}, "values": []any{[]any{float64(at(100).Unix()), "3"}}})
 				}
 			}
@@ -358,8 +358,15 @@ func TestAnEmptyMeasureSaysWhetherItIsNoneOrNotReported(t *testing.T) {
 		if sent {
 			want = MissingNone
 		}
-		if why["pod.last_termination"] != want || why["pod.cpu"] != MissingNotReported || why["cluster.restarts_by_workload"] != MissingNotReported {
+		if why["pod.last_termination"] != want || why["pod.cpu"] != MissingNotReported {
 			t.Errorf("sent %v: %v (asked %v)", sent, why, bases)
+		}
+		// A list of what is wrong, by name, that is empty where what it is made of is sent is given empty, not as missing.
+		listed := slices.ContainsFunc(got.Measures.Clusters, func(c ClusterMeasures) bool {
+			return slices.ContainsFunc(c.Measures, func(m Measure) bool { return m.ID == "cluster.restarts_by_workload" && m.Series != nil && len(m.Series) == 0 })
+		})
+		if _, missing := why["cluster.restarts_by_workload"]; listed == missing || listed != sent {
+			t.Errorf("sent %v: the empty list listed %v, missing %v (%v)", sent, listed, missing, why)
 		}
 		if !slices.ContainsFunc(bases, func(q string) bool {
 			return strings.Contains(q, `ikhnos_cluster_id="cl-1"`) && strings.Contains(q, "last_terminated_reason!=")

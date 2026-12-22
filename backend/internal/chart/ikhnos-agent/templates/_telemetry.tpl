@@ -1857,3 +1857,34 @@ echo "kepler preflight: the kernel accepts eBPF tracing programs (or the probe c
 {{- $v := .Values.telemetry.accelerators.metrics.applyScope -}}
 {{- if kindIs "string" $v -}}{{- if eq $v "auto" -}}{{- include "agent.telemetryScopeDefined" . -}}{{- end -}}{{- else if $v -}}true{{- end -}}
 {{- end -}}
+
+{{/* How kubelet_stats reaches the kubelet, and which groups it asks for: shared by the receiver of every group and that of the
+     node group alone (telemetry.kubelet.nodeInterval). Takes a dict: root (the chart's context), groups. */}}
+{{- define "agent.kubeletStatsConn" -}}
+{{- $root := .root }}{{ $v := .root.Values }}{{ $groups := .groups }}
+        {{- if $v.telemetry.kubelet.viaAPIServer }}
+        # Through the API server: with auth_type kubeConfig and no kubeconfig file the receiver falls back to the pod's
+        # in-cluster credentials (verified by running it) and asks GET /api/v1/nodes/<endpoint>/proxy/stats/summary, so the
+        # endpoint is the node's NAME and the kubelet's own certificate is never seen by this pod. insecure_skip_verify
+        # is deliberately absent: in this mode it would switch off verification of the API server instead.
+        auth_type: kubeConfig
+        endpoint: {{ include "agent.telemetryKubeletEndpoint" $root | quote }}
+        {{- else }}
+        auth_type: serviceAccount
+        # The node's own IP (status.hostIP, the NODE_IP env var) unless telemetry.kubelet.address says otherwise: a node
+        # name is not always resolvable from a pod, an IP always is. The kubelet's certificate is verified against the
+        # cluster CA (or telemetry.kubelet.ca) unless telemetry.kubelet.insecureSkipVerify opts out (see values.yaml
+        # for when that is needed).
+        endpoint: {{ include "agent.telemetryKubeletEndpoint" $root | quote }}
+        insecure_skip_verify: {{ $v.telemetry.kubelet.insecureSkipVerify }}
+        {{- if include "agent.telemetryKubeletCA" $root }}
+        ca_file: /etc/ikhnos/kubelet-ca/ca.crt
+        {{- end }}
+        {{- end }}
+        metric_groups: {{ $groups | toJson }}
+        {{- if and (has "volume" $groups) (include "agent.telemetryKubeletPodMetadata" $root) }}
+        # The volume series name the claim behind a volume (k8s.persistentvolumeclaim.name) only with this: the receiver
+        # then reads the pod specs from the kubelet's /pods as well. See agent.telemetryKubeletPodMetadata for when.
+        extra_metadata_labels: [k8s.volume.type]
+        {{- end }}
+{{- end -}}

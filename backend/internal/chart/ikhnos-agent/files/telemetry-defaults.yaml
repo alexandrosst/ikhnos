@@ -219,6 +219,7 @@ telemetry:
       key: ca.crt
       secret: ''
     insecureSkipVerify: false
+    nodeInterval: 10s
     viaAPIServer: false
   clusterLinks:
     hub:

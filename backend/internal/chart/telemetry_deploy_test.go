@@ -136,10 +136,10 @@ func TestSingleSignalIntentsDeployOnlyTheirOwnExtractors(t *testing.T) {
 	cases := map[string]want{
 		"resourceUsage": {
 			set: []string{"telemetry.resourceUsage.metrics.enabled=true"}, objects: hostObjs, rules: kubeletThrottling,
-			hostPaths: map[string][]string{hp: {"/proc"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"host_metrics", "kubelet_stats", "prometheus/cadvisor"}}},
+			hostPaths: map[string][]string{hp: {"/proc"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"host_metrics", "kubelet_stats", "kubelet_stats/node", "prometheus/cadvisor"}}},
 		"nodeRuntime": {
 			set: []string{"telemetry.nodeRuntime.metrics.enabled=true"}, objects: hostObjs, rules: kubelet,
-			ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"kubelet_stats"}}},
+			ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"kubelet_stats", "kubelet_stats/node"}}},
 		"systemLogs": {
 			set: []string{"telemetry.systemLogs.logs.enabled=true"}, objects: hostObjs, rules: podsOnly,
 			hostPaths: map[string][]string{hp: {"/var/log/pods"}}, ports: map[string][]int32{hp: {13133}}, receivers: map[string][]string{host: {"file_log/containers"}}},

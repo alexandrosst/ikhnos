@@ -783,6 +783,11 @@ telemetry:
     # name the CA that signed them (ca, below); let the API server make the call (viaAPIServer, below); or set this to true.
     # true skips verification for this one connection and sends the token to whatever answers on that address.
     insecureSkipVerify: false
+    # How often the node's own figures are read from the kubelet (its memory, filesystem and network as the kubelet sees
+    # them): the kubelet acts on them (evicts pods under memory or disk pressure) every 10 seconds, so a reading every 30
+    # can miss the peak that made it act. A few series per node, so this costs little; the per-pod and per-container
+    # series keep resourceUsage's (or nodeRuntime's) interval. "" (or that same interval) reads the node with the rest.
+    nodeInterval: 10s
     # How the kubelet is addressed. ip (default): the node's status.hostIP, which always resolves and which every
     # certificate issued for a kubelet carries as a SAN. nodeName: the node's name, for a kubelet whose certificate only carries DNS names on a cluster where pods can
     # resolve node names.

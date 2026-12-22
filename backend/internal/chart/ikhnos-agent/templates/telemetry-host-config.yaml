@@ -2,6 +2,13 @@
 {{- $hMetrics := list }}
 {{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $hMetrics = append $hMetrics "host_metrics" }}{{ end }}
 {{- if or .Values.telemetry.resourceUsage.metrics.enabled .Values.telemetry.nodeRuntime.metrics.enabled }}{{ $hMetrics = append $hMetrics "kubelet_stats" }}{{ end }}
+{{- /* The kubelet_stats interval, and the node group's own when it differs (telemetry.kubelet.nodeInterval): then a
+       second receiver reads the node group alone at that interval, and the first leaves it out. */ -}}
+{{- $kubeletInterval := .Values.telemetry.nodeRuntime.metrics.interval | default "30s" }}
+{{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $kubeletInterval = .Values.telemetry.resourceUsage.metrics.interval }}{{ end }}
+{{- $nodeInterval := .Values.telemetry.kubelet.nodeInterval | default "" | toString }}
+{{- $nodeSplit := and (has "kubelet_stats" $hMetrics) (ne $nodeInterval "") (ne $nodeInterval (toString $kubeletInterval)) }}
+{{- if $nodeSplit }}{{ $hMetrics = append $hMetrics "kubelet_stats/node" }}{{ end }}
 {{- /* The CPU throttling counters of the containers, read from this node's kubelet's cAdvisor endpoint (resourceUsage.metrics.cpuThrottling):
        a pipeline of its own (metrics/cadvisor, below), since cAdvisor's series name their pod and container in their labels, which have to
        become the resource the rest of this collector's pod series carry before anything else reads them. */ -}}
@@ -15,7 +22,8 @@
      group, and not something that signal's consent covers. */}}
 {{- $metricGroups := list }}
 {{- if .Values.telemetry.resourceUsage.metrics.enabled }}{{ $metricGroups = append $metricGroups "container" }}{{ end }}
-{{- $metricGroups = concat $metricGroups (list "pod" "node") }}
+{{- $metricGroups = append $metricGroups "pod" }}
+{{- if not $nodeSplit }}{{ $metricGroups = append $metricGroups "node" }}{{ end }}
 {{- if .Values.telemetry.nodeRuntime.metrics.enabled }}{{ $metricGroups = append $metricGroups "volume" }}{{ end }}
 {{- $hProcessors := concat (list "memory_limiter" "k8s_attributes" "resource/node") (include "agent.telemetryAfterK8sAttrs" . | fromJsonArray) }}
 {{- if .Values.telemetry.processors.resourceDetection.enabled }}{{ $hProcessors = append $hProcessors "resourcedetection" }}{{ end }}
@@ -96,32 +104,16 @@ data:
       # resourceUsage's own cadence when it's on (it drives hostmetrics too, at that shared rate), else
       # nodeRuntime's - so this receiver always has an interval that reflects why it's actually running.
       kubelet_stats:
-        collection_interval: {{ if .Values.telemetry.resourceUsage.metrics.enabled }}{{ .Values.telemetry.resourceUsage.metrics.interval }}{{ else }}{{ .Values.telemetry.nodeRuntime.metrics.interval | default "30s" }}{{ end }}
-        {{- if .Values.telemetry.kubelet.viaAPIServer }}
-        # Through the API server: with auth_type kubeConfig and no kubeconfig file the receiver falls back to the pod's
-        # in-cluster credentials (verified by running it) and asks GET /api/v1/nodes/<endpoint>/proxy/stats/summary, so the
-        # endpoint is the node's NAME and the kubelet's own certificate is never seen by this pod. insecure_skip_verify
-        # is deliberately absent: in this mode it would switch off verification of the API server instead.
-        auth_type: kubeConfig
-        endpoint: {{ include "agent.telemetryKubeletEndpoint" . | quote }}
-        {{- else }}
-        auth_type: serviceAccount
-        # The node's own IP (status.hostIP, the NODE_IP env var) unless telemetry.kubelet.address says otherwise: a node
-        # name is not always resolvable from a pod, an IP always is. The kubelet's certificate is verified against the
-        # cluster CA (or telemetry.kubelet.ca) unless telemetry.kubelet.insecureSkipVerify opts out (see values.yaml
-        # for when that is needed).
-        endpoint: {{ include "agent.telemetryKubeletEndpoint" . | quote }}
-        insecure_skip_verify: {{ .Values.telemetry.kubelet.insecureSkipVerify }}
-        {{- if include "agent.telemetryKubeletCA" . }}
-        ca_file: /etc/ikhnos/kubelet-ca/ca.crt
-        {{- end }}
-        {{- end }}
-        metric_groups: {{ $metricGroups | toJson }}
-        {{- if include "agent.telemetryKubeletPodMetadata" . }}
-        # The volume series name the claim behind a volume (k8s.persistentvolumeclaim.name) only with this: the receiver
-        # then reads the pod specs from the kubelet's /pods as well. See agent.telemetryKubeletPodMetadata for when.
-        extra_metadata_labels: [k8s.volume.type]
-        {{- end }}
+        collection_interval: {{ $kubeletInterval }}
+{{- include "agent.kubeletStatsConn" (dict "root" . "groups" $metricGroups) }}
+      {{- if $nodeSplit }}
+      # The node's own figures (its memory, filesystem and network as the kubelet sees them) at their own, shorter interval:
+      # the kubelet decides evictions on these every 10 seconds, and a figure sampled every 30 can miss the peak that made it
+      # evict (telemetry.kubelet.nodeInterval). A few series per node, so the shorter interval costs little.
+      kubelet_stats/node:
+        collection_interval: {{ $nodeInterval }}
+{{- include "agent.kubeletStatsConn" (dict "root" . "groups" (list "node")) }}
+      {{- end }}
       {{- end }}
       {{- if $cadvisor }}
       # The containers' CPU throttling (resourceUsage.metrics.cpuThrottling), from this node's kubelet's built-in cAdvisor: the
