@@ -244,6 +244,15 @@ func (d *Differ) Diff(prev *model.Topology, cur model.Topology, now time.Time) [
 			}
 			add(e)
 		}
+		if parts := revisionChanges(p, s); len(parts) > 0 {
+			e := base
+			e.Kind, e.Severity, e.Cause = "service-revision", store.SeverityNotice, "rollout"
+			if len(parts) == 1 && parts[0] == restartedPart {
+				e.Cause = "rollout restart"
+			}
+			e.Detail = s.Name + ": " + strings.Join(parts, "; ")
+			add(e)
+		}
 		if p.Status != s.Status {
 			sev := store.SeverityInfo
 			if s.Status != "healthy" {
@@ -405,4 +414,125 @@ func names(ids []string, name func(string) string) string {
 		return strings.Join(out[:3], ", ") + fmt.Sprintf(" and %d more", len(out)-3)
 	}
 	return strings.Join(out, ", ")
+}
+
+const restartedPart = "its pods were replaced by kubectl rollout restart"
+
+// revisionChanges says what changed in a service's definition between two readings, other than its first image (which
+// is the service-image event) and its replicas (service-scaled). What every agent sends is compared as it is: the
+// resources, the other containers' images, the node selector and the tolerations. The rest of the pod template comes
+// only as hashes keyed by the agent's process; they are compared when the agent did not restart in between, and only
+// when the workload's generation moved too, since Kubernetes raises it on every change of the spec and never otherwise
+// (a hash that changes on its own is the same template read differently, by a newer Kubernetes filling in a default).
+func revisionChanges(p, s model.Service) []string {
+	var parts []string
+	res := func(what string, a, b int64, unit func(int64) string) {
+		if a != b {
+			parts = append(parts, fmt.Sprintf("%s %s → %s", what, unit(a), unit(b)))
+		}
+	}
+	res("CPU request", p.CPURequestM, s.CPURequestM, cpu)
+	res("CPU limit", p.CPULimitM, s.CPULimitM, cpu)
+	res("memory request", p.MemRequestMi, s.MemRequestMi, mem)
+	res("memory limit", p.MemLimitMi, s.MemLimitMi, mem)
+	// Readings from before the server kept every image have none; the first image is the service-image event's.
+	if len(p.Images) > 0 && len(s.Images) > 0 {
+		gone, came := setDiff(p.Images, s.Images), setDiff(s.Images, p.Images)
+		if p.Image != s.Image {
+			gone = slices.DeleteFunc(gone, func(x string) bool { return x == p.Image })
+			came = slices.DeleteFunc(came, func(x string) bool { return x == s.Image })
+		}
+		if len(gone) > 0 || len(came) > 0 {
+			parts = append(parts, fmt.Sprintf("other container images %s → %s", list(gone), list(came)))
+		}
+	}
+	if a, b := selector(p.NodeSelector), selector(s.NodeSelector); a != b {
+		parts = append(parts, fmt.Sprintf("node selector %s → %s", or(a), or(b)))
+	}
+	if gone, came := setDiff(p.Tolerations, s.Tolerations), setDiff(s.Tolerations, p.Tolerations); len(gone) > 0 || len(came) > 0 {
+		parts = append(parts, fmt.Sprintf("tolerations %s → %s", list(gone), list(came)))
+	}
+	pt, st := p.Template, s.Template
+	if pt == nil || st == nil {
+		return parts
+	}
+	if st.RestartedAt != "" && st.RestartedAt != pt.RestartedAt {
+		parts = append(parts, restartedPart)
+	}
+	if pt.Generation == 0 || st.Generation == 0 || pt.Generation == st.Generation || pt.KeyID == "" || st.KeyID == "" {
+		return parts
+	}
+	if pt.KeyID != st.KeyID {
+		// The agent restarted in between: its hashes are not comparable. Its generation still says the spec changed, and
+		// when nothing else does (not the replicas, the image or the parts above), say only that.
+		if len(parts) == 0 && p.Replicas == s.Replicas && p.Image == s.Image && p.ImageDigest == s.ImageDigest {
+			parts = append(parts, "its definition changed; its agent restarted in between, so which part cannot be told")
+		}
+		return parts
+	}
+	switch {
+	case pt.EnvNames != st.EnvNames && pt.EnvCount != st.EnvCount:
+		parts = append(parts, fmt.Sprintf("environment variables added or removed (%d → %d)", pt.EnvCount, st.EnvCount))
+	case pt.EnvNames != st.EnvNames:
+		parts = append(parts, fmt.Sprintf("environment variables replaced by others (%d)", st.EnvCount))
+	case pt.EnvValues != st.EnvValues:
+		parts = append(parts, "an environment variable's value or source changed")
+	}
+	if pt.ConfigSources != st.ConfigSources {
+		if pt.ConfigCount != st.ConfigCount {
+			parts = append(parts, fmt.Sprintf("the ConfigMaps and Secrets it reads changed (%d → %d)", pt.ConfigCount, st.ConfigCount))
+		} else {
+			parts = append(parts, fmt.Sprintf("the ConfigMaps and Secrets it reads changed (%d, not the same)", st.ConfigCount))
+		}
+	}
+	if pt.Annotations != st.Annotations {
+		parts = append(parts, "a pod-template annotation changed (Helm and similar tools change one when a config file the pods read changes)")
+	}
+	if pt.Other != st.Other {
+		parts = append(parts, "another part of its pod template changed (a command, a probe, a port, a volume, an init container or similar)")
+	}
+	return parts
+}
+
+func cpu(m int64) string {
+	switch {
+	case m == 0:
+		return "none"
+	case m%1000 == 0:
+		return fmt.Sprintf("%d", m/1000)
+	}
+	return fmt.Sprintf("%dm", m)
+}
+
+func mem(mi int64) string {
+	switch {
+	case mi == 0:
+		return "none"
+	case mi%1024 == 0:
+		return fmt.Sprintf("%dGi", mi/1024)
+	}
+	return fmt.Sprintf("%dMi", mi)
+}
+
+func selector(m map[string]string) string {
+	kv := make([]string, 0, len(m))
+	for k, v := range m {
+		kv = append(kv, k+"="+v)
+	}
+	sort.Strings(kv)
+	return strings.Join(kv, ",")
+}
+
+func or(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+func list(xs []string) string {
+	if len(xs) == 0 {
+		return "none"
+	}
+	return names(xs, func(x string) string { return x })
 }

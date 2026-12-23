@@ -589,6 +589,39 @@ message WorkloadFacts {
   // to others that have run for days) instead of only the aggregate replicas/ready_replicas/restarts
   // counters above, which flatten exactly that into a single number.
   repeated PodFacts pods = 28;
+  // What the workload's pod template is now, so that the server can say what a new revision changed. Absent from
+  // agents that predate it.
+  TemplateRevision revision = 29;
+}
+
+// TemplateRevision describes a workload's pod template without carrying any of it. Environment variables, the
+// ConfigMaps and Secrets it reads, its commands, probes and volumes are where credentials and internal names live,
+// so none of them is sent, not even a name: each part is a keyed hash, which tells the server only whether that part
+// changed. The key is random to the agent's process and never leaves it, so a hash cannot be tested against guessed
+// values; two hashes are comparable only under the same key_id (the agent did not restart in between).
+message TemplateRevision {
+  // The workload's metadata.generation: Kubernetes raises it on every change to the workload's spec (its pod template,
+  // its replicas, its update strategy), and never on its own. A hash that changes while it does not is the same template
+  // read differently (a newer Kubernetes filling in a default), not a change.
+  int64 generation = 1;
+  string key_id = 2;
+  // The names of the environment variables of every container and init container, and the names with their values
+  // and references.
+  string env_names = 3;
+  string env_values = 4;
+  int32 env_count = 5;
+  // The ConfigMaps and Secrets the template reads, as environment variables or volumes.
+  string config_sources = 6;
+  int32 config_count = 7;
+  // The template's annotations (tools such as Helm change one when a config file the pods read changes), without
+  // kubectl's restart annotation, which is restarted_at.
+  string annotations = 8;
+  // Everything else in the template: commands and arguments, probes, ports, volumes and mounts, init containers, the
+  // service account, security settings, affinity, labels. The main containers' images and resources, the node selector
+  // and tolerations are not in it: they are sent as they are, elsewhere in WorkloadFacts.
+  string other = 9;
+  // When `kubectl rollout restart` last asked for the pods to be replaced (its annotation on the template).
+  google.protobuf.Timestamp restarted_at = 10;
 }
 
 // One pod backing a WorkloadFacts right now. See WorkloadFacts.pods' own comment for what this is for

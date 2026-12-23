@@ -346,3 +346,80 @@ func TestCompactDoesNotKeepWhetherALinkIsMovingRightNow(t *testing.T) {
 		t.Fatal("compacting must not change what it was given")
 	}
 }
+
+func revised(edit func(p, s *model.Service)) []store.Event {
+	cs := []model.Cluster{cluster("c1", "a")}
+	p, s := svc("s1", "c1", "cart", 2), svc("s1", "c1", "cart", 2)
+	p.Images, s.Images = []string{"img:1", "envoy:1"}, []string{"img:1", "envoy:1"}
+	p.CPURequestM, s.CPURequestM, p.MemLimitMi, s.MemLimitMi = 100, 100, 512, 512
+	tr := model.TemplateRevision{Generation: 3, KeyID: "k1", EnvNames: "en", EnvValues: "ev", EnvCount: 4, ConfigSources: "cs", ConfigCount: 1, Annotations: "an", Other: "ot"}
+	pt, st := tr, tr
+	p.Template, s.Template = &pt, &st
+	edit(&p, &s)
+	a, b := topo(cs, nil, []model.Service{p}), topo(cs, nil, []model.Service{s})
+	return NewDiffer().Diff(&a, b, t0)
+}
+
+func revisionDetail(t *testing.T, evs []store.Event) string {
+	t.Helper()
+	for _, e := range evs {
+		if e.Kind == "service-revision" {
+			return e.Detail
+		}
+	}
+	return ""
+}
+
+func TestARevisionSaysWhatChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(p, s *model.Service)
+		want string // the detail of the service-revision event, "" for none
+	}{
+		{"nothing", func(p, s *model.Service) {}, ""},
+		{"resources", func(p, s *model.Service) { s.CPURequestM, s.MemLimitMi = 1500, 256 }, "cart: CPU request 100m → 1500m; memory limit 512Mi → 256Mi"},
+		{"a limit removed", func(p, s *model.Service) { s.MemLimitMi = 0 }, "cart: memory limit 512Mi → none"},
+		{"a sidecar's image", func(p, s *model.Service) { s.Images = []string{"img:1", "envoy:2"} }, "cart: other container images envoy:1 → envoy:2"},
+		// The first image is the service-image event's, never told twice.
+		{"the first image", func(p, s *model.Service) { s.Image, s.Images = "img:2", []string{"img:2", "envoy:1"} }, ""},
+		{"readings from before the images were kept", func(p, s *model.Service) { p.Images = nil }, ""},
+		{"the node selector", func(p, s *model.Service) { s.NodeSelector = map[string]string{"zone": "b"} }, "cart: node selector none → zone=b"},
+		{"tolerations", func(p, s *model.Service) { p.Tolerations = []string{"gpu"} }, "cart: tolerations gpu → none"},
+		{"a value", func(p, s *model.Service) { s.Template.Generation, s.Template.EnvValues = 4, "ev2" }, "cart: an environment variable's value or source changed"},
+		{"a variable added", func(p, s *model.Service) {
+			s.Template.Generation, s.Template.EnvNames, s.Template.EnvValues, s.Template.EnvCount = 4, "en2", "ev2", 5
+		}, "cart: environment variables added or removed (4 → 5)"},
+		{"config and the rest", func(p, s *model.Service) {
+			s.Template.Generation, s.Template.ConfigSources, s.Template.ConfigCount, s.Template.Other = 4, "cs2", 2, "ot2"
+		}, "cart: the ConfigMaps and Secrets it reads changed (1 → 2); another part of its pod template changed (a command, a probe, a port, a volume, an init container or similar)"},
+		{"an annotation", func(p, s *model.Service) { s.Template.Generation, s.Template.Annotations = 4, "an2" },
+			"cart: a pod-template annotation changed (Helm and similar tools change one when a config file the pods read changes)"},
+		// A hash that changes while the generation does not is the same template read differently.
+		{"a hash alone", func(p, s *model.Service) { s.Template.Other, s.Template.EnvValues = "ot2", "ev2" }, ""},
+		{"the agent restarted", func(p, s *model.Service) { s.Template.KeyID, s.Template.Other = "k2", "ot2" }, ""},
+		{"the agent restarted while the spec changed", func(p, s *model.Service) { s.Template.KeyID, s.Template.Generation, s.Template.Other = "k2", 4, "ot2" },
+			"cart: its definition changed; its agent restarted in between, so which part cannot be told"},
+		{"the agent restarted while it scaled", func(p, s *model.Service) { s.Template.KeyID, s.Template.Generation, s.Replicas = "k2", 4, 3 }, ""},
+		// A version read back from the graph keeps no hashes.
+		{"no hashes before", func(p, s *model.Service) {
+			p.Template.KeyID, p.Template.Other, s.Template.Generation, s.Template.Other = "", "", 4, "ot2"
+		}, ""},
+		{"an agent that predates it", func(p, s *model.Service) { p.Template = nil; s.Template.Generation = 4 }, ""},
+		{"a rollout restart", func(p, s *model.Service) { s.Template.Generation, s.Template.RestartedAt = 4, "2026-12-20T10:00:00Z" }, "cart: " + restartedPart},
+	} {
+		evs := revised(tc.edit)
+		if got := revisionDetail(t, evs); got != tc.want {
+			t.Errorf("%s: detail %q, want %q (events %s)", tc.name, got, tc.want, kinds(evs))
+		}
+	}
+	evs := revised(func(p, s *model.Service) { s.Template.Generation, s.Template.RestartedAt = 4, "2026-12-20T10:00:00Z" })
+	if len(evs) != 1 || evs[0].Cause != "rollout restart" || evs[0].Severity != store.SeverityNotice || evs[0].TargetID != "s1" {
+		t.Errorf("a rollout restart: %+v", evs)
+	}
+	evs = revised(func(p, s *model.Service) {
+		s.Image, s.Images, s.CPURequestM = "img:2", []string{"img:2", "envoy:1"}, 200
+	})
+	if kinds(evs) != "service-image,service-revision" || evs[1].Cause != "rollout" {
+		t.Errorf("a new image with new resources: %s %+v", kinds(evs), evs)
+	}
+}

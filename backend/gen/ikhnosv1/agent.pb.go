@@ -241,7 +241,7 @@ func (x FlowEndpoint_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FlowEndpoint_Kind.Descriptor instead.
 func (FlowEndpoint_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{47, 0}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{48, 0}
 }
 
 type ReceiverHealth_State int32
@@ -298,7 +298,7 @@ func (x ReceiverHealth_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ReceiverHealth_State.Descriptor instead.
 func (ReceiverHealth_State) EnumDescriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{56, 0}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{57, 0}
 }
 
 type SourceHealth_State int32
@@ -358,7 +358,7 @@ func (x SourceHealth_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SourceHealth_State.Descriptor instead.
 func (SourceHealth_State) EnumDescriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{57, 0}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{58, 0}
 }
 
 type ExportRouteHealth_State int32
@@ -414,7 +414,7 @@ func (x ExportRouteHealth_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ExportRouteHealth_State.Descriptor instead.
 func (ExportRouteHealth_State) EnumDescriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{58, 0}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{59, 0}
 }
 
 type Problem_Severity int32
@@ -463,7 +463,7 @@ func (x Problem_Severity) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Problem_Severity.Descriptor instead.
 func (Problem_Severity) EnumDescriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{63, 0}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{64, 0}
 }
 
 type RenewTelemetryCertRequest struct {
@@ -3146,7 +3146,10 @@ type WorkloadFacts struct {
 	// server show a workload's actual replica distribution and recent scaling (a freshly-created pod next
 	// to others that have run for days) instead of only the aggregate replicas/ready_replicas/restarts
 	// counters above, which flatten exactly that into a single number.
-	Pods          []*PodFacts `protobuf:"bytes,28,rep,name=pods,proto3" json:"pods,omitempty"`
+	Pods []*PodFacts `protobuf:"bytes,28,rep,name=pods,proto3" json:"pods,omitempty"`
+	// What the workload's pod template is now, so that the server can say what a new revision changed. Absent from
+	// agents that predate it.
+	Revision      *TemplateRevision `protobuf:"bytes,29,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3377,6 +3380,146 @@ func (x *WorkloadFacts) GetPods() []*PodFacts {
 	return nil
 }
 
+func (x *WorkloadFacts) GetRevision() *TemplateRevision {
+	if x != nil {
+		return x.Revision
+	}
+	return nil
+}
+
+// TemplateRevision describes a workload's pod template without carrying any of it. Environment variables, the
+// ConfigMaps and Secrets it reads, its commands, probes and volumes are where credentials and internal names live,
+// so none of them is sent, not even a name: each part is a keyed hash, which tells the server only whether that part
+// changed. The key is random to the agent's process and never leaves it, so a hash cannot be tested against guessed
+// values; two hashes are comparable only under the same key_id (the agent did not restart in between).
+type TemplateRevision struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The workload's metadata.generation: Kubernetes raises it on every change to the workload's spec (its pod template,
+	// its replicas, its update strategy), and never on its own. A hash that changes while it does not is the same template
+	// read differently (a newer Kubernetes filling in a default), not a change.
+	Generation int64  `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	KeyId      string `protobuf:"bytes,2,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
+	// The names of the environment variables of every container and init container, and the names with their values
+	// and references.
+	EnvNames  string `protobuf:"bytes,3,opt,name=env_names,json=envNames,proto3" json:"env_names,omitempty"`
+	EnvValues string `protobuf:"bytes,4,opt,name=env_values,json=envValues,proto3" json:"env_values,omitempty"`
+	EnvCount  int32  `protobuf:"varint,5,opt,name=env_count,json=envCount,proto3" json:"env_count,omitempty"`
+	// The ConfigMaps and Secrets the template reads, as environment variables or volumes.
+	ConfigSources string `protobuf:"bytes,6,opt,name=config_sources,json=configSources,proto3" json:"config_sources,omitempty"`
+	ConfigCount   int32  `protobuf:"varint,7,opt,name=config_count,json=configCount,proto3" json:"config_count,omitempty"`
+	// The template's annotations (tools such as Helm change one when a config file the pods read changes), without
+	// kubectl's restart annotation, which is restarted_at.
+	Annotations string `protobuf:"bytes,8,opt,name=annotations,proto3" json:"annotations,omitempty"`
+	// Everything else in the template: commands and arguments, probes, ports, volumes and mounts, init containers, the
+	// service account, security settings, affinity, labels. The main containers' images and resources, the node selector
+	// and tolerations are not in it: they are sent as they are, elsewhere in WorkloadFacts.
+	Other string `protobuf:"bytes,9,opt,name=other,proto3" json:"other,omitempty"`
+	// When `kubectl rollout restart` last asked for the pods to be replaced (its annotation on the template).
+	RestartedAt   *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=restarted_at,json=restartedAt,proto3" json:"restarted_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TemplateRevision) Reset() {
+	*x = TemplateRevision{}
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TemplateRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TemplateRevision) ProtoMessage() {}
+
+func (x *TemplateRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TemplateRevision.ProtoReflect.Descriptor instead.
+func (*TemplateRevision) Descriptor() ([]byte, []int) {
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *TemplateRevision) GetGeneration() int64 {
+	if x != nil {
+		return x.Generation
+	}
+	return 0
+}
+
+func (x *TemplateRevision) GetKeyId() string {
+	if x != nil {
+		return x.KeyId
+	}
+	return ""
+}
+
+func (x *TemplateRevision) GetEnvNames() string {
+	if x != nil {
+		return x.EnvNames
+	}
+	return ""
+}
+
+func (x *TemplateRevision) GetEnvValues() string {
+	if x != nil {
+		return x.EnvValues
+	}
+	return ""
+}
+
+func (x *TemplateRevision) GetEnvCount() int32 {
+	if x != nil {
+		return x.EnvCount
+	}
+	return 0
+}
+
+func (x *TemplateRevision) GetConfigSources() string {
+	if x != nil {
+		return x.ConfigSources
+	}
+	return ""
+}
+
+func (x *TemplateRevision) GetConfigCount() int32 {
+	if x != nil {
+		return x.ConfigCount
+	}
+	return 0
+}
+
+func (x *TemplateRevision) GetAnnotations() string {
+	if x != nil {
+		return x.Annotations
+	}
+	return ""
+}
+
+func (x *TemplateRevision) GetOther() string {
+	if x != nil {
+		return x.Other
+	}
+	return ""
+}
+
+func (x *TemplateRevision) GetRestartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RestartedAt
+	}
+	return nil
+}
+
 // One pod backing a WorkloadFacts right now. See WorkloadFacts.pods' own comment for what this is for
 // and why it deliberately carries no address.
 type PodFacts struct {
@@ -3408,7 +3551,7 @@ type PodFacts struct {
 
 func (x *PodFacts) Reset() {
 	*x = PodFacts{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[27]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3420,7 +3563,7 @@ func (x *PodFacts) String() string {
 func (*PodFacts) ProtoMessage() {}
 
 func (x *PodFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[27]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3433,7 +3576,7 @@ func (x *PodFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PodFacts.ProtoReflect.Descriptor instead.
 func (*PodFacts) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{27}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PodFacts) GetName() string {
@@ -3505,7 +3648,7 @@ type Address struct {
 
 func (x *Address) Reset() {
 	*x = Address{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[28]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3517,7 +3660,7 @@ func (x *Address) String() string {
 func (*Address) ProtoMessage() {}
 
 func (x *Address) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[28]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3530,7 +3673,7 @@ func (x *Address) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Address.ProtoReflect.Descriptor instead.
 func (*Address) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{28}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Address) GetIp() string {
@@ -3571,7 +3714,7 @@ type VolumeClaim struct {
 
 func (x *VolumeClaim) Reset() {
 	*x = VolumeClaim{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[29]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3583,7 +3726,7 @@ func (x *VolumeClaim) String() string {
 func (*VolumeClaim) ProtoMessage() {}
 
 func (x *VolumeClaim) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[29]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3596,7 +3739,7 @@ func (x *VolumeClaim) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeClaim.ProtoReflect.Descriptor instead.
 func (*VolumeClaim) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{29}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *VolumeClaim) GetName() string {
@@ -3654,7 +3797,7 @@ type Autoscaler struct {
 
 func (x *Autoscaler) Reset() {
 	*x = Autoscaler{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[30]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3666,7 +3809,7 @@ func (x *Autoscaler) String() string {
 func (*Autoscaler) ProtoMessage() {}
 
 func (x *Autoscaler) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[30]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3679,7 +3822,7 @@ func (x *Autoscaler) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Autoscaler.ProtoReflect.Descriptor instead.
 func (*Autoscaler) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{30}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Autoscaler) GetMinReplicas() int32 {
@@ -3722,7 +3865,7 @@ type Disruption struct {
 
 func (x *Disruption) Reset() {
 	*x = Disruption{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[31]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3734,7 +3877,7 @@ func (x *Disruption) String() string {
 func (*Disruption) ProtoMessage() {}
 
 func (x *Disruption) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[31]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3747,7 +3890,7 @@ func (x *Disruption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disruption.ProtoReflect.Descriptor instead.
 func (*Disruption) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{31}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Disruption) GetMinAvailable() string {
@@ -3785,7 +3928,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[32]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3797,7 +3940,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[32]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3810,7 +3953,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{32}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ServerMessage) GetMsg() isServerMessage_Msg {
@@ -3878,7 +4021,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[33]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3890,7 +4033,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[33]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3903,7 +4046,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{33}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Ack) GetSeq() uint64 {
@@ -3962,7 +4105,7 @@ type Config struct {
 
 func (x *Config) Reset() {
 	*x = Config{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[34]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3974,7 +4117,7 @@ func (x *Config) String() string {
 func (*Config) ProtoMessage() {}
 
 func (x *Config) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[34]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3987,7 +4130,7 @@ func (x *Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Config.ProtoReflect.Descriptor instead.
 func (*Config) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{34}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Config) GetApprovedAccessTier() uint32 {
@@ -4105,7 +4248,7 @@ type TelemetryRequest struct {
 
 func (x *TelemetryRequest) Reset() {
 	*x = TelemetryRequest{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[35]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4117,7 +4260,7 @@ func (x *TelemetryRequest) String() string {
 func (*TelemetryRequest) ProtoMessage() {}
 
 func (x *TelemetryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[35]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4130,7 +4273,7 @@ func (x *TelemetryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryRequest) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{35}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *TelemetryRequest) GetRevision() uint64 {
@@ -4174,7 +4317,7 @@ type TelemetrySignals struct {
 
 func (x *TelemetrySignals) Reset() {
 	*x = TelemetrySignals{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[36]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4186,7 +4329,7 @@ func (x *TelemetrySignals) String() string {
 func (*TelemetrySignals) ProtoMessage() {}
 
 func (x *TelemetrySignals) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[36]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4199,7 +4342,7 @@ func (x *TelemetrySignals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetrySignals.ProtoReflect.Descriptor instead.
 func (*TelemetrySignals) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{36}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *TelemetrySignals) GetResourceUsage() bool {
@@ -4295,7 +4438,7 @@ type TelemetryRelayStatus struct {
 
 func (x *TelemetryRelayStatus) Reset() {
 	*x = TelemetryRelayStatus{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[37]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4307,7 +4450,7 @@ func (x *TelemetryRelayStatus) String() string {
 func (*TelemetryRelayStatus) ProtoMessage() {}
 
 func (x *TelemetryRelayStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[37]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4320,7 +4463,7 @@ func (x *TelemetryRelayStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRelayStatus.ProtoReflect.Descriptor instead.
 func (*TelemetryRelayStatus) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{37}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *TelemetryRelayStatus) GetRevision() uint64 {
@@ -4386,7 +4529,7 @@ type LinkPeer struct {
 
 func (x *LinkPeer) Reset() {
 	*x = LinkPeer{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[38]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4398,7 +4541,7 @@ func (x *LinkPeer) String() string {
 func (*LinkPeer) ProtoMessage() {}
 
 func (x *LinkPeer) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[38]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4411,7 +4554,7 @@ func (x *LinkPeer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkPeer.ProtoReflect.Descriptor instead.
 func (*LinkPeer) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{38}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *LinkPeer) GetClusterId() string {
@@ -4497,7 +4640,7 @@ type ProbeTarget struct {
 
 func (x *ProbeTarget) Reset() {
 	*x = ProbeTarget{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[39]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4509,7 +4652,7 @@ func (x *ProbeTarget) String() string {
 func (*ProbeTarget) ProtoMessage() {}
 
 func (x *ProbeTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[39]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4522,7 +4665,7 @@ func (x *ProbeTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeTarget.ProtoReflect.Descriptor instead.
 func (*ProbeTarget) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{39}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ProbeTarget) GetId() string {
@@ -4561,7 +4704,7 @@ type PathResult struct {
 
 func (x *PathResult) Reset() {
 	*x = PathResult{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[40]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4573,7 +4716,7 @@ func (x *PathResult) String() string {
 func (*PathResult) ProtoMessage() {}
 
 func (x *PathResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[40]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4586,7 +4729,7 @@ func (x *PathResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PathResult.ProtoReflect.Descriptor instead.
 func (*PathResult) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{40}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PathResult) GetTargetId() string {
@@ -4642,7 +4785,7 @@ type Measurements struct {
 
 func (x *Measurements) Reset() {
 	*x = Measurements{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[41]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4654,7 +4797,7 @@ func (x *Measurements) String() string {
 func (*Measurements) ProtoMessage() {}
 
 func (x *Measurements) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[41]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4667,7 +4810,7 @@ func (x *Measurements) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Measurements.ProtoReflect.Descriptor instead.
 func (*Measurements) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{41}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *Measurements) GetResults() []*PathResult {
@@ -4693,7 +4836,7 @@ type Revoked struct {
 
 func (x *Revoked) Reset() {
 	*x = Revoked{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[42]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4705,7 +4848,7 @@ func (x *Revoked) String() string {
 func (*Revoked) ProtoMessage() {}
 
 func (x *Revoked) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[42]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4718,7 +4861,7 @@ func (x *Revoked) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Revoked.ProtoReflect.Descriptor instead.
 func (*Revoked) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{42}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Revoked) GetReason() string {
@@ -4886,7 +5029,7 @@ type RawFlow struct {
 
 func (x *RawFlow) Reset() {
 	*x = RawFlow{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[43]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4898,7 +5041,7 @@ func (x *RawFlow) String() string {
 func (*RawFlow) ProtoMessage() {}
 
 func (x *RawFlow) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[43]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4911,7 +5054,7 @@ func (x *RawFlow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RawFlow.ProtoReflect.Descriptor instead.
 func (*RawFlow) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{43}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RawFlow) GetClient() bool {
@@ -5185,7 +5328,7 @@ type LinkSaturation struct {
 
 func (x *LinkSaturation) Reset() {
 	*x = LinkSaturation{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[44]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5197,7 +5340,7 @@ func (x *LinkSaturation) String() string {
 func (*LinkSaturation) ProtoMessage() {}
 
 func (x *LinkSaturation) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[44]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5210,7 +5353,7 @@ func (x *LinkSaturation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkSaturation.ProtoReflect.Descriptor instead.
 func (*LinkSaturation) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{44}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *LinkSaturation) GetIface() string {
@@ -5273,7 +5416,7 @@ type ThermalThrottle struct {
 
 func (x *ThermalThrottle) Reset() {
 	*x = ThermalThrottle{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[45]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5285,7 +5428,7 @@ func (x *ThermalThrottle) String() string {
 func (*ThermalThrottle) ProtoMessage() {}
 
 func (x *ThermalThrottle) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[45]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5298,7 +5441,7 @@ func (x *ThermalThrottle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThermalThrottle.ProtoReflect.Descriptor instead.
 func (*ThermalThrottle) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{45}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ThermalThrottle) GetCpuFreqChangeCount() uint64 {
@@ -5350,7 +5493,7 @@ type FlowReport struct {
 
 func (x *FlowReport) Reset() {
 	*x = FlowReport{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[46]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5362,7 +5505,7 @@ func (x *FlowReport) String() string {
 func (*FlowReport) ProtoMessage() {}
 
 func (x *FlowReport) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[46]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5375,7 +5518,7 @@ func (x *FlowReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowReport.ProtoReflect.Descriptor instead.
 func (*FlowReport) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{46}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *FlowReport) GetMethod() string {
@@ -5452,7 +5595,7 @@ type FlowEndpoint struct {
 
 func (x *FlowEndpoint) Reset() {
 	*x = FlowEndpoint{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[47]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5464,7 +5607,7 @@ func (x *FlowEndpoint) String() string {
 func (*FlowEndpoint) ProtoMessage() {}
 
 func (x *FlowEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[47]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5477,7 +5620,7 @@ func (x *FlowEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowEndpoint.ProtoReflect.Descriptor instead.
 func (*FlowEndpoint) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{47}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *FlowEndpoint) GetKind() FlowEndpoint_Kind {
@@ -5600,7 +5743,7 @@ type Flow struct {
 
 func (x *Flow) Reset() {
 	*x = Flow{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[48]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5612,7 +5755,7 @@ func (x *Flow) String() string {
 func (*Flow) ProtoMessage() {}
 
 func (x *Flow) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[48]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5625,7 +5768,7 @@ func (x *Flow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Flow.ProtoReflect.Descriptor instead.
 func (*Flow) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{48}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *Flow) GetSrc() *FlowEndpoint {
@@ -5889,7 +6032,7 @@ type CollectorInfo struct {
 
 func (x *CollectorInfo) Reset() {
 	*x = CollectorInfo{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[49]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5901,7 +6044,7 @@ func (x *CollectorInfo) String() string {
 func (*CollectorInfo) ProtoMessage() {}
 
 func (x *CollectorInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[49]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5914,7 +6057,7 @@ func (x *CollectorInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectorInfo.ProtoReflect.Descriptor instead.
 func (*CollectorInfo) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{49}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CollectorInfo) GetNode() string {
@@ -5982,7 +6125,7 @@ type FlowBatch struct {
 
 func (x *FlowBatch) Reset() {
 	*x = FlowBatch{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[50]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5994,7 +6137,7 @@ func (x *FlowBatch) String() string {
 func (*FlowBatch) ProtoMessage() {}
 
 func (x *FlowBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[50]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6007,7 +6150,7 @@ func (x *FlowBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowBatch.ProtoReflect.Descriptor instead.
 func (*FlowBatch) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{50}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *FlowBatch) GetSeq() uint64 {
@@ -6111,7 +6254,7 @@ type FlowEdge struct {
 
 func (x *FlowEdge) Reset() {
 	*x = FlowEdge{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[51]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6123,7 +6266,7 @@ func (x *FlowEdge) String() string {
 func (*FlowEdge) ProtoMessage() {}
 
 func (x *FlowEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[51]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6136,7 +6279,7 @@ func (x *FlowEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowEdge.ProtoReflect.Descriptor instead.
 func (*FlowEdge) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{51}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *FlowEdge) GetKey() *Flow {
@@ -6302,7 +6445,7 @@ type FlowTable struct {
 
 func (x *FlowTable) Reset() {
 	*x = FlowTable{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[52]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6314,7 +6457,7 @@ func (x *FlowTable) String() string {
 func (*FlowTable) ProtoMessage() {}
 
 func (x *FlowTable) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[52]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6327,7 +6470,7 @@ func (x *FlowTable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlowTable.ProtoReflect.Descriptor instead.
 func (*FlowTable) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{52}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *FlowTable) GetEdges() []*FlowEdge {
@@ -6390,7 +6533,7 @@ type Diagnostics struct {
 
 func (x *Diagnostics) Reset() {
 	*x = Diagnostics{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[53]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6402,7 +6545,7 @@ func (x *Diagnostics) String() string {
 func (*Diagnostics) ProtoMessage() {}
 
 func (x *Diagnostics) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[53]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6415,7 +6558,7 @@ func (x *Diagnostics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diagnostics.ProtoReflect.Descriptor instead.
 func (*Diagnostics) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{53}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *Diagnostics) GetAgentVersion() string {
@@ -6584,7 +6727,7 @@ type WorkloadStatus struct {
 
 func (x *WorkloadStatus) Reset() {
 	*x = WorkloadStatus{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[54]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6596,7 +6739,7 @@ func (x *WorkloadStatus) String() string {
 func (*WorkloadStatus) ProtoMessage() {}
 
 func (x *WorkloadStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[54]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6609,7 +6752,7 @@ func (x *WorkloadStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkloadStatus.ProtoReflect.Descriptor instead.
 func (*WorkloadStatus) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{54}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *WorkloadStatus) GetName() string {
@@ -6703,7 +6846,7 @@ type ExportHealth struct {
 
 func (x *ExportHealth) Reset() {
 	*x = ExportHealth{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[55]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6715,7 +6858,7 @@ func (x *ExportHealth) String() string {
 func (*ExportHealth) ProtoMessage() {}
 
 func (x *ExportHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[55]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6728,7 +6871,7 @@ func (x *ExportHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportHealth.ProtoReflect.Descriptor instead.
 func (*ExportHealth) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{55}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ExportHealth) GetScrapedAt() *timestamppb.Timestamp {
@@ -6812,7 +6955,7 @@ type ReceiverHealth struct {
 
 func (x *ReceiverHealth) Reset() {
 	*x = ReceiverHealth{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[56]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6824,7 +6967,7 @@ func (x *ReceiverHealth) String() string {
 func (*ReceiverHealth) ProtoMessage() {}
 
 func (x *ReceiverHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[56]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6837,7 +6980,7 @@ func (x *ReceiverHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiverHealth.ProtoReflect.Descriptor instead.
 func (*ReceiverHealth) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{56}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ReceiverHealth) GetSignal() string {
@@ -6909,7 +7052,7 @@ type SourceHealth struct {
 
 func (x *SourceHealth) Reset() {
 	*x = SourceHealth{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[57]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6921,7 +7064,7 @@ func (x *SourceHealth) String() string {
 func (*SourceHealth) ProtoMessage() {}
 
 func (x *SourceHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[57]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6934,7 +7077,7 @@ func (x *SourceHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceHealth.ProtoReflect.Descriptor instead.
 func (*SourceHealth) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{57}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *SourceHealth) GetReceiver() string {
@@ -7036,7 +7179,7 @@ type ExportRouteHealth struct {
 
 func (x *ExportRouteHealth) Reset() {
 	*x = ExportRouteHealth{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[58]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7048,7 +7191,7 @@ func (x *ExportRouteHealth) String() string {
 func (*ExportRouteHealth) ProtoMessage() {}
 
 func (x *ExportRouteHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[58]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7061,7 +7204,7 @@ func (x *ExportRouteHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportRouteHealth.ProtoReflect.Descriptor instead.
 func (*ExportRouteHealth) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{58}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ExportRouteHealth) GetExporter() string {
@@ -7179,7 +7322,7 @@ type InstalledTelemetryConfig struct {
 
 func (x *InstalledTelemetryConfig) Reset() {
 	*x = InstalledTelemetryConfig{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[59]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7191,7 +7334,7 @@ func (x *InstalledTelemetryConfig) String() string {
 func (*InstalledTelemetryConfig) ProtoMessage() {}
 
 func (x *InstalledTelemetryConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[59]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7204,7 +7347,7 @@ func (x *InstalledTelemetryConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstalledTelemetryConfig.ProtoReflect.Descriptor instead.
 func (*InstalledTelemetryConfig) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{59}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *InstalledTelemetryConfig) GetExportEndpoint() string {
@@ -7273,7 +7416,7 @@ type ToolVersion struct {
 
 func (x *ToolVersion) Reset() {
 	*x = ToolVersion{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[60]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7285,7 +7428,7 @@ func (x *ToolVersion) String() string {
 func (*ToolVersion) ProtoMessage() {}
 
 func (x *ToolVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[60]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7298,7 +7441,7 @@ func (x *ToolVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolVersion.ProtoReflect.Descriptor instead.
 func (*ToolVersion) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{60}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ToolVersion) GetName() string {
@@ -7352,7 +7495,7 @@ type CollectorDiag struct {
 
 func (x *CollectorDiag) Reset() {
 	*x = CollectorDiag{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[61]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7364,7 +7507,7 @@ func (x *CollectorDiag) String() string {
 func (*CollectorDiag) ProtoMessage() {}
 
 func (x *CollectorDiag) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[61]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7377,7 +7520,7 @@ func (x *CollectorDiag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectorDiag.ProtoReflect.Descriptor instead.
 func (*CollectorDiag) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{61}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *CollectorDiag) GetName() string {
@@ -7458,7 +7601,7 @@ type InformerDiag struct {
 
 func (x *InformerDiag) Reset() {
 	*x = InformerDiag{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[62]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7470,7 +7613,7 @@ func (x *InformerDiag) String() string {
 func (*InformerDiag) ProtoMessage() {}
 
 func (x *InformerDiag) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[62]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7483,7 +7626,7 @@ func (x *InformerDiag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InformerDiag.ProtoReflect.Descriptor instead.
 func (*InformerDiag) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{62}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *InformerDiag) GetName() string {
@@ -7536,7 +7679,7 @@ type Problem struct {
 
 func (x *Problem) Reset() {
 	*x = Problem{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[63]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7548,7 +7691,7 @@ func (x *Problem) String() string {
 func (*Problem) ProtoMessage() {}
 
 func (x *Problem) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[63]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7561,7 +7704,7 @@ func (x *Problem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Problem.ProtoReflect.Descriptor instead.
 func (*Problem) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{63}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *Problem) GetCode() string {
@@ -7636,7 +7779,7 @@ type SelfStats struct {
 
 func (x *SelfStats) Reset() {
 	*x = SelfStats{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[64]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7648,7 +7791,7 @@ func (x *SelfStats) String() string {
 func (*SelfStats) ProtoMessage() {}
 
 func (x *SelfStats) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[64]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7661,7 +7804,7 @@ func (x *SelfStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SelfStats.ProtoReflect.Descriptor instead.
 func (*SelfStats) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{64}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *SelfStats) GetRssBytes() uint64 {
@@ -7736,7 +7879,7 @@ type LinkCapabilities struct {
 
 func (x *LinkCapabilities) Reset() {
 	*x = LinkCapabilities{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[65]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7748,7 +7891,7 @@ func (x *LinkCapabilities) String() string {
 func (*LinkCapabilities) ProtoMessage() {}
 
 func (x *LinkCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[65]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7761,7 +7904,7 @@ func (x *LinkCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkCapabilities.ProtoReflect.Descriptor instead.
 func (*LinkCapabilities) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{65}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *LinkCapabilities) GetLinkMetrics() bool {
@@ -7814,7 +7957,7 @@ type LinkIperfServer struct {
 
 func (x *LinkIperfServer) Reset() {
 	*x = LinkIperfServer{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[66]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7826,7 +7969,7 @@ func (x *LinkIperfServer) String() string {
 func (*LinkIperfServer) ProtoMessage() {}
 
 func (x *LinkIperfServer) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[66]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7839,7 +7982,7 @@ func (x *LinkIperfServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkIperfServer.ProtoReflect.Descriptor instead.
 func (*LinkIperfServer) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{66}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *LinkIperfServer) GetPrivateKeyPem() string {
@@ -7871,7 +8014,7 @@ type LinkIperfClient struct {
 
 func (x *LinkIperfClient) Reset() {
 	*x = LinkIperfClient{}
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[67]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7883,7 +8026,7 @@ func (x *LinkIperfClient) String() string {
 func (*LinkIperfClient) ProtoMessage() {}
 
 func (x *LinkIperfClient) ProtoReflect() protoreflect.Message {
-	mi := &file_ikhnos_v1_agent_proto_msgTypes[67]
+	mi := &file_ikhnos_v1_agent_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7896,7 +8039,7 @@ func (x *LinkIperfClient) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkIperfClient.ProtoReflect.Descriptor instead.
 func (*LinkIperfClient) Descriptor() ([]byte, []int) {
-	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{67}
+	return file_ikhnos_v1_agent_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *LinkIperfClient) GetPublicKeyPem() string {
@@ -8191,8 +8334,7 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\">\n" +
 	"\x0eContainerImage\x12\x14\n" +
 	"\x05image\x18\x01 \x01(\tR\x05image\x12\x16\n" +
-	"\x06digest\x18\x02 \x01(\tR\x06digest\"\xdd\n" +
-	"\n" +
+	"\x06digest\x18\x02 \x01(\tR\x06digest\"\x96\v\n" +
 	"\rWorkloadFacts\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
@@ -8228,7 +8370,8 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\treachable\x18\x19 \x03(\v2\x12.ikhnos.v1.AddressR\treachable\x12+\n" +
 	"\x04mesh\x18\x1a \x01(\v2\x17.ikhnos.v1.WorkloadMeshR\x04mesh\x12\x1b\n" +
 	"\toom_kills\x18\x1b \x01(\x05R\boomKills\x12'\n" +
-	"\x04pods\x18\x1c \x03(\v2\x13.ikhnos.v1.PodFactsR\x04pods\x1a9\n" +
+	"\x04pods\x18\x1c \x03(\v2\x13.ikhnos.v1.PodFactsR\x04pods\x127\n" +
+	"\brevision\x18\x1d \x01(\v2\x1b.ikhnos.v1.TemplateRevisionR\brevision\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
@@ -8237,7 +8380,22 @@ const file_ikhnos_v1_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a?\n" +
 	"\x11NodeSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe3\x02\n" +
+	"\x10TemplateRevision\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x01 \x01(\x03R\n" +
+	"generation\x12\x15\n" +
+	"\x06key_id\x18\x02 \x01(\tR\x05keyId\x12\x1b\n" +
+	"\tenv_names\x18\x03 \x01(\tR\benvNames\x12\x1d\n" +
+	"\n" +
+	"env_values\x18\x04 \x01(\tR\tenvValues\x12\x1b\n" +
+	"\tenv_count\x18\x05 \x01(\x05R\benvCount\x12%\n" +
+	"\x0econfig_sources\x18\x06 \x01(\tR\rconfigSources\x12!\n" +
+	"\fconfig_count\x18\a \x01(\x05R\vconfigCount\x12 \n" +
+	"\vannotations\x18\b \x01(\tR\vannotations\x12\x14\n" +
+	"\x05other\x18\t \x01(\tR\x05other\x12=\n" +
+	"\frestarted_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\vrestartedAt\"\xa7\x02\n" +
 	"\bPodFacts\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12\x14\n" +
@@ -8708,7 +8866,7 @@ func file_ikhnos_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_ikhnos_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_ikhnos_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
+var file_ikhnos_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
 var file_ikhnos_v1_agent_proto_goTypes = []any{
 	(TlsHandshakeOutcome)(0),           // 0: ikhnos.v1.TlsHandshakeOutcome
 	(PollResponse_State)(0),            // 1: ikhnos.v1.PollResponse.State
@@ -8745,179 +8903,182 @@ var file_ikhnos_v1_agent_proto_goTypes = []any{
 	(*NamespaceFacts)(nil),             // 32: ikhnos.v1.NamespaceFacts
 	(*ContainerImage)(nil),             // 33: ikhnos.v1.ContainerImage
 	(*WorkloadFacts)(nil),              // 34: ikhnos.v1.WorkloadFacts
-	(*PodFacts)(nil),                   // 35: ikhnos.v1.PodFacts
-	(*Address)(nil),                    // 36: ikhnos.v1.Address
-	(*VolumeClaim)(nil),                // 37: ikhnos.v1.VolumeClaim
-	(*Autoscaler)(nil),                 // 38: ikhnos.v1.Autoscaler
-	(*Disruption)(nil),                 // 39: ikhnos.v1.Disruption
-	(*ServerMessage)(nil),              // 40: ikhnos.v1.ServerMessage
-	(*Ack)(nil),                        // 41: ikhnos.v1.Ack
-	(*Config)(nil),                     // 42: ikhnos.v1.Config
-	(*TelemetryRequest)(nil),           // 43: ikhnos.v1.TelemetryRequest
-	(*TelemetrySignals)(nil),           // 44: ikhnos.v1.TelemetrySignals
-	(*TelemetryRelayStatus)(nil),       // 45: ikhnos.v1.TelemetryRelayStatus
-	(*LinkPeer)(nil),                   // 46: ikhnos.v1.LinkPeer
-	(*ProbeTarget)(nil),                // 47: ikhnos.v1.ProbeTarget
-	(*PathResult)(nil),                 // 48: ikhnos.v1.PathResult
-	(*Measurements)(nil),               // 49: ikhnos.v1.Measurements
-	(*Revoked)(nil),                    // 50: ikhnos.v1.Revoked
-	(*RawFlow)(nil),                    // 51: ikhnos.v1.RawFlow
-	(*LinkSaturation)(nil),             // 52: ikhnos.v1.LinkSaturation
-	(*ThermalThrottle)(nil),            // 53: ikhnos.v1.ThermalThrottle
-	(*FlowReport)(nil),                 // 54: ikhnos.v1.FlowReport
-	(*FlowEndpoint)(nil),               // 55: ikhnos.v1.FlowEndpoint
-	(*Flow)(nil),                       // 56: ikhnos.v1.Flow
-	(*CollectorInfo)(nil),              // 57: ikhnos.v1.CollectorInfo
-	(*FlowBatch)(nil),                  // 58: ikhnos.v1.FlowBatch
-	(*FlowEdge)(nil),                   // 59: ikhnos.v1.FlowEdge
-	(*FlowTable)(nil),                  // 60: ikhnos.v1.FlowTable
-	(*Diagnostics)(nil),                // 61: ikhnos.v1.Diagnostics
-	(*WorkloadStatus)(nil),             // 62: ikhnos.v1.WorkloadStatus
-	(*ExportHealth)(nil),               // 63: ikhnos.v1.ExportHealth
-	(*ReceiverHealth)(nil),             // 64: ikhnos.v1.ReceiverHealth
-	(*SourceHealth)(nil),               // 65: ikhnos.v1.SourceHealth
-	(*ExportRouteHealth)(nil),          // 66: ikhnos.v1.ExportRouteHealth
-	(*InstalledTelemetryConfig)(nil),   // 67: ikhnos.v1.InstalledTelemetryConfig
-	(*ToolVersion)(nil),                // 68: ikhnos.v1.ToolVersion
-	(*CollectorDiag)(nil),              // 69: ikhnos.v1.CollectorDiag
-	(*InformerDiag)(nil),               // 70: ikhnos.v1.InformerDiag
-	(*Problem)(nil),                    // 71: ikhnos.v1.Problem
-	(*SelfStats)(nil),                  // 72: ikhnos.v1.SelfStats
-	(*LinkCapabilities)(nil),           // 73: ikhnos.v1.LinkCapabilities
-	(*LinkIperfServer)(nil),            // 74: ikhnos.v1.LinkIperfServer
-	(*LinkIperfClient)(nil),            // 75: ikhnos.v1.LinkIperfClient
-	nil,                                // 76: ikhnos.v1.MeshFacts.NamespaceMtlsEntry
-	nil,                                // 77: ikhnos.v1.NodeFacts.LabelsEntry
-	nil,                                // 78: ikhnos.v1.NodeFacts.AnnotationsEntry
-	nil,                                // 79: ikhnos.v1.NodeFacts.ExtendedResourcesEntry
-	nil,                                // 80: ikhnos.v1.NamespaceFacts.LabelsEntry
-	nil,                                // 81: ikhnos.v1.NamespaceFacts.AnnotationsEntry
-	nil,                                // 82: ikhnos.v1.WorkloadFacts.LabelsEntry
-	nil,                                // 83: ikhnos.v1.WorkloadFacts.AnnotationsEntry
-	nil,                                // 84: ikhnos.v1.WorkloadFacts.NodeSelectorEntry
-	(*timestamppb.Timestamp)(nil),      // 85: google.protobuf.Timestamp
+	(*TemplateRevision)(nil),           // 35: ikhnos.v1.TemplateRevision
+	(*PodFacts)(nil),                   // 36: ikhnos.v1.PodFacts
+	(*Address)(nil),                    // 37: ikhnos.v1.Address
+	(*VolumeClaim)(nil),                // 38: ikhnos.v1.VolumeClaim
+	(*Autoscaler)(nil),                 // 39: ikhnos.v1.Autoscaler
+	(*Disruption)(nil),                 // 40: ikhnos.v1.Disruption
+	(*ServerMessage)(nil),              // 41: ikhnos.v1.ServerMessage
+	(*Ack)(nil),                        // 42: ikhnos.v1.Ack
+	(*Config)(nil),                     // 43: ikhnos.v1.Config
+	(*TelemetryRequest)(nil),           // 44: ikhnos.v1.TelemetryRequest
+	(*TelemetrySignals)(nil),           // 45: ikhnos.v1.TelemetrySignals
+	(*TelemetryRelayStatus)(nil),       // 46: ikhnos.v1.TelemetryRelayStatus
+	(*LinkPeer)(nil),                   // 47: ikhnos.v1.LinkPeer
+	(*ProbeTarget)(nil),                // 48: ikhnos.v1.ProbeTarget
+	(*PathResult)(nil),                 // 49: ikhnos.v1.PathResult
+	(*Measurements)(nil),               // 50: ikhnos.v1.Measurements
+	(*Revoked)(nil),                    // 51: ikhnos.v1.Revoked
+	(*RawFlow)(nil),                    // 52: ikhnos.v1.RawFlow
+	(*LinkSaturation)(nil),             // 53: ikhnos.v1.LinkSaturation
+	(*ThermalThrottle)(nil),            // 54: ikhnos.v1.ThermalThrottle
+	(*FlowReport)(nil),                 // 55: ikhnos.v1.FlowReport
+	(*FlowEndpoint)(nil),               // 56: ikhnos.v1.FlowEndpoint
+	(*Flow)(nil),                       // 57: ikhnos.v1.Flow
+	(*CollectorInfo)(nil),              // 58: ikhnos.v1.CollectorInfo
+	(*FlowBatch)(nil),                  // 59: ikhnos.v1.FlowBatch
+	(*FlowEdge)(nil),                   // 60: ikhnos.v1.FlowEdge
+	(*FlowTable)(nil),                  // 61: ikhnos.v1.FlowTable
+	(*Diagnostics)(nil),                // 62: ikhnos.v1.Diagnostics
+	(*WorkloadStatus)(nil),             // 63: ikhnos.v1.WorkloadStatus
+	(*ExportHealth)(nil),               // 64: ikhnos.v1.ExportHealth
+	(*ReceiverHealth)(nil),             // 65: ikhnos.v1.ReceiverHealth
+	(*SourceHealth)(nil),               // 66: ikhnos.v1.SourceHealth
+	(*ExportRouteHealth)(nil),          // 67: ikhnos.v1.ExportRouteHealth
+	(*InstalledTelemetryConfig)(nil),   // 68: ikhnos.v1.InstalledTelemetryConfig
+	(*ToolVersion)(nil),                // 69: ikhnos.v1.ToolVersion
+	(*CollectorDiag)(nil),              // 70: ikhnos.v1.CollectorDiag
+	(*InformerDiag)(nil),               // 71: ikhnos.v1.InformerDiag
+	(*Problem)(nil),                    // 72: ikhnos.v1.Problem
+	(*SelfStats)(nil),                  // 73: ikhnos.v1.SelfStats
+	(*LinkCapabilities)(nil),           // 74: ikhnos.v1.LinkCapabilities
+	(*LinkIperfServer)(nil),            // 75: ikhnos.v1.LinkIperfServer
+	(*LinkIperfClient)(nil),            // 76: ikhnos.v1.LinkIperfClient
+	nil,                                // 77: ikhnos.v1.MeshFacts.NamespaceMtlsEntry
+	nil,                                // 78: ikhnos.v1.NodeFacts.LabelsEntry
+	nil,                                // 79: ikhnos.v1.NodeFacts.AnnotationsEntry
+	nil,                                // 80: ikhnos.v1.NodeFacts.ExtendedResourcesEntry
+	nil,                                // 81: ikhnos.v1.NamespaceFacts.LabelsEntry
+	nil,                                // 82: ikhnos.v1.NamespaceFacts.AnnotationsEntry
+	nil,                                // 83: ikhnos.v1.WorkloadFacts.LabelsEntry
+	nil,                                // 84: ikhnos.v1.WorkloadFacts.AnnotationsEntry
+	nil,                                // 85: ikhnos.v1.WorkloadFacts.NodeSelectorEntry
+	(*timestamppb.Timestamp)(nil),      // 86: google.protobuf.Timestamp
 }
 var file_ikhnos_v1_agent_proto_depIdxs = []int32{
-	85,  // 0: ikhnos.v1.RenewTelemetryCertResponse.not_after:type_name -> google.protobuf.Timestamp
+	86,  // 0: ikhnos.v1.RenewTelemetryCertResponse.not_after:type_name -> google.protobuf.Timestamp
 	1,   // 1: ikhnos.v1.PollResponse.state:type_name -> ikhnos.v1.PollResponse.State
-	85,  // 2: ikhnos.v1.PollResponse.not_after:type_name -> google.protobuf.Timestamp
-	85,  // 3: ikhnos.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
+	86,  // 2: ikhnos.v1.PollResponse.not_after:type_name -> google.protobuf.Timestamp
+	86,  // 3: ikhnos.v1.RenewResponse.not_after:type_name -> google.protobuf.Timestamp
 	18,  // 4: ikhnos.v1.AgentMessage.hello:type_name -> ikhnos.v1.Hello
 	21,  // 5: ikhnos.v1.AgentMessage.sync:type_name -> ikhnos.v1.Sync
 	19,  // 6: ikhnos.v1.AgentMessage.heartbeat:type_name -> ikhnos.v1.Heartbeat
-	58,  // 7: ikhnos.v1.AgentMessage.flows:type_name -> ikhnos.v1.FlowBatch
-	49,  // 8: ikhnos.v1.AgentMessage.measurements:type_name -> ikhnos.v1.Measurements
-	61,  // 9: ikhnos.v1.Hello.diagnostics:type_name -> ikhnos.v1.Diagnostics
+	59,  // 7: ikhnos.v1.AgentMessage.flows:type_name -> ikhnos.v1.FlowBatch
+	50,  // 8: ikhnos.v1.AgentMessage.measurements:type_name -> ikhnos.v1.Measurements
+	62,  // 9: ikhnos.v1.Hello.diagnostics:type_name -> ikhnos.v1.Diagnostics
 	20,  // 10: ikhnos.v1.Heartbeat.modules:type_name -> ikhnos.v1.ModuleStatus
-	61,  // 11: ikhnos.v1.Heartbeat.diagnostics:type_name -> ikhnos.v1.Diagnostics
-	72,  // 12: ikhnos.v1.Heartbeat.self_stats:type_name -> ikhnos.v1.SelfStats
-	73,  // 13: ikhnos.v1.Heartbeat.link_capabilities:type_name -> ikhnos.v1.LinkCapabilities
-	45,  // 14: ikhnos.v1.Heartbeat.telemetry_relay:type_name -> ikhnos.v1.TelemetryRelayStatus
+	62,  // 11: ikhnos.v1.Heartbeat.diagnostics:type_name -> ikhnos.v1.Diagnostics
+	73,  // 12: ikhnos.v1.Heartbeat.self_stats:type_name -> ikhnos.v1.SelfStats
+	74,  // 13: ikhnos.v1.Heartbeat.link_capabilities:type_name -> ikhnos.v1.LinkCapabilities
+	46,  // 14: ikhnos.v1.Heartbeat.telemetry_relay:type_name -> ikhnos.v1.TelemetryRelayStatus
 	2,   // 15: ikhnos.v1.ModuleStatus.state:type_name -> ikhnos.v1.ModuleStatus.State
 	22,  // 16: ikhnos.v1.Sync.cluster:type_name -> ikhnos.v1.ClusterFacts
 	26,  // 17: ikhnos.v1.Sync.nodes:type_name -> ikhnos.v1.NodeFacts
 	32,  // 18: ikhnos.v1.Sync.namespaces:type_name -> ikhnos.v1.NamespaceFacts
 	34,  // 19: ikhnos.v1.Sync.workloads:type_name -> ikhnos.v1.WorkloadFacts
 	20,  // 20: ikhnos.v1.Sync.modules:type_name -> ikhnos.v1.ModuleStatus
-	85,  // 21: ikhnos.v1.ClusterFacts.created_at:type_name -> google.protobuf.Timestamp
+	86,  // 21: ikhnos.v1.ClusterFacts.created_at:type_name -> google.protobuf.Timestamp
 	23,  // 22: ikhnos.v1.ClusterFacts.scope:type_name -> ikhnos.v1.ScopeFacts
 	24,  // 23: ikhnos.v1.ClusterFacts.mesh:type_name -> ikhnos.v1.MeshFacts
-	76,  // 24: ikhnos.v1.MeshFacts.namespace_mtls:type_name -> ikhnos.v1.MeshFacts.NamespaceMtlsEntry
-	77,  // 25: ikhnos.v1.NodeFacts.labels:type_name -> ikhnos.v1.NodeFacts.LabelsEntry
-	78,  // 26: ikhnos.v1.NodeFacts.annotations:type_name -> ikhnos.v1.NodeFacts.AnnotationsEntry
-	79,  // 27: ikhnos.v1.NodeFacts.extended_resources:type_name -> ikhnos.v1.NodeFacts.ExtendedResourcesEntry
-	85,  // 28: ikhnos.v1.NodeFacts.created_at:type_name -> google.protobuf.Timestamp
+	77,  // 24: ikhnos.v1.MeshFacts.namespace_mtls:type_name -> ikhnos.v1.MeshFacts.NamespaceMtlsEntry
+	78,  // 25: ikhnos.v1.NodeFacts.labels:type_name -> ikhnos.v1.NodeFacts.LabelsEntry
+	79,  // 26: ikhnos.v1.NodeFacts.annotations:type_name -> ikhnos.v1.NodeFacts.AnnotationsEntry
+	80,  // 27: ikhnos.v1.NodeFacts.extended_resources:type_name -> ikhnos.v1.NodeFacts.ExtendedResourcesEntry
+	86,  // 28: ikhnos.v1.NodeFacts.created_at:type_name -> google.protobuf.Timestamp
 	27,  // 29: ikhnos.v1.NodeFacts.probe:type_name -> ikhnos.v1.HostProbe
 	28,  // 30: ikhnos.v1.HostProbe.interfaces:type_name -> ikhnos.v1.NetworkInterface
 	29,  // 31: ikhnos.v1.HostProbe.disks:type_name -> ikhnos.v1.Disk
 	30,  // 32: ikhnos.v1.HostProbe.tunnels:type_name -> ikhnos.v1.TunnelInterface
 	31,  // 33: ikhnos.v1.HostProbe.host_addresses:type_name -> ikhnos.v1.HostAddress
-	80,  // 34: ikhnos.v1.NamespaceFacts.labels:type_name -> ikhnos.v1.NamespaceFacts.LabelsEntry
-	81,  // 35: ikhnos.v1.NamespaceFacts.annotations:type_name -> ikhnos.v1.NamespaceFacts.AnnotationsEntry
+	81,  // 34: ikhnos.v1.NamespaceFacts.labels:type_name -> ikhnos.v1.NamespaceFacts.LabelsEntry
+	82,  // 35: ikhnos.v1.NamespaceFacts.annotations:type_name -> ikhnos.v1.NamespaceFacts.AnnotationsEntry
 	33,  // 36: ikhnos.v1.WorkloadFacts.images:type_name -> ikhnos.v1.ContainerImage
-	82,  // 37: ikhnos.v1.WorkloadFacts.labels:type_name -> ikhnos.v1.WorkloadFacts.LabelsEntry
-	83,  // 38: ikhnos.v1.WorkloadFacts.annotations:type_name -> ikhnos.v1.WorkloadFacts.AnnotationsEntry
-	84,  // 39: ikhnos.v1.WorkloadFacts.node_selector:type_name -> ikhnos.v1.WorkloadFacts.NodeSelectorEntry
-	85,  // 40: ikhnos.v1.WorkloadFacts.created_at:type_name -> google.protobuf.Timestamp
-	37,  // 41: ikhnos.v1.WorkloadFacts.volume_claims:type_name -> ikhnos.v1.VolumeClaim
-	38,  // 42: ikhnos.v1.WorkloadFacts.autoscaler:type_name -> ikhnos.v1.Autoscaler
-	39,  // 43: ikhnos.v1.WorkloadFacts.disruption:type_name -> ikhnos.v1.Disruption
-	36,  // 44: ikhnos.v1.WorkloadFacts.reachable:type_name -> ikhnos.v1.Address
+	83,  // 37: ikhnos.v1.WorkloadFacts.labels:type_name -> ikhnos.v1.WorkloadFacts.LabelsEntry
+	84,  // 38: ikhnos.v1.WorkloadFacts.annotations:type_name -> ikhnos.v1.WorkloadFacts.AnnotationsEntry
+	85,  // 39: ikhnos.v1.WorkloadFacts.node_selector:type_name -> ikhnos.v1.WorkloadFacts.NodeSelectorEntry
+	86,  // 40: ikhnos.v1.WorkloadFacts.created_at:type_name -> google.protobuf.Timestamp
+	38,  // 41: ikhnos.v1.WorkloadFacts.volume_claims:type_name -> ikhnos.v1.VolumeClaim
+	39,  // 42: ikhnos.v1.WorkloadFacts.autoscaler:type_name -> ikhnos.v1.Autoscaler
+	40,  // 43: ikhnos.v1.WorkloadFacts.disruption:type_name -> ikhnos.v1.Disruption
+	37,  // 44: ikhnos.v1.WorkloadFacts.reachable:type_name -> ikhnos.v1.Address
 	25,  // 45: ikhnos.v1.WorkloadFacts.mesh:type_name -> ikhnos.v1.WorkloadMesh
-	35,  // 46: ikhnos.v1.WorkloadFacts.pods:type_name -> ikhnos.v1.PodFacts
-	85,  // 47: ikhnos.v1.PodFacts.created_at:type_name -> google.protobuf.Timestamp
-	85,  // 48: ikhnos.v1.PodFacts.last_restart_at:type_name -> google.protobuf.Timestamp
-	41,  // 49: ikhnos.v1.ServerMessage.ack:type_name -> ikhnos.v1.Ack
-	42,  // 50: ikhnos.v1.ServerMessage.config:type_name -> ikhnos.v1.Config
-	50,  // 51: ikhnos.v1.ServerMessage.revoked:type_name -> ikhnos.v1.Revoked
-	47,  // 52: ikhnos.v1.Config.probe_targets:type_name -> ikhnos.v1.ProbeTarget
-	46,  // 53: ikhnos.v1.Config.link_peers:type_name -> ikhnos.v1.LinkPeer
-	74,  // 54: ikhnos.v1.Config.link_iperf_server:type_name -> ikhnos.v1.LinkIperfServer
-	43,  // 55: ikhnos.v1.Config.telemetry_request:type_name -> ikhnos.v1.TelemetryRequest
-	44,  // 56: ikhnos.v1.TelemetryRequest.signals:type_name -> ikhnos.v1.TelemetrySignals
-	75,  // 57: ikhnos.v1.LinkPeer.iperf_client:type_name -> ikhnos.v1.LinkIperfClient
-	48,  // 58: ikhnos.v1.Measurements.results:type_name -> ikhnos.v1.PathResult
-	0,   // 59: ikhnos.v1.RawFlow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
-	51,  // 60: ikhnos.v1.FlowReport.flows:type_name -> ikhnos.v1.RawFlow
-	52,  // 61: ikhnos.v1.FlowReport.link_saturation:type_name -> ikhnos.v1.LinkSaturation
-	53,  // 62: ikhnos.v1.FlowReport.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
-	3,   // 63: ikhnos.v1.FlowEndpoint.kind:type_name -> ikhnos.v1.FlowEndpoint.Kind
-	55,  // 64: ikhnos.v1.Flow.src:type_name -> ikhnos.v1.FlowEndpoint
-	55,  // 65: ikhnos.v1.Flow.dst:type_name -> ikhnos.v1.FlowEndpoint
-	0,   // 66: ikhnos.v1.Flow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
-	52,  // 67: ikhnos.v1.CollectorInfo.link_saturation:type_name -> ikhnos.v1.LinkSaturation
-	53,  // 68: ikhnos.v1.CollectorInfo.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
-	56,  // 69: ikhnos.v1.FlowBatch.flows:type_name -> ikhnos.v1.Flow
-	57,  // 70: ikhnos.v1.FlowBatch.collectors:type_name -> ikhnos.v1.CollectorInfo
-	56,  // 71: ikhnos.v1.FlowBatch.pod_flows:type_name -> ikhnos.v1.Flow
-	56,  // 72: ikhnos.v1.FlowEdge.key:type_name -> ikhnos.v1.Flow
-	85,  // 73: ikhnos.v1.FlowEdge.first_seen:type_name -> google.protobuf.Timestamp
-	85,  // 74: ikhnos.v1.FlowEdge.last_seen:type_name -> google.protobuf.Timestamp
-	59,  // 75: ikhnos.v1.FlowTable.edges:type_name -> ikhnos.v1.FlowEdge
-	23,  // 76: ikhnos.v1.Diagnostics.scope:type_name -> ikhnos.v1.ScopeFacts
-	69,  // 77: ikhnos.v1.Diagnostics.collectors:type_name -> ikhnos.v1.CollectorDiag
-	70,  // 78: ikhnos.v1.Diagnostics.informers:type_name -> ikhnos.v1.InformerDiag
-	71,  // 79: ikhnos.v1.Diagnostics.problems:type_name -> ikhnos.v1.Problem
-	85,  // 80: ikhnos.v1.Diagnostics.generated_at:type_name -> google.protobuf.Timestamp
-	67,  // 81: ikhnos.v1.Diagnostics.installed_telemetry_config:type_name -> ikhnos.v1.InstalledTelemetryConfig
-	63,  // 82: ikhnos.v1.Diagnostics.export_health:type_name -> ikhnos.v1.ExportHealth
-	62,  // 83: ikhnos.v1.Diagnostics.workloads:type_name -> ikhnos.v1.WorkloadStatus
-	85,  // 84: ikhnos.v1.ExportHealth.scraped_at:type_name -> google.protobuf.Timestamp
-	66,  // 85: ikhnos.v1.ExportHealth.routes:type_name -> ikhnos.v1.ExportRouteHealth
-	64,  // 86: ikhnos.v1.ExportHealth.receivers:type_name -> ikhnos.v1.ReceiverHealth
-	65,  // 87: ikhnos.v1.ExportHealth.sources:type_name -> ikhnos.v1.SourceHealth
-	85,  // 88: ikhnos.v1.ExportHealth.last_collector_restart_at:type_name -> google.protobuf.Timestamp
-	4,   // 89: ikhnos.v1.ReceiverHealth.state:type_name -> ikhnos.v1.ReceiverHealth.State
-	85,  // 90: ikhnos.v1.ReceiverHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
-	85,  // 91: ikhnos.v1.ReceiverHealth.last_refused_at:type_name -> google.protobuf.Timestamp
-	5,   // 92: ikhnos.v1.SourceHealth.state:type_name -> ikhnos.v1.SourceHealth.State
-	85,  // 93: ikhnos.v1.SourceHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
-	85,  // 94: ikhnos.v1.SourceHealth.last_failed_at:type_name -> google.protobuf.Timestamp
-	6,   // 95: ikhnos.v1.ExportRouteHealth.state:type_name -> ikhnos.v1.ExportRouteHealth.State
-	85,  // 96: ikhnos.v1.ExportRouteHealth.last_sent_at:type_name -> google.protobuf.Timestamp
-	85,  // 97: ikhnos.v1.ExportRouteHealth.last_failed_at:type_name -> google.protobuf.Timestamp
-	85,  // 98: ikhnos.v1.ExportRouteHealth.last_dropped_at:type_name -> google.protobuf.Timestamp
-	68,  // 99: ikhnos.v1.InstalledTelemetryConfig.tools:type_name -> ikhnos.v1.ToolVersion
-	85,  // 100: ikhnos.v1.CollectorDiag.last_data:type_name -> google.protobuf.Timestamp
-	7,   // 101: ikhnos.v1.Problem.severity:type_name -> ikhnos.v1.Problem.Severity
-	85,  // 102: ikhnos.v1.Problem.since:type_name -> google.protobuf.Timestamp
-	11,  // 103: ikhnos.v1.Enrollment.Enroll:input_type -> ikhnos.v1.EnrollRequest
-	13,  // 104: ikhnos.v1.Enrollment.PollEnrollment:input_type -> ikhnos.v1.PollRequest
-	10,  // 105: ikhnos.v1.Enrollment.Rejoin:input_type -> ikhnos.v1.RejoinRequest
-	8,   // 106: ikhnos.v1.Enrollment.RenewTelemetryCert:input_type -> ikhnos.v1.RenewTelemetryCertRequest
-	17,  // 107: ikhnos.v1.AgentService.Connect:input_type -> ikhnos.v1.AgentMessage
-	15,  // 108: ikhnos.v1.AgentService.Renew:input_type -> ikhnos.v1.RenewRequest
-	12,  // 109: ikhnos.v1.Enrollment.Enroll:output_type -> ikhnos.v1.EnrollResponse
-	14,  // 110: ikhnos.v1.Enrollment.PollEnrollment:output_type -> ikhnos.v1.PollResponse
-	16,  // 111: ikhnos.v1.Enrollment.Rejoin:output_type -> ikhnos.v1.RenewResponse
-	9,   // 112: ikhnos.v1.Enrollment.RenewTelemetryCert:output_type -> ikhnos.v1.RenewTelemetryCertResponse
-	40,  // 113: ikhnos.v1.AgentService.Connect:output_type -> ikhnos.v1.ServerMessage
-	16,  // 114: ikhnos.v1.AgentService.Renew:output_type -> ikhnos.v1.RenewResponse
-	109, // [109:115] is the sub-list for method output_type
-	103, // [103:109] is the sub-list for method input_type
-	103, // [103:103] is the sub-list for extension type_name
-	103, // [103:103] is the sub-list for extension extendee
-	0,   // [0:103] is the sub-list for field type_name
+	36,  // 46: ikhnos.v1.WorkloadFacts.pods:type_name -> ikhnos.v1.PodFacts
+	35,  // 47: ikhnos.v1.WorkloadFacts.revision:type_name -> ikhnos.v1.TemplateRevision
+	86,  // 48: ikhnos.v1.TemplateRevision.restarted_at:type_name -> google.protobuf.Timestamp
+	86,  // 49: ikhnos.v1.PodFacts.created_at:type_name -> google.protobuf.Timestamp
+	86,  // 50: ikhnos.v1.PodFacts.last_restart_at:type_name -> google.protobuf.Timestamp
+	42,  // 51: ikhnos.v1.ServerMessage.ack:type_name -> ikhnos.v1.Ack
+	43,  // 52: ikhnos.v1.ServerMessage.config:type_name -> ikhnos.v1.Config
+	51,  // 53: ikhnos.v1.ServerMessage.revoked:type_name -> ikhnos.v1.Revoked
+	48,  // 54: ikhnos.v1.Config.probe_targets:type_name -> ikhnos.v1.ProbeTarget
+	47,  // 55: ikhnos.v1.Config.link_peers:type_name -> ikhnos.v1.LinkPeer
+	75,  // 56: ikhnos.v1.Config.link_iperf_server:type_name -> ikhnos.v1.LinkIperfServer
+	44,  // 57: ikhnos.v1.Config.telemetry_request:type_name -> ikhnos.v1.TelemetryRequest
+	45,  // 58: ikhnos.v1.TelemetryRequest.signals:type_name -> ikhnos.v1.TelemetrySignals
+	76,  // 59: ikhnos.v1.LinkPeer.iperf_client:type_name -> ikhnos.v1.LinkIperfClient
+	49,  // 60: ikhnos.v1.Measurements.results:type_name -> ikhnos.v1.PathResult
+	0,   // 61: ikhnos.v1.RawFlow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
+	52,  // 62: ikhnos.v1.FlowReport.flows:type_name -> ikhnos.v1.RawFlow
+	53,  // 63: ikhnos.v1.FlowReport.link_saturation:type_name -> ikhnos.v1.LinkSaturation
+	54,  // 64: ikhnos.v1.FlowReport.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
+	3,   // 65: ikhnos.v1.FlowEndpoint.kind:type_name -> ikhnos.v1.FlowEndpoint.Kind
+	56,  // 66: ikhnos.v1.Flow.src:type_name -> ikhnos.v1.FlowEndpoint
+	56,  // 67: ikhnos.v1.Flow.dst:type_name -> ikhnos.v1.FlowEndpoint
+	0,   // 68: ikhnos.v1.Flow.tls_handshake:type_name -> ikhnos.v1.TlsHandshakeOutcome
+	53,  // 69: ikhnos.v1.CollectorInfo.link_saturation:type_name -> ikhnos.v1.LinkSaturation
+	54,  // 70: ikhnos.v1.CollectorInfo.thermal_throttle:type_name -> ikhnos.v1.ThermalThrottle
+	57,  // 71: ikhnos.v1.FlowBatch.flows:type_name -> ikhnos.v1.Flow
+	58,  // 72: ikhnos.v1.FlowBatch.collectors:type_name -> ikhnos.v1.CollectorInfo
+	57,  // 73: ikhnos.v1.FlowBatch.pod_flows:type_name -> ikhnos.v1.Flow
+	57,  // 74: ikhnos.v1.FlowEdge.key:type_name -> ikhnos.v1.Flow
+	86,  // 75: ikhnos.v1.FlowEdge.first_seen:type_name -> google.protobuf.Timestamp
+	86,  // 76: ikhnos.v1.FlowEdge.last_seen:type_name -> google.protobuf.Timestamp
+	60,  // 77: ikhnos.v1.FlowTable.edges:type_name -> ikhnos.v1.FlowEdge
+	23,  // 78: ikhnos.v1.Diagnostics.scope:type_name -> ikhnos.v1.ScopeFacts
+	70,  // 79: ikhnos.v1.Diagnostics.collectors:type_name -> ikhnos.v1.CollectorDiag
+	71,  // 80: ikhnos.v1.Diagnostics.informers:type_name -> ikhnos.v1.InformerDiag
+	72,  // 81: ikhnos.v1.Diagnostics.problems:type_name -> ikhnos.v1.Problem
+	86,  // 82: ikhnos.v1.Diagnostics.generated_at:type_name -> google.protobuf.Timestamp
+	68,  // 83: ikhnos.v1.Diagnostics.installed_telemetry_config:type_name -> ikhnos.v1.InstalledTelemetryConfig
+	64,  // 84: ikhnos.v1.Diagnostics.export_health:type_name -> ikhnos.v1.ExportHealth
+	63,  // 85: ikhnos.v1.Diagnostics.workloads:type_name -> ikhnos.v1.WorkloadStatus
+	86,  // 86: ikhnos.v1.ExportHealth.scraped_at:type_name -> google.protobuf.Timestamp
+	67,  // 87: ikhnos.v1.ExportHealth.routes:type_name -> ikhnos.v1.ExportRouteHealth
+	65,  // 88: ikhnos.v1.ExportHealth.receivers:type_name -> ikhnos.v1.ReceiverHealth
+	66,  // 89: ikhnos.v1.ExportHealth.sources:type_name -> ikhnos.v1.SourceHealth
+	86,  // 90: ikhnos.v1.ExportHealth.last_collector_restart_at:type_name -> google.protobuf.Timestamp
+	4,   // 91: ikhnos.v1.ReceiverHealth.state:type_name -> ikhnos.v1.ReceiverHealth.State
+	86,  // 92: ikhnos.v1.ReceiverHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
+	86,  // 93: ikhnos.v1.ReceiverHealth.last_refused_at:type_name -> google.protobuf.Timestamp
+	5,   // 94: ikhnos.v1.SourceHealth.state:type_name -> ikhnos.v1.SourceHealth.State
+	86,  // 95: ikhnos.v1.SourceHealth.last_accepted_at:type_name -> google.protobuf.Timestamp
+	86,  // 96: ikhnos.v1.SourceHealth.last_failed_at:type_name -> google.protobuf.Timestamp
+	6,   // 97: ikhnos.v1.ExportRouteHealth.state:type_name -> ikhnos.v1.ExportRouteHealth.State
+	86,  // 98: ikhnos.v1.ExportRouteHealth.last_sent_at:type_name -> google.protobuf.Timestamp
+	86,  // 99: ikhnos.v1.ExportRouteHealth.last_failed_at:type_name -> google.protobuf.Timestamp
+	86,  // 100: ikhnos.v1.ExportRouteHealth.last_dropped_at:type_name -> google.protobuf.Timestamp
+	69,  // 101: ikhnos.v1.InstalledTelemetryConfig.tools:type_name -> ikhnos.v1.ToolVersion
+	86,  // 102: ikhnos.v1.CollectorDiag.last_data:type_name -> google.protobuf.Timestamp
+	7,   // 103: ikhnos.v1.Problem.severity:type_name -> ikhnos.v1.Problem.Severity
+	86,  // 104: ikhnos.v1.Problem.since:type_name -> google.protobuf.Timestamp
+	11,  // 105: ikhnos.v1.Enrollment.Enroll:input_type -> ikhnos.v1.EnrollRequest
+	13,  // 106: ikhnos.v1.Enrollment.PollEnrollment:input_type -> ikhnos.v1.PollRequest
+	10,  // 107: ikhnos.v1.Enrollment.Rejoin:input_type -> ikhnos.v1.RejoinRequest
+	8,   // 108: ikhnos.v1.Enrollment.RenewTelemetryCert:input_type -> ikhnos.v1.RenewTelemetryCertRequest
+	17,  // 109: ikhnos.v1.AgentService.Connect:input_type -> ikhnos.v1.AgentMessage
+	15,  // 110: ikhnos.v1.AgentService.Renew:input_type -> ikhnos.v1.RenewRequest
+	12,  // 111: ikhnos.v1.Enrollment.Enroll:output_type -> ikhnos.v1.EnrollResponse
+	14,  // 112: ikhnos.v1.Enrollment.PollEnrollment:output_type -> ikhnos.v1.PollResponse
+	16,  // 113: ikhnos.v1.Enrollment.Rejoin:output_type -> ikhnos.v1.RenewResponse
+	9,   // 114: ikhnos.v1.Enrollment.RenewTelemetryCert:output_type -> ikhnos.v1.RenewTelemetryCertResponse
+	41,  // 115: ikhnos.v1.AgentService.Connect:output_type -> ikhnos.v1.ServerMessage
+	16,  // 116: ikhnos.v1.AgentService.Renew:output_type -> ikhnos.v1.RenewResponse
+	111, // [111:117] is the sub-list for method output_type
+	105, // [105:111] is the sub-list for method input_type
+	105, // [105:105] is the sub-list for extension type_name
+	105, // [105:105] is the sub-list for extension extendee
+	0,   // [0:105] is the sub-list for field type_name
 }
 
 func init() { file_ikhnos_v1_agent_proto_init() }
@@ -8935,23 +9096,23 @@ func file_ikhnos_v1_agent_proto_init() {
 	file_ikhnos_v1_agent_proto_msgTypes[14].OneofWrappers = []any{}
 	file_ikhnos_v1_agent_proto_msgTypes[18].OneofWrappers = []any{}
 	file_ikhnos_v1_agent_proto_msgTypes[19].OneofWrappers = []any{}
-	file_ikhnos_v1_agent_proto_msgTypes[32].OneofWrappers = []any{
+	file_ikhnos_v1_agent_proto_msgTypes[33].OneofWrappers = []any{
 		(*ServerMessage_Ack)(nil),
 		(*ServerMessage_Config)(nil),
 		(*ServerMessage_Revoked)(nil),
 	}
-	file_ikhnos_v1_agent_proto_msgTypes[35].OneofWrappers = []any{}
-	file_ikhnos_v1_agent_proto_msgTypes[43].OneofWrappers = []any{}
+	file_ikhnos_v1_agent_proto_msgTypes[36].OneofWrappers = []any{}
 	file_ikhnos_v1_agent_proto_msgTypes[44].OneofWrappers = []any{}
-	file_ikhnos_v1_agent_proto_msgTypes[48].OneofWrappers = []any{}
-	file_ikhnos_v1_agent_proto_msgTypes[59].OneofWrappers = []any{}
+	file_ikhnos_v1_agent_proto_msgTypes[45].OneofWrappers = []any{}
+	file_ikhnos_v1_agent_proto_msgTypes[49].OneofWrappers = []any{}
+	file_ikhnos_v1_agent_proto_msgTypes[60].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ikhnos_v1_agent_proto_rawDesc), len(file_ikhnos_v1_agent_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   77,
+			NumMessages:   78,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -51,6 +51,7 @@ export type Agreements = [
   Expect<Agrees<P.MachineNode, W.Node>>,
   Expect<Agrees<P.Namespace, W.Namespace>>,
   Expect<Agrees<P.Pod, W.Pod>>,
+  Expect<Agrees<P.TemplateRevision, W.TemplateRevision>>,
   Expect<Agrees<P.PodPeer, W.PodPeer>>,
   Expect<Agrees<P.Service, W.Service, 'readyReplicas'>>,
   Expect<Agrees<P.DependencyStats, W.DependencyStats>>,

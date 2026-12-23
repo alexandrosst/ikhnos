@@ -159,6 +159,11 @@ func extract(t model.Topology) (vs map[string]ver, es map[string]edge, tr map[st
 		for i := range s.Pods {
 			s.Pods[i].Traffic = nil
 		}
+		// The template's hashes are keyed by the agent's process: they all change when the agent restarts, which is not a
+		// change of the service. What they describe is told by the events; the version keeps the plain facts.
+		if tr := s.Template; tr != nil {
+			s.Template = &model.TemplateRevision{Generation: tr.Generation, EnvCount: tr.EnvCount, ConfigCount: tr.ConfigCount, RestartedAt: tr.RestartedAt}
+		}
 		put("service", s.ID, s.Name, string(s.Status), s.ClusterID, s)
 		v := vs[vkey("service", s.ID)]
 		v.Key, v.Ns = s.ServiceKey().String(), s.Namespace

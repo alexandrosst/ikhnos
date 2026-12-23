@@ -435,6 +435,13 @@ region:
 		if len(w.Images) > 0 {
 			s.Image, s.ImageDigest = w.Images[0].Image, w.Images[0].Digest
 		}
+		for _, im := range w.Images {
+			s.Images = append(s.Images, im.Image)
+		}
+		if r := w.Revision; r != nil {
+			s.Template = &model.TemplateRevision{Generation: r.Generation, KeyID: r.KeyId, EnvNames: r.EnvNames, EnvValues: r.EnvValues, EnvCount: r.EnvCount,
+				ConfigSources: r.ConfigSources, ConfigCount: r.ConfigCount, Annotations: r.Annotations, Other: r.Other, RestartedAt: rfc3339(r.RestartedAt)}
+		}
 		for _, nn := range w.NodeNames {
 			if nid, ok := nodeIDs[nn]; ok {
 				s.NodeIDs = append(s.NodeIDs, nid)

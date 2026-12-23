@@ -254,7 +254,9 @@ func (c *Collector) workloads(pods []*corev1.Pod) ([]*ikhnosv1.WorkloadFacts, *i
 		for _, t := range tmpl.Spec.Tolerations {
 			f.Tolerations = append(f.Tolerations, tolerationString(t))
 		}
-		all[f.Key] = &wl{facts: f, selector: labels.Set(tmpl.Labels), tmplLabels: tmpl.Labels, tmplAnn: tmpl.Annotations}
+		rev, tmplAnn := takeRevision(tmpl.Annotations)
+		f.Revision = rev
+		all[f.Key] = &wl{facts: f, selector: labels.Set(tmpl.Labels), tmplLabels: tmpl.Labels, tmplAnn: tmplAnn}
 	}
 	if c.deploys != nil {
 		each(c.deploys.List(), func(d *appsv1.Deployment) {

@@ -14,6 +14,8 @@ The agent is a small program, `backend/cmd/agent`, built from `backend/internal/
 
 **Informers** are Kubernetes list-and-watch loops, one per kind of object. Their permissions are the cluster-wide read-only role the chart creates, and that role is the first limit on what the agent can see. It does not include Secrets or ConfigMaps.
 
+Each object is cut down as it arrives, before it is stored in memory. From a pod template the agent keeps the images, ports, resources and scheduling constraints, and drops the environment, commands, probes and volumes, which are where credentials live. Before dropping them it describes the template so that the server can tell what a new revision changed: how many environment variables and ConfigMaps or Secrets it reads, and a hash of each part (the variables' names, their values, the ConfigMaps and Secrets, the annotations, the rest). The hashes are keyed with a random key the agent makes when it starts and never sends, so they say only whether a part changed, and cannot be tested against guessed names or values.
+
 **Receivers** take reports from the optional node DaemonSets. The *node probe* reports facts about the host that the Kubernetes API does not carry. The *flow observer* reports which workloads talked to which. Receivers keep answering even when the server pauses a collector; they simply drop what they hear.
 
 **Scope and tier** cut everything to what the install allows, what the organisation approved and what has been excluded. This stage is why a lowered tier takes effect even if the server is wrong: the agent does not trust the server to be right about its own limits. See [Config channel](config-channel.md).

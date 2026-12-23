@@ -2377,3 +2377,31 @@ func TestMovingBufferedEventsTwiceKeepsOneCopy(t *testing.T) {
 		t.Fatalf("events: %v", names(all))
 	}
 }
+
+// A template's hashes are keyed by the agent's process, so they all change when it restarts: that is no new version of
+// the service. Its generation is a fact and is; and the topology given is left as it was.
+func TestTemplateHashesAreNotVersioned(t *testing.T) {
+	with := func(key string, gen int64) model.Topology {
+		e := volatileLandscape(0)
+		e.Services[0].Template = &model.TemplateRevision{Generation: gen, KeyID: key, EnvNames: key + "n", EnvValues: key + "v", EnvCount: 3, Other: key + "o"}
+		return e
+	}
+	a, _, _, _ := extract(with("k1", 2))
+	b, _, _, _ := extract(with("k2", 2))
+	c, _, _, _ := extract(with("k2", 3))
+	k := vkey("service", "s-1")
+	if a[k].Hash != b[k].Hash {
+		t.Errorf("an agent restart made a new version:\n%s\n%s", a[k].Doc, b[k].Doc)
+	}
+	if b[k].Hash == c[k].Hash {
+		t.Error("a new generation must make a new version")
+	}
+	if strings.Contains(a[k].Doc, "k1") || !strings.Contains(a[k].Doc, `"envCount":3`) {
+		t.Errorf("the version should keep the counts and no hash: %s", a[k].Doc)
+	}
+	e := with("k1", 2)
+	extract(e)
+	if e.Services[0].Template.KeyID != "k1" {
+		t.Error("extract wrote into its input")
+	}
+}

@@ -644,6 +644,19 @@ export interface ServiceDisruption {
  *  agent (see Address's own doc comment on the same rule) - `traffic` below is no exception, since it
  *  only ever names the OTHER side of a flow (a workload or an external address, exactly what Dependency
  *  already exposes at the service level), never this pod's own address. */
+export interface TemplateRevision {
+  generation?: number
+  keyId?: string
+  envNames?: string
+  envValues?: string
+  envCount?: number
+  configSources?: string
+  configCount?: number
+  annotations?: string
+  other?: string
+  restartedAt?: string
+}
+
 export interface Pod {
   name: string
   /** Set only when the pod's own node is itself known to this topology - empty when the node was filtered
@@ -729,6 +742,11 @@ export interface Service extends Provenance {
   /** This service's individual replicas right now - absent/empty means either no pods are up or the agent's
    *  tier doesn't collect them, same convention as every other optional discovered list here. */
   pods?: Pod[]
+  /** Every main container's image, in the template's order; image above is the first. */
+  images?: string[]
+  /** What the pod template is now, as keyed hashes and counts (none of the template itself), so that a new revision
+   *  can be described. Unset from agents that predate it. */
+  template?: TemplateRevision
   /** Application discovery grouped this service into. Applied automatically once a person has accepted that application. */
   applicationHint?: string
   mesh?: ServiceMesh

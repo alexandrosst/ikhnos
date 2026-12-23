@@ -89,6 +89,8 @@ FUSION API tokens belong to the organisation. An administrator can limit a token
 
 **History** lists observations and people's changes, newest first. Use the time control to look at an earlier point, then open a cluster, node, or service to see its recorded changes. Past landscape views require Neo4j. Without it, the event list is still available, but you cannot view the whole landscape as it looked at an earlier time.
 
+**Definition changed** is a workload rolled out with a new pod template, and says what changed in it: its CPU and memory requests and limits (summed over its containers), its other containers' images, its node selector and tolerations, a `kubectl rollout restart`, and, without naming any of them, whether its environment variables were added, removed or given other values, whether it reads other ConfigMaps or Secrets, whether a pod-template annotation changed (Helm changes one when a config file changes), and whether anything else in the template did (a command, a probe, a volume). A new first image is its own event, **Image changed**. Editing the contents of a ConfigMap or Secret is not a new revision, so it is not seen, unless a tool changes an annotation of the template for it. The parts that are not named come from agents of this version on; when an agent restarted between two readings, it can say only that the definition changed.
+
 **Recent by people** shows administrator activity. You can filter it and export it as a CSV file; the record cannot be edited.
 
 ## Settings

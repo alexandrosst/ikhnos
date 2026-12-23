@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	ikhnosv1 "ikhnos/gen/ikhnosv1"
 	"ikhnos/internal/facts"
 	"ikhnos/internal/model"
@@ -860,5 +862,30 @@ func TestInterpretCarriesSelfStatsOntoTheAgentEntity(t *testing.T) {
 	out := Interpret(Input{OrgID: "org", AgentID: "ag-1", ClusterID: "cl-x", Name: "edge-patras", State: k3sFixture(), Now: time.Now(), SelfStats: self})
 	if out.Agents[0].Self != self {
 		t.Fatalf("self = %+v, want the exact pointer passed in", out.Agents[0].Self)
+	}
+}
+
+func TestInterpretKeepsEveryImageAndTheTemplateRevision(t *testing.T) {
+	s := facts.New()
+	s.Cluster = &ikhnosv1.ClusterFacts{Uid: "u", Version: "v1.30.5"}
+	s.Workloads["shop/Deployment/cart"] = &W{Key: "shop/Deployment/cart", Namespace: "shop", Kind: "Deployment", Name: "cart", Replicas: 1,
+		Images: []*ikhnosv1.ContainerImage{{Image: "cart:1", Digest: "sha256:a"}, {Image: "envoy:1"}},
+		Revision: &ikhnosv1.TemplateRevision{Generation: 4, KeyId: "k", EnvNames: "n", EnvValues: "v", EnvCount: 2, ConfigSources: "c", ConfigCount: 1,
+			Annotations: "a", Other: "o", RestartedAt: timestamppb.New(time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC))}}
+	s.Workloads["shop/Deployment/old"] = &W{Key: "shop/Deployment/old", Namespace: "shop", Kind: "Deployment", Name: "old", Replicas: 1}
+	out := Interpret(Input{OrgID: "org", AgentID: "ag-1", ClusterID: "cl-x", Name: "edge", State: s, Now: time.Now()})
+	for _, sv := range out.Services {
+		switch sv.Name {
+		case "cart":
+			want := model.TemplateRevision{Generation: 4, KeyID: "k", EnvNames: "n", EnvValues: "v", EnvCount: 2, ConfigSources: "c", ConfigCount: 1,
+				Annotations: "a", Other: "o", RestartedAt: "2026-12-20T10:00:00Z"}
+			if sv.Image != "cart:1" || !slices.Equal(sv.Images, []string{"cart:1", "envoy:1"}) || sv.Template == nil || *sv.Template != want {
+				t.Errorf("cart: image %q, images %v, template %+v", sv.Image, sv.Images, sv.Template)
+			}
+		case "old":
+			if sv.Template != nil || sv.Images != nil {
+				t.Errorf("a workload from an agent that predates it has template %+v, images %v", sv.Template, sv.Images)
+			}
+		}
 	}
 }

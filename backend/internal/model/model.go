@@ -402,6 +402,26 @@ type Service struct {
 	// two, the same "absence" ambiguity Node.PodCount's own *int32 is careful to avoid for a single count,
 	// but not worth a pointer-to-slice here just to keep that distinction for a per-replica list.
 	Pods []Pod `json:"pods,omitempty"`
+	// Images are every main container's image, in the template's order; Image above is the first of them.
+	Images []string `json:"images,omitempty"`
+	// Template says what the pod template is now without carrying any of it, so that a new revision can be described.
+	// Unset from agents that predate it.
+	Template *TemplateRevision `json:"template,omitempty"`
+}
+
+// TemplateRevision is the agent's description of a workload's pod template (see agent.proto). The hashes are keyed by
+// the agent's process (KeyID): two are comparable only under the same key, and only when Generation changed too.
+type TemplateRevision struct {
+	Generation    int64  `json:"generation,omitempty"`
+	KeyID         string `json:"keyId,omitempty"`
+	EnvNames      string `json:"envNames,omitempty"`
+	EnvValues     string `json:"envValues,omitempty"`
+	EnvCount      int32  `json:"envCount,omitempty"`
+	ConfigSources string `json:"configSources,omitempty"`
+	ConfigCount   int32  `json:"configCount,omitempty"`
+	Annotations   string `json:"annotations,omitempty"`
+	Other         string `json:"other,omitempty"`
+	RestartedAt   string `json:"restartedAt,omitempty"`
 }
 
 // Pod is one replica backing a Service right now. See Service.Pods' own comment for what this is for and

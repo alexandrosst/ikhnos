@@ -172,6 +172,7 @@ export const EVENT_KINDS: { value: string; label: string; group: 'cluster' | 'no
   { value: 'service-migrated', label: 'Service moved', group: 'service' },
   { value: 'service-rescheduled', label: 'Service rescheduled', group: 'service' },
   { value: 'service-image', label: 'Image changed', group: 'service' },
+  { value: 'service-revision', label: 'Definition changed', group: 'service' },
   { value: 'service-status', label: 'Service status', group: 'service' },
   { value: 'service-restarts', label: 'Service restarting', group: 'service' },
   { value: 'dependency-seen', label: 'Traffic seen', group: 'traffic' },

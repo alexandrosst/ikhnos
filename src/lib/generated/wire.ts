@@ -2898,6 +2898,8 @@ export interface Service {
   disruption?: Disruption
   mesh?: ServiceMesh
   pods?: Pod[]
+  images?: string[]
+  template?: TemplateRevision
 }
 
 export interface ServiceAvailability {
@@ -3326,6 +3328,19 @@ export interface TelemetrySignals {
   applicationLogs: boolean
   traces: boolean
   accelerators: boolean
+}
+
+export interface TemplateRevision {
+  generation?: number
+  keyId?: string
+  envNames?: string
+  envValues?: string
+  envCount?: number
+  configSources?: string
+  configCount?: number
+  annotations?: string
+  other?: string
+  restartedAt?: string
 }
 
 export type TestState = 'pending' | 'reachable' | 'unreachable'

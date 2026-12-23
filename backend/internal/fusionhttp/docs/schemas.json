@@ -184,7 +184,7 @@
     "calls": {"type": "array", "items": {"$ref": "#/components/schemas/Neighbour"}, "description": "Services and external addresses it was seen calling."},
     "calledBy": {"type": "array", "items": {"$ref": "#/components/schemas/Neighbour"}, "description": "Services seen calling it."}}},
   "ChangeEvent": {"type": "object", "description": "Something ikhnos recorded about the landscape near the trace.", "properties": {
-    "time": {"type": "string", "format": "date-time"}, "kind": {"type": "string", "description": "For example service-scaled, node-status, cluster-added."},
+    "time": {"type": "string", "format": "date-time"}, "kind": {"type": "string", "description": "For example service-scaled, service-image, service-revision (what a rollout changed in the pod template), node-status, cluster-added."},
     "targetKind": {"type": "string", "enum": ["cluster", "node", "service", "dependency", "application", "agent"]}, "targetId": {"type": "string"}, "name": {"type": "string"},
     "cluster": {"type": "string"}, "clusterName": {"type": "string"}, "detail": {"type": "string"}, "cause": {"type": "string"}, "severity": {"type": "string"},
     "namespace": {"type": "string"}, "resource": {"type": "string", "description": "The key of the trace resource it is about, when it is about one."}}},

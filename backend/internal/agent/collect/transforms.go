@@ -140,7 +140,7 @@ func stripDeployment(o any) (any, error) {
 	}
 	return &appsv1.Deployment{
 		ObjectMeta: slim(d.ObjectMeta),
-		Spec:       appsv1.DeploymentSpec{Replicas: d.Spec.Replicas, Template: slimTemplate(d.Spec.Template)},
+		Spec:       appsv1.DeploymentSpec{Replicas: d.Spec.Replicas, Template: withRevision(slimTemplate(d.Spec.Template), d.Spec.Template, d.Generation)},
 		Status:     appsv1.DeploymentStatus{ReadyReplicas: d.Status.ReadyReplicas},
 	}, nil
 }
@@ -152,7 +152,7 @@ func stripStatefulSet(o any) (any, error) {
 	}
 	return &appsv1.StatefulSet{
 		ObjectMeta: slim(d.ObjectMeta),
-		Spec:       appsv1.StatefulSetSpec{Replicas: d.Spec.Replicas, Template: slimTemplate(d.Spec.Template)},
+		Spec:       appsv1.StatefulSetSpec{Replicas: d.Spec.Replicas, Template: withRevision(slimTemplate(d.Spec.Template), d.Spec.Template, d.Generation)},
 		Status:     appsv1.StatefulSetStatus{ReadyReplicas: d.Status.ReadyReplicas},
 	}, nil
 }
@@ -164,7 +164,7 @@ func stripDaemonSet(o any) (any, error) {
 	}
 	return &appsv1.DaemonSet{
 		ObjectMeta: slim(d.ObjectMeta),
-		Spec:       appsv1.DaemonSetSpec{Template: slimTemplate(d.Spec.Template)},
+		Spec:       appsv1.DaemonSetSpec{Template: withRevision(slimTemplate(d.Spec.Template), d.Spec.Template, d.Generation)},
 		Status:     appsv1.DaemonSetStatus{DesiredNumberScheduled: d.Status.DesiredNumberScheduled, NumberReady: d.Status.NumberReady},
 	}, nil
 }
