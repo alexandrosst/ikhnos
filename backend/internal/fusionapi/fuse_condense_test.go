@@ -182,3 +182,19 @@ func TestCoverageSaysWhatAnEmptyPartMeans(t *testing.T) {
 		t.Fatalf("%v", f.Coverage)
 	}
 }
+
+// A line with no level the store knows is ranked by the level it names, syslog's as HAProxy writes them included.
+func TestALineIsRankedByTheLevelItNames(t *testing.T) {
+	for line, want := range map[string]int{
+		"[ALERT]    (8) : backend 'redis' has no server available!":                                                  3,
+		"[EMERG]    (1) : out of memory":                                                                             3,
+		"[WARNING]  (8) : Server redis/redis1 is going DOWN for maintenance (DNS NX status). 0 active servers left.": 1,
+		"[NOTICE]   (1) : New worker (8) forked":                                                                     0,
+		`level=error msg="dial tcp: lookup redis-cart: no such host"`:                                                2,
+		"an alert was sent to the on-call":                                                                           0,
+	} {
+		if got := lineRank(LogEntry{Line: line, Severity: "unknown"}); got != want {
+			t.Errorf("%q ranks %d, want %d", line, got, want)
+		}
+	}
+}

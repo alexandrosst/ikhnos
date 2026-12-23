@@ -67,6 +67,8 @@ type LogFilter struct {
 	source  string
 	anyOf   []string
 	lineHas string
+	// lineMatch keeps a line that matches this regular expression.
+	lineMatch string
 	// notRecords leaves out the lines of the extractors that are not lines a program wrote (the Kubernetes events and the
 	// journal, which their own parts of a fused read give); notPods leaves out these pods' lines. They are for the fused read's
 	// context and system lines; a caller cannot set them.

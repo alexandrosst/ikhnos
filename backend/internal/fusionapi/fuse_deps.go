@@ -696,23 +696,33 @@ func (c *Client) systemWorkloads(ctx context.Context, s Scope, tr *Trace, w Time
 	if !s.Allows(SignalMetrics) || s.AppLimited || len(ns) == 0 {
 		return nil
 	}
-	var clusters []string
+	var clusters, nodes []string
 	for _, r := range tr.Resources {
 		if r.Dependency == nil && r.Cluster != "" {
 			clusters = append(clusters, r.Cluster)
 		}
+		if r.Dependency == nil && r.Node != "" {
+			nodes = append(nodes, r.Node)
+		}
 	}
-	clusters = uniqueInOrder(clusters)
+	clusters, nodes = uniqueInOrder(clusters), uniqueInOrder(nodes)
 	sort.Strings(clusters)
+	sort.Strings(nodes)
 	ns = slices.Sorted(slices.Values(ns))
 	m := lblNamespace + matchAny(ns)
 	if len(clusters) > 0 {
 		m = lblCluster + matchAny(clusters) + ", " + m
 	}
+	// The workloads by their desired counts (a DNS whose pods are all gone among them), and the pods on the trace's nodes by
+	// their phase, which names each one's workload and node (the node agents there). Only those nodes' pods: a large
+	// cluster's system namespaces have a pod or two on every node.
+	metrics := []string{"k8s_deployment_desired{" + m + "}", "k8s_statefulset_desired_pods{" + m + "}", "k8s_daemonset_desired_scheduled_nodes{" + m + "}"}
+	if len(nodes) > 0 {
+		metrics = append(metrics, "k8s_pod_phase{"+m+", "+lblNode+matchAny(nodes)+"}")
+	}
 	var sels []string
-	// (a pod's phase names its workload and node; the desired counts name a workload whose pods are all gone)
-	for _, metric := range []string{"k8s_pod_phase", "k8s_deployment_desired", "k8s_statefulset_desired_pods", "k8s_daemonset_desired_scheduled_nodes"} {
-		sel, err := restrictPromQL(metric+"{"+m+"}", s)
+	for _, metric := range metrics {
+		sel, err := restrictPromQL(metric, s)
 		if err != nil {
 			return nil
 		}

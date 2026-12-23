@@ -151,6 +151,9 @@ func sendTelemetry(t *testing.T, ctx context.Context, conn *grpc.ClientConn) sen
 		}}}},
 		{Resource: checkout.resource("container-logs"), ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
 			line(-2*time.Second, "connection pool ready with 10 connections", "INFO", nil),
+			// Said once, ten minutes before (as HAProxy writes it, with no level a store would read), and an ordinary line by it.
+			line(-10*time.Minute, "[ALERT]    (8) : backend 'orders-db' has no server available!", "", nil),
+			line(-10*time.Minute+time.Second, "rotated the access log", "", nil),
 			line(200*time.Millisecond, "card declined for order 42", "ERROR", ids[2]),
 		}}}},
 		// The node's own journal: no pod, no namespace, a system line by its source.

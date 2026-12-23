@@ -68,6 +68,9 @@ type Resource struct {
 	// LogsSource says what the context lines' read found: how many lines it read, how many entries are shown (repeats
 	// collapsed), how many the cap left out, whether the store had more further back, and when the source stopped logging.
 	LogsSource *LogSource `json:"logsSource,omitempty"`
+	// LogsBefore are the warnings and errors it wrote in the changes_before before its context lines, for a resource that
+	// failed or that sent no span (include=context_logs).
+	LogsBefore *LogsBefore `json:"logsBefore,omitempty"`
 	// Queries are the caller's own PromQL queries, evaluated for this resource over the trace's window (promql).
 	Queries []QueryResult `json:"queries,omitempty"`
 	// Topology is what ikhnos knows about the service: what it calls and what calls it (include=topology).

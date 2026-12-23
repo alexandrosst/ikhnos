@@ -138,6 +138,9 @@ func (f LogFilter) pipeline(s Scope, q string) (string, error) {
 	if len(f.anyOf) > 0 {
 		q += " | (" + strings.Join(f.anyOf, " or ") + ")"
 	}
+	if f.lineMatch != "" {
+		q += " |~ " + quote(f.lineMatch)
+	}
 	if f.lineHas != "" {
 		q += " |= " + quote(f.lineHas)
 	}

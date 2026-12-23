@@ -142,6 +142,15 @@ func checkFused(t *testing.T, ctx context.Context, c *fusionapi.Client, s sent) 
 	if got := lines(co.Logs); !slices.Equal(got, []string{"connection pool ready with 10 connections"}) {
 		t.Errorf("checkout's context lines: %q", got)
 	}
+	// checkout failed: what it said was wrong before the trace is read too, and only that; the frontend did not fail.
+	if lb := co.LogsBefore; lb == nil || !slices.Equal(lines(lb.Entries), []string{"[ALERT]    (8) : backend 'orders-db' has no server available!"}) {
+		t.Errorf("checkout's lines before: %+v", lb)
+	} else if lb.To.Sub(lb.From) != 30*time.Minute {
+		t.Errorf("checkout's lines before are read over %s", lb.To.Sub(lb.From))
+	}
+	if fe.LogsBefore != nil {
+		t.Errorf("the frontend, which did not fail, has lines before: %+v", fe.LogsBefore)
+	}
 	type kindUnit struct{ kind, unit string }
 	want := map[string]kindUnit{
 		"http_server_requests_total":                 {fusionapi.KindCounter, ""},

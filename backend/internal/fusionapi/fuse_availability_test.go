@@ -50,7 +50,7 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 		}
 		var result []any
 		switch {
-		case strings.HasPrefix(q, "clamp_max("):
+		case strings.HasPrefix(q, "avg_over_time((clamp_max("):
 			result = []any{map[string]any{"metric": co, "values": []any{[]any{1791199800.0, "1"}, []any{1791199860.0, "0"}, []any{1791199920.0, "1"}, []any{1791199980.0, "1"}}}}
 		case strings.HasPrefix(q, "count by"):
 			why := map[string]string{"k8s_container_status_last_terminated_reason": "OOMKilled"}
@@ -99,7 +99,8 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 		t.Fatalf("checkoutservice's workloads: %+v", ws)
 	}
 	// (four samples of the window's 61 minutes: the rest of the window sent nothing, which the coverage says)
-	if rd := ws[0].Ready; rd == nil || rd.Share != 0.75 || rd.Worst != 0 || len(rd.Points) != 4 || rd.Coverage != 4.0/61 || !strings.Contains(rd.Query, `k8s_deployment_name="checkoutservice"`) {
+	if rd := ws[0].Ready; rd == nil || rd.Share != 0.75 || rd.Worst != 0 || len(rd.Points) != 4 || rd.Coverage != 4.0/60 || !strings.Contains(rd.Query, `k8s_deployment_name="checkoutservice"`) ||
+		!strings.HasSuffix(rd.Query, "[60s:30s])") {
 		t.Errorf("ready: %+v", rd)
 	}
 	if rs := ws[0].Restarts; rs == nil || rs.Count != 3 || len(rs.Reasons) != 1 || rs.Reasons[0] != "OOMKilled" ||

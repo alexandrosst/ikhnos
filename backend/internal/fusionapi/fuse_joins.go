@@ -18,8 +18,10 @@ import (
 func FusedReads(s Scope, opts FuseOptions) int {
 	n := 1
 	if s.Allows(SignalLogs) {
-		// (system_logs reads the system namespaces' lines and the kernel's: two)
-		for _, asked := range []bool{opts.Logs, opts.ContextLogs, opts.SystemLogs && !s.AppLimited, opts.SystemLogs && !s.AppLimited, opts.K8sEvents && !s.AppLimited} {
+		// (system_logs reads the system namespaces' lines and the kernel's: two; context_logs the lines around the trace and the
+		// warnings and errors before them: two)
+		for _, asked := range []bool{opts.Logs, opts.ContextLogs, opts.ContextLogs, opts.SystemLogs && !s.AppLimited, opts.SystemLogs && !s.AppLimited,
+			opts.K8sEvents && !s.AppLimited} {
 			if asked {
 				n++
 			}
@@ -155,11 +157,65 @@ func (r *fuseRun) contextLogs() {
 		return
 	}
 	r.setSource(SourceContextLogs, SourceOK)
+	r.logsBefore()
 	if len(r.looked) < 2 {
 		r.forEach(r.looked, SourceContextLogs, r.contextLogsOf)
 		return
 	}
 	r.start(func() { r.forEach(r.contextLogsAtOnce(), SourceContextLogs, r.contextLogsOf) })
+}
+
+// LogsBefore are the warnings and errors a resource wrote before its context lines.
+type LogsBefore struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// Entries are the lines, oldest first, condensed and capped as the context lines are (max_context_logs); empty when it
+	// wrote none.
+	Entries   []LogEntry `json:"entries"`
+	Truncated bool       `json:"truncated,omitempty"`
+}
+
+// troubleLine is what a line of trouble says: a level, or the words a failure is told in when no level is given.
+const troubleLine = `(?i)\b(warn|warning|err|error|alert|crit|critical|fatal|emerg|panic|fail|failed|failure|refused|unreachable|` +
+	`timeout|timed out|no such host|unavailable|denied|down|oom|killed|exhausted|reset)\b`
+
+// logsBefore reads, for each looked-up resource that failed (it has a span in error) or sent no span (inferred, or a
+// dependency), the warnings and errors it wrote in the changes_before before its context lines. What explains a failure
+// is often said once, when a state changed, and then not again: HAProxy marks a server down when its name stops resolving
+// and from then on answers 503, a pool says once that it is exhausted, minutes before the trace that shows the failures.
+func (r *fuseRun) logsBefore() {
+	around := r.around()
+	w := TimeRange{From: around.From.Add(-r.opts.ChangesBefore), To: around.From}
+	if r.opts.ChangesBefore <= 0 || !w.From.Before(w.To) {
+		return
+	}
+	failing := failingResources(r.f.Trace)
+	for _, res := range r.looked {
+		if !failing[res.Key] && res.Inferred == nil && res.Dependency == nil {
+			continue
+		}
+		r.start(func() {
+			release, err := acquire(r.ctx, r.sem)
+			if err != nil {
+				r.note("context_logs: the warnings and errors %s wrote before the trace were not read: %v", res.Key, err)
+				return
+			}
+			defer release()
+			f := r.contextFilter(res)
+			f.lineMatch = troubleLine
+			lines, more, err := r.c.Logs(r.ctx, r.s, f, w, r.contextPool())
+			if err != nil {
+				r.note("context_logs: the warnings and errors %s wrote before the trace could not be read: %v", res.Key, err)
+				return
+			}
+			c := condense(lines, r.opts.MaxContextLogs)
+			lb := &LogsBefore{From: w.From, To: w.To, Entries: c.Entries, Truncated: more || c.Dropped > 0}
+			if lb.Entries == nil {
+				lb.Entries = []LogEntry{}
+			}
+			r.apply(func() { res.LogsBefore = lb })
+		})
+	}
 }
 
 // contextFilter is what a resource's own read of its context lines asks for. A resource that sent no telemetry of its own (a

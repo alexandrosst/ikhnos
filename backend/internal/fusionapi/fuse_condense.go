@@ -34,7 +34,8 @@ func lineTemplate(line string) string {
 }
 
 // lineRank is a line's severity for the cap: its own severity, or, when the store has none for it, the level the line
-// itself names (level=error, "level":"warn", a klog E or W prefix, an ERROR or WARN word).
+// itself names (level=error, "level":"warn", a klog E or W prefix, an ERROR or WARN word, or syslog's ALERT, EMERG or CRIT,
+// as HAProxy writes them).
 func lineRank(l LogEntry) int {
 	if knownSeverity(l.Severity) {
 		return severityRank(l.Severity)
@@ -53,7 +54,9 @@ func lineRank(l LogEntry) int {
 }
 
 var (
-	lineLevel = regexp.MustCompile(`(?i)\blevel"?\s*[=:]\s*"?(fatal|panic|crit\w*|error|err|warn\w*)\b|\b(FATAL|PANIC|ERROR|WARN|WARNING)\b`)
+	// (syslog's words only in capitals, as a level is written: "an alert was sent" names none)
+	lineLevel = regexp.MustCompile(`(?i:\blevel"?\s*[=:]\s*"?(fatal|panic|crit\w*|error|err|warn\w*)\b|\b(FATAL|PANIC|ERROR|WARN|WARNING)\b)|` +
+		`\b(EMERG|ALERT|CRIT|CRITICAL)\b`)
 	klogLevel = regexp.MustCompile(`^([FEW])\d{4} \d{2}:\d{2}:\d{2}`)
 )
 

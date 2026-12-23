@@ -1882,6 +1882,13 @@ export interface LoginRequest {
   password: string
 }
 
+export interface LogsBefore {
+  from: string
+  to: string
+  entries: LogEntry[]
+  truncated?: boolean
+}
+
 export interface LogsDoc {
   clusters?: ClusterName[]
   entries: LogEntry[]
@@ -2590,6 +2597,7 @@ export interface Resource {
   logs?: LogEntry[]
   logsTruncated?: boolean
   logsSource?: LogSource
+  logsBefore?: LogsBefore
   queries?: QueryResult[]
   topology?: ResourceTopology
   applications?: AppRef[]

@@ -86,15 +86,15 @@ type WorkloadAvailability struct {
 
 // WindowReady is the share of the window the workload had its desired pods ready.
 type WindowReady struct {
-	// Share is the average of ready over desired (at most 1) over the samples of the window; Worst the lowest of them. A
-	// time it wanted no pods at all (scaled to zero) is left out. Coverage is the share of the window's steps that had a
-	// reading: a time it wanted no pods, or its cluster sent nothing (measureLookback), leaves a step out, so a share over a
-	// low coverage says little about the rest of the window.
+	// Share is the average of ready over desired (at most 1) over the window, from its 30-second samples; Worst the share of
+	// its worst step. A time it wanted no pods at all (scaled to zero) is left out. Coverage is the share of the window's
+	// steps that had a reading: a time it wanted no pods, or its cluster sent nothing (measureLookback), leaves a step out,
+	// so a share over a low coverage says little about the rest of the window.
 	Share    float64 `json:"share"`
 	Worst    float64 `json:"worst"`
 	Coverage float64 `json:"coverage"`
 	Query    string  `json:"query"`
-	// Points are ready over desired at each step.
+	// Points are, at the end of each step, the share of that step it had its pods ready.
 	Points []Point `json:"points,omitempty"`
 }
 
@@ -121,13 +121,16 @@ var availabilityNeeds = map[string]string{
 
 // The PromQL of a workload's ready share and restarts ({W}, {M:...} and {SEL} as a workload measure's; [WINDOW] the window).
 var (
-	availabilityReady = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `clamp_max(` +
+	// The share of each step it had them ready, from the samples of the step at the pace the cluster's object states are
+	// sent (30 seconds): read only at the steps, a workload down between two of them would count as up or down for a whole
+	// step, and over a day's window the steps are minutes long.
+	availabilityReady = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `avg_over_time((clamp_max(` +
 		`max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_available|k8s_statefulset_ready_pods|k8s_daemonset_ready_nodes}{SEL}) / ` +
-		`(max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}) > 0), 1)`}
+		`(max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}) > 0), 1))[STEP])`}
 	// A container's restart count is a gauge whose series is split when the reason of its last stop (a label) changes:
 	// the restarts in the window are, per container, the highest count it had less the lowest, whichever series had them.
 	availabilityNotRunning = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `max_over_time((count by (ikhnos_cluster_id, k8s_namespace_name, {W}) ((k8s_pod_phase{SEL} == 1) or (k8s_pod_phase{SEL} == 5)) or ` +
-		`0 * max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}))[WINDOW:1m])`}
+		`0 * max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}))[WINDOW:30s])`}
 	availabilityRestarts = measureDef{id: "availability.restarts", group: MeasureWorkload, expr: `sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (` + restartsInWindow + `)`}
 	availabilityReasons  = measureDef{id: "availability.restarts", group: MeasureWorkload, expr: `count by (ikhnos_cluster_id, k8s_namespace_name, {W}, k8s_container_status_last_terminated_reason) (` +
 		`last_over_time(k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""}[5m]) and on (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_container_name) (` + restartsInWindow + ` > 0))`}
@@ -232,10 +235,21 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 	// one query per kind of workload for each.
 	var ready, restarts, reasons, notRunning []MetricSeries
 	secs := strconv.Itoa(int(math.Ceil(w.To.Sub(w.From).Seconds()))) + "s"
+	stepSecs := strconv.Itoa(int(math.Ceil(step.Seconds()))) + "s"
+	sample := "30s" // (the pace the object states are sent at; a step shorter than that is its own sample)
+	if step < 30*time.Second {
+		sample = stepSecs
+	}
+	// Each ready point is the share of the step before it, so the first is a step into the window.
+	steps := math.Max(1, math.Floor(w.To.Sub(w.From).Seconds()/step.Seconds()))
+	readyRange := TimeRange{From: w.From.Add(step), To: w.To}
+	if readyRange.From.After(readyRange.To) {
+		readyRange.From = readyRange.To
+	}
 	times := measureTimes{rate: measureRateWindow(step)}
 	expr := func(d measureDef, kind int, sel string) (string, bool) {
 		e, ok := d.exprFor(kind, sel, times)
-		return strings.ReplaceAll(strings.ReplaceAll(e, "[WINDOW]", "["+secs+"]"), "[WINDOW:", "["+secs+":"), ok
+		return strings.NewReplacer("[WINDOW]", "["+secs+"]", "[WINDOW:", "["+secs+":", "[STEP]", "["+stepSecs+":"+sample+"]").Replace(e), ok
 	}
 	prom := func(e string, tr TimeRange, max int, dst *[]MetricSeries) func() error {
 		return func() error {
@@ -260,7 +274,7 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 		sel := measureSelector(MeasureWorkload, of)
 		max := min(len(of)*16, hardMaxSeries*4)
 		if e, ok := expr(availabilityReady, kind, sel); ok {
-			run("availability.ready", prom(e, w, max, &ready))
+			run("availability.ready", prom(e, readyRange, max, &ready))
 		}
 		if e, ok := expr(availabilityNotRunning, kind, sel); ok {
 			run("availability.ready", prom(e, end, max, &notRunning))
@@ -310,7 +324,7 @@ func (r *fuseRun) availability(services, workloads []*mplace) (am *AvailabilityM
 					wa.Ready.Worst = math.Min(wa.Ready.Worst, pt[1])
 				}
 				wa.Ready.Share = sum / float64(len(s.Points))
-				wa.Ready.Coverage = math.Min(1, float64(len(s.Points))/(math.Floor(w.To.Sub(w.From).Seconds()/step.Seconds())+1))
+				wa.Ready.Coverage = math.Min(1, float64(len(s.Points))/steps)
 				found["availability.ready"] = true
 				if n := ownSeries(wp, notRunning); n != nil && len(n.Points) > 0 {
 					v := math.Round(n.Points[len(n.Points)-1][1])
