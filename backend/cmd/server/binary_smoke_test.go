@@ -24,14 +24,20 @@ import (
 // a clean exit on SIGTERM, a healthy database) which no in-process test reaches, since main and run are not
 // callable from one. It needs the Go toolchain and a few seconds, so -short skips it.
 
-func freePort(t *testing.T) string {
+// freeAddrs returns n loopback addresses nobody listens on, all different: each listener stays open until the last is
+// chosen, since a port closed straight away can be handed out again by the next ask.
+func freeAddrs(t *testing.T, n int) []string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	out := make([]string, 0, n)
+	for range n {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		out = append(out, l.Addr().String())
 	}
-	defer l.Close()
-	return l.Addr().String()
+	return out
 }
 
 type runningServer struct {
@@ -61,7 +67,8 @@ func (s *syncBuffer) String() string {
 
 func startServer(t *testing.T, bin, dataDir string) *runningServer {
 	t.Helper()
-	agent, admin := freePort(t), freePort(t)
+	addrs := freeAddrs(t, 2)
+	agent, admin := addrs[0], addrs[1]
 	cmd := exec.Command(bin, "--data-dir", dataDir, "--agent-address", agent, "--agent-listen", agent, "--admin-listen", admin)
 	out := newSyncBuffer()
 	cmd.Stdout, cmd.Stderr = out, out

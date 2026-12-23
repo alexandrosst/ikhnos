@@ -118,16 +118,22 @@ func mustJSON(t *testing.T, raw []byte, v any) {
 	}
 }
 
-// freePort asks the kernel for a port nobody listens on. Another process could take it before ours does, which on a test
-// machine is rare enough; a store that cannot bind fails loudly at start.
-func freePort(t *testing.T) int {
+// freePorts asks the kernel for n ports nobody listens on, all different: each listener stays open until the last port is
+// chosen, since a port closed straight away can be handed out again by the next ask (two stores were once given the same
+// one, and the second could not bind). Another process could still take one before ours does, which on a test machine is
+// rare enough; a store that cannot bind fails loudly at start.
+func freePorts(t *testing.T, n int) []int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	ports := make([]int, 0, n)
+	for range n {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		ports = append(ports, l.Addr().(*net.TCPAddr).Port)
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return ports
 }
 
 // workload is one of the chart's pods turned into a process: its config files written under dir, the paths it mounts moved
@@ -398,8 +404,9 @@ func startStack(t *testing.T, bins binaries, sets ...string) *stack {
 	r := renderChart(t, sets...)
 	root := t.TempDir()
 	ports := map[string]int{}
-	for _, p := range []string{"gw-grpc", "gw-http", "gw-health", "prom", "loki-http", "loki-grpc", "tempo-http", "tempo-grpc", "tempo-otlp-grpc", "tempo-otlp-http"} {
-		ports[p] = freePort(t)
+	names := []string{"gw-grpc", "gw-http", "gw-health", "prom", "loki-http", "loki-grpc", "tempo-http", "tempo-grpc", "tempo-otlp-grpc", "tempo-otlp-http"}
+	for i, p := range freePorts(t, len(names)) {
+		ports[names[i]] = p
 	}
 	addr := func(p string) string { return "127.0.0.1:" + strconv.Itoa(ports[p]) }
 	// The in-cluster names the gateway's exporters and its own telemetry are written against: each Service of the chart
