@@ -13,8 +13,11 @@ package fusionapi
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -321,7 +324,10 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 			}
 		}
 	}
-	infra := slices.DeleteFunc(c.infrastructure(s, tr, opts, ix, inTrace, named), func(cd *depCandidate) bool { return byID[cd.sv.ID] != nil })
+	w, _ := windowAround(tr, opts.Pad, MaxLogWindow)
+	infraNS := uniqueInOrder(append(slices.Clone(opts.SystemNamespaces), infraNamespaces...))
+	system := c.systemWorkloads(ctx, s, tr, w, ix, infraNS)
+	infra := slices.DeleteFunc(c.infrastructure(s, tr, infraNS, ix, inTrace, named, system), func(cd *depCandidate) bool { return byID[cd.sv.ID] != nil })
 	if len(byID) == 0 && len(infra) == 0 {
 		return fd, nil
 	}
@@ -355,7 +361,6 @@ func (c *Client) findDependencies(ctx context.Context, s Scope, tr *Trace, opts 
 	for _, cd := range cands {
 		callees = append(callees, &callee{name: cd.sv.Name, namespace: cd.sv.Namespace, cluster: cd.sv.Cluster, kind: cd.sv.Kind})
 	}
-	w, _ := windowAround(tr, opts.Pad, MaxLogWindow)
 	seen := c.inferredPods(ctx, s, w)(callees)
 	n := len(tr.Resources)
 	for i, cd := range cands {
@@ -478,9 +483,10 @@ func serviceLink(l TopoLink) bool {
 
 // infrastructure are the system services the trace's pods depend on without calling them in the trace (DepInfrastructure):
 // the DNS services they were seen asking (or, when none was seen, those of their clusters), and the DaemonSets of the system
-// and infrastructure namespaces on the nodes they ran on. In a stable order: the DNS first, then by name.
-func (c *Client) infrastructure(s Scope, tr *Trace, opts FuseOptions, ix *topoIndex, inTrace map[string]bool, named map[[3]string]bool) []*depCandidate {
-	ns := uniqueInOrder(append(slices.Clone(opts.SystemNamespaces), infraNamespaces...))
+// and infrastructure namespaces ns on the nodes they ran on. They are looked for among the topology's services and system,
+// the workloads of those namespaces the topology leaves out (systemWorkloads). In a stable order: the DNS first, then by name.
+func (c *Client) infrastructure(s Scope, tr *Trace, ns []string, ix *topoIndex, inTrace map[string]bool, named map[[3]string]bool,
+	system []TopoService) []*depCandidate {
 	clusters := map[string]bool{}
 	nodeIDs := map[string][]string{} // node id (or name, for a node the topology does not know) -> the trace's resources on it
 	nodeName := map[string]string{}  // node id -> name
@@ -541,8 +547,14 @@ func (c *Client) infrastructure(s Scope, tr *Trace, opts FuseOptions, ix *topoIn
 			edge(cd, TraceDependencyEdge{Resource: r.Key, Direction: "calls", Protocol: l.Protocol, Port: l.Port})
 		}
 	}
+	all := make([]*TopoService, 0, len(ix.v.Services)+len(system))
 	for i := range ix.v.Services {
-		sv := &ix.v.Services[i]
+		all = append(all, &ix.v.Services[i])
+	}
+	for i := range system {
+		all = append(all, &system[i])
+	}
+	for _, sv := range all {
 		if !ok(sv) || byID[sv.ID] != nil {
 			continue
 		}
@@ -673,4 +685,76 @@ func (fd *FusedDependencies) name(s Scope, n *Names) {
 	for i := range fd.Entries {
 		fd.Entries[i].ClusterName = n.cluster(s, fd.Entries[i].Cluster)
 	}
+}
+
+// systemWorkloads are the workloads of the namespaces ns in the trace's clusters that the topology does not have, as the
+// cluster's object states name them in the window w: ikhnos's topology leaves the system namespaces out (kube-system,
+// kube-public, kube-node-lease), so CoreDNS, kube-proxy and the CNI agents that run there are known only from these. Each
+// is a service of the kind of its workload, with the nodes its pods ran on as its nodes (by name). None when the caller may
+// not read metrics, or the read fails: the infrastructure is then what the topology has.
+func (c *Client) systemWorkloads(ctx context.Context, s Scope, tr *Trace, w TimeRange, ix *topoIndex, ns []string) []TopoService {
+	if !s.Allows(SignalMetrics) || s.AppLimited || len(ns) == 0 {
+		return nil
+	}
+	var clusters []string
+	for _, r := range tr.Resources {
+		if r.Dependency == nil && r.Cluster != "" {
+			clusters = append(clusters, r.Cluster)
+		}
+	}
+	clusters = uniqueInOrder(clusters)
+	sort.Strings(clusters)
+	ns = slices.Sorted(slices.Values(ns))
+	m := lblNamespace + matchAny(ns)
+	if len(clusters) > 0 {
+		m = lblCluster + matchAny(clusters) + ", " + m
+	}
+	var sels []string
+	// (a pod's phase names its workload and node; the desired counts name a workload whose pods are all gone)
+	for _, metric := range []string{"k8s_pod_phase", "k8s_deployment_desired", "k8s_statefulset_desired_pods", "k8s_daemonset_desired_scheduled_nodes"} {
+		sel, err := restrictPromQL(metric+"{"+m+"}", s)
+		if err != nil {
+			return nil
+		}
+		sels = append(sels, sel)
+	}
+	env, err := c.promForm(ctx, "/api/v1/series", url.Values{"match[]": sels, "start": {unixFloat(w.From)}, "end": {unixFloat(w.To)},
+		"limit": {"2000"}})
+	if err != nil {
+		return nil
+	}
+	var series []map[string]string
+	if err := json.Unmarshal(env.Data, &series); err != nil {
+		return nil
+	}
+	known := map[[3]string]bool{}
+	for _, sv := range ix.v.Services {
+		known[[3]string{sv.Name, sv.Namespace, sv.Cluster}] = true
+	}
+	byID := map[string]*TopoService{}
+	for _, ls := range visibleSeries(s, series) {
+		cl, nsName := ls[lblCluster], ls[lblNamespace]
+		for i, k := range workloadKinds {
+			name := ls[k.label]
+			if name == "" || cl == "" || known[[3]string{name, nsName, cl}] {
+				continue
+			}
+			id := "system/" + cl + "/" + nsName + "/" + workloadKindNames[i] + "/" + name
+			sv := byID[id]
+			if sv == nil {
+				sv = &TopoService{ID: id, Name: name, Namespace: nsName, Cluster: cl, Kind: workloadKindNames[i]}
+				byID[id] = sv
+			}
+			if n := ls[lblNode]; n != "" && !slices.Contains(sv.NodeIDs, n) {
+				sv.NodeIDs = append(sv.NodeIDs, n)
+			}
+		}
+	}
+	out := make([]TopoService, 0, len(byID))
+	for _, sv := range byID {
+		sort.Strings(sv.NodeIDs)
+		out = append(out, *sv)
+	}
+	slices.SortFunc(out, func(a, b TopoService) int { return cmp.Compare(a.ID, b.ID) })
+	return out
 }

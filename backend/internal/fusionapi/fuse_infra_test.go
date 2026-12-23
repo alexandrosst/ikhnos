@@ -375,3 +375,106 @@ func TestAnEmptyMeasureSaysWhetherItIsNoneOrNotReported(t *testing.T) {
 		}
 	}
 }
+
+// ikhnos's topology leaves the system namespaces out, so in a real cluster CoreDNS and kube-proxy are not among its services:
+// they are found from the cluster's object states instead, joined with their pods and their workloads' figures.
+func TestTheSystemWorkloadsTheTopologyLeavesOutAreFoundFromTheirObjects(t *testing.T) {
+	f := newFake(t)
+	trace := boutiqueTrace()
+	rs := trace["trace"].(map[string]any)["resourceSpans"].([]any)[0].(map[string]any)["resource"].(map[string]any)
+	rs["attributes"] = append(rs["attributes"].([]any), kv("k8s.node.name", "alex-nuc"))
+	f.tempo = func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/api/search") {
+			writeJSON(w, map[string]any{"traces": []any{}})
+			return
+		}
+		writeJSON(w, trace)
+	}
+	series := func(metric string, labels ...string) map[string]string {
+		m := map[string]string{"__name__": metric, "ikhnos_cluster_id": "cl-1", "k8s_namespace_name": "kube-system"}
+		for i := 0; i+1 < len(labels); i += 2 {
+			m[labels[i]] = labels[i+1]
+		}
+		return m
+	}
+	var mu sync.Mutex
+	var queries, seriesAsked []string
+	f.prom = func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.HasSuffix(r.URL.Path, "/series") {
+			seriesAsked = append(seriesAsked, strings.Join(r.Form["match[]"], " "))
+			writeJSON(w, map[string]any{"status": "success", "data": []any{
+				series("k8s_pod_phase", "k8s_deployment_name", "coredns", "k8s_pod_name", "coredns-7b98-x", "k8s_node_name", "other"),
+				series("k8s_pod_phase", "k8s_daemonset_name", "kube-proxy", "k8s_pod_name", "kube-proxy-a", "k8s_node_name", "alex-nuc"),
+				series("k8s_pod_phase", "k8s_daemonset_name", "kube-proxy", "k8s_pod_name", "kube-proxy-b", "k8s_node_name", "other"),
+				series("k8s_deployment_desired", "k8s_deployment_name", "metrics-server"), // no DNS, no node agent: not infrastructure
+			}})
+			return
+		}
+		queries = append(queries, r.Form.Get("query"))
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{}}})
+	}
+	view := infraView()
+	view.Services = slices.DeleteFunc(view.Services, func(sv TopoService) bool { return sv.Namespace == "kube-system" })
+	view.Links = slices.DeleteFunc(view.Links, func(l TopoLink) bool { return l.To == "dns" })
+	opts, err := ParseFuseOptions(map[string][]string{ParamInclude: {"dependencies"}, ParamMeasures: {"workload,availability"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Extras = &fakeExtras{view: view}
+	got, err := f.client().FuseTrace(context.Background(), AllSignals(), traceHex, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]TraceDependency{}
+	for _, d := range got.Dependencies.Entries {
+		byName[d.Service] = d
+	}
+	dns, proxy := byName["coredns"], byName["kube-proxy"]
+	if dns.Case != DepInfrastructure || dns.Kind != "Deployment" || dns.Namespace != "kube-system" || len(dns.Resources) != 1 {
+		t.Fatalf("coredns: %+v (dependencies %+v, series asked %v)", dns, got.Dependencies.Entries, seriesAsked)
+	}
+	if proxy.Case != DepInfrastructure || proxy.Kind != "DaemonSet" || len(proxy.Resources) != 1 {
+		t.Errorf("kube-proxy: %+v", proxy)
+	}
+	if _, ok := byName["metrics-server"]; ok {
+		t.Errorf("a system Deployment that is not the DNS is infrastructure: %+v", byName["metrics-server"])
+	}
+	for _, r := range got.Resources {
+		switch {
+		case r.Dependency == nil:
+		case r.Service == "coredns":
+			if r.Pod != "coredns-7b98-x" || strAttr(r.Attributes, "k8s.deployment.name") != "coredns" {
+				t.Errorf("coredns's resource: %+v", r)
+			}
+		case r.Service == "kube-proxy":
+			if r.Pod != "kube-proxy-a" || r.Node != "alex-nuc" {
+				t.Errorf("kube-proxy's resource (its pod on the trace's node only): %+v", r)
+			}
+		}
+	}
+	// Its workload's figures are read: whether it had its replicas.
+	if !slices.ContainsFunc(queries, func(q string) bool {
+		return strings.Contains(q, "k8s_deployment_available{") && strings.Contains(q, "coredns") && strings.Contains(q, "kube-system")
+	}) {
+		t.Errorf("the DNS's replicas were not read: %v", queries)
+	}
+	if !slices.ContainsFunc(seriesAsked, func(q string) bool {
+		return strings.Contains(q, `k8s_pod_phase{ikhnos_cluster_id="cl-1", k8s_namespace_name=~"`) && strings.Contains(q, "kube-system")
+	}) {
+		t.Errorf("the system workloads were not asked for by the trace's cluster and the system namespaces: %v", seriesAsked)
+	}
+
+	// A token that may not see kube-system finds none of them.
+	got, err = f.client().FuseTrace(context.Background(), Scope{Signals: Signals, Namespaces: []string{"boutique"}}, traceHex, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range got.Dependencies.Entries {
+		if d.Namespace == "kube-system" {
+			t.Errorf("a token limited to boutique has %s/%s", d.Namespace, d.Service)
+		}
+	}
+}
