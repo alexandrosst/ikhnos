@@ -58,7 +58,7 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 				why[k] = v
 			}
 			result = []any{map[string]any{"metric": why, "values": []any{[]any{1791203400.0, "1"}}}}
-		case strings.HasPrefix(q, "sum by") && strings.Contains(q, "max_over_time(k8s_container_restarts"):
+		case strings.HasPrefix(q, "sum by") && strings.Contains(q, "sum_over_time((clamp_min(max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts"):
 			result = []any{map[string]any{"metric": co, "values": []any{[]any{1791203400.0, "3"}}}}
 		case strings.HasPrefix(q, "max_over_time((count by") && strings.Contains(q, "k8s_pod_phase"):
 			result = []any{map[string]any{"metric": co, "values": []any{[]any{1791203400.0, "1"}}}}
@@ -104,7 +104,7 @@ func TestEachServiceOfATraceHasItsAvailabilityOverTheWindow(t *testing.T) {
 		t.Errorf("ready: %+v", rd)
 	}
 	if rs := ws[0].Restarts; rs == nil || rs.Count != 3 || len(rs.Reasons) != 1 || rs.Reasons[0] != "OOMKilled" ||
-		!strings.Contains(rs.Query, "max_over_time(k8s_container_restarts{") || !strings.Contains(rs.Query, "[3600s]") {
+		!strings.Contains(rs.Query, "(k8s_container_restarts{") || !strings.Contains(rs.Query, "[3600s:30s]") {
 		t.Errorf("restarts: %+v", rs)
 	}
 	for _, m := range got.Measures.Missing {

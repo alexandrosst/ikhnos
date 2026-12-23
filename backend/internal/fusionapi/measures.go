@@ -90,6 +90,18 @@ var measureBasis = map[string]string{
 var listMeasures = map[string]bool{"cluster.restarts_by_workload": true, "cluster.workloads_below_desired": true,
 	"cluster.pods_not_running_by_pod": true}
 
+// restartsOver is, for each container, how many times it restarted over rng (a PromQL range, or WINDOW for the availability
+// window), as the sum of the steps up its restart count. The count is not read with increase(): the agent puts why the
+// container last stopped on the count's series as a label, so the restart that changes it (the first, an OOM kill after a
+// crash) starts a new series one higher, which increase() never sees go up; nor as its highest less its lowest, which
+// counts a pod made again under the same name (a StatefulSet's) with its predecessor's restarts. The series of one container
+// are taken together (the highest at each moment), and a fall (a new pod of that name) is no step.
+func restartsOver(rng string) string {
+	count := "max without (" + lblLastTerminated + ") (k8s_container_restarts{SEL})"
+	before := "max without (" + lblLastTerminated + ") (k8s_container_restarts{SEL} offset 30s)"
+	return "sum_over_time((clamp_min(" + count + " - " + before + ", 0))[" + rng + ":30s])"
+}
+
 // basisTermination: the cluster's agent puts why containers' last runs ended on their series.
 const basisTermination = `k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""}`
 
@@ -113,9 +125,10 @@ var measureDefs = []measureDef{
 	{"pod.network_errors", "Network errors, by direction", unitPerSec, MeasurePod, "", needUsage,
 		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, direction) (rate(k8s_pod_network_errors_total{SEL}[RATE]))`},
 	{"pod.restarts_window", "Container restarts since the start of the window read (the trace padded by pad): last is the whole window", unitCount, MeasurePod, "", needState,
-		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_restarts{SEL}) - sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (k8s_container_restarts{SEL} @ START)`},
+		`clamp_min(sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max without (` + lblLastTerminated + `) (k8s_container_restarts{SEL})) - ` +
+			`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (max without (` + lblLastTerminated + `) (k8s_container_restarts{SEL} @ START)), 0)`},
 	{"pod.restarts", "Container restarts in the last hour", unitCount, MeasurePod, "Namespaces and workloads › Restarts in the last hour", needState,
-		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (increase(k8s_container_restarts{SEL}[1h]))`},
+		`sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name) (` + restartsOver("1h") + `)`},
 	{"pod.last_termination", "Container restarts, by container and why its last run ended (OOMKilled, Error, Completed ...)", unitCount, MeasurePod, "", needTermination,
 		`max by (ikhnos_cluster_id, k8s_namespace_name, k8s_pod_name, k8s_container_name, k8s_container_status_last_terminated_reason) (k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""})`},
 	{"pod.phase", "Phase: 1 pending, 2 running, 3 succeeded, 4 failed, 5 unknown", unitState, MeasurePod, "Clusters and nodes › Pods by phase", needState,
@@ -145,7 +158,7 @@ var measureDefs = []measureDef{
 	{"workload.oom_killed", "Containers whose last run ended in an OOM kill, all its pods", unitCount, MeasureWorkload, "", needTermination,
 		`count by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason="OOMKilled"}) or 0 * count by (ikhnos_cluster_id, k8s_namespace_name, {W}) (k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""})`},
 	{"workload.restarts", "Container restarts in the last hour, all its pods", unitCount, MeasureWorkload, "Namespaces and workloads › Restarts in the last hour", needState,
-		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (increase(k8s_container_restarts{SEL}[1h]))`},
+		`sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (` + restartsOver("1h") + `)`},
 
 	// The nodes the trace's pods ran on.
 	{"node.ready", "Ready (1) or not (0)", unitState, MeasureNode, "Clusters and nodes › Nodes ready", needState,
@@ -183,7 +196,7 @@ var measureDefs = []measureDef{
 	{"cluster.pods_not_running", "Pods pending, failed or unknown", unitCount, MeasureCluster, "Clusters and nodes › Pods not running", needState,
 		`sum by (ikhnos_cluster_id) ((k8s_pod_phase{SEL} == bool 1) + (k8s_pod_phase{SEL} == bool 4) + (k8s_pod_phase{SEL} == bool 5))`},
 	{"cluster.restarts", "Container restarts in the last hour", unitCount, MeasureCluster, "Clusters and nodes › Restarts in the last hour", needState,
-		`sum by (ikhnos_cluster_id) (increase(k8s_container_restarts{SEL}[1h]))`},
+		`sum by (ikhnos_cluster_id) (` + restartsOver("1h") + `)`},
 	{"cluster.busiest_node_cpu", "CPU of its busiest node, share of allocatable", unitPercent, MeasureCluster, "Fleet overview › Busiest node CPU in each cluster", needUsageState,
 		`max by (ikhnos_cluster_id) (100 * k8s_node_cpu_usage{SEL} / on (ikhnos_cluster_id, k8s_node_name) k8s_node_allocatable_cpu{SEL})`},
 	{"cluster.busiest_node_memory", "Memory of its busiest node, share of allocatable", unitPercent, MeasureCluster, "Fleet overview › Busiest node memory in each cluster", needUsageState,
@@ -192,7 +205,7 @@ var measureDefs = []measureDef{
 		`sum by (ikhnos_cluster_id) (k8s_deployment_available{SEL} < bool on (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) k8s_deployment_desired{SEL})`},
 	// Which ones: the counts above name no workload, so these say which (at most 10 of each, by their figure).
 	{"cluster.restarts_by_workload", "Container restarts in the last hour, by workload: those that restarted (at most 10, the most first)", unitCount, MeasureCluster, "", needState,
-		`topk(10, sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name, k8s_statefulset_name, k8s_daemonset_name) (increase(k8s_container_restarts{SEL}[1h])) > 0)`},
+		`topk(10, sum by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name, k8s_statefulset_name, k8s_daemonset_name) (` + restartsOver("1h") + `) > 0)`},
 	{"cluster.workloads_below_desired", "Replicas missing, by workload: the Deployments and StatefulSets below their desired replicas (at most 10, the most first)", unitCount, MeasureCluster, "", needState,
 		`topk(10, (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) (k8s_deployment_desired{SEL}) - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_deployment_name) (k8s_deployment_available{SEL})) > 0 or (max by (ikhnos_cluster_id, k8s_namespace_name, k8s_statefulset_name) (k8s_statefulset_desired_pods{SEL}) - max by (ikhnos_cluster_id, k8s_namespace_name, k8s_statefulset_name) (k8s_statefulset_ready_pods{SEL})) > 0)`},
 	{"cluster.pods_not_running_by_pod", "Pods pending or unknown, by pod: its phase (1 pending, 5 unknown; at most 10). Failed pods, dead and kept until deleted (evicted ones among them), are not listed: they are counted in cluster.pods_by_phase", unitState, MeasureCluster, "", needState,

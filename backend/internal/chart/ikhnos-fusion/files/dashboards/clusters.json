@@ -130,7 +130,7 @@
           "type": "prometheus",
           "uid": "fusion-metrics"
         },
-        "expr": "increase(k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\"}[5m]) > 0",
+        "expr": "sum_over_time((clamp_min(max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\"}) - max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\"} offset 30s), 0))[5m:30s]) > 0",
         "step": "5m",
         "titleFormat": "Restart: {{k8s_pod_name}}",
         "textFormat": "Namespace {{k8s_namespace_name}}, cluster {{ikhnos_cluster_id}}"
@@ -501,7 +501,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"}[1h]))) or vector(0)",
+          "expr": "round(sum(sum_over_time((clamp_min(max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"}) - max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\", k8s_namespace_name=~\"$namespace\"} offset 30s), 0))[1h:30s]))) or vector(0)",
           "datasource": {
             "type": "prometheus",
             "uid": "fusion-metrics"

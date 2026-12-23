@@ -127,8 +127,8 @@ var (
 	availabilityReady = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `avg_over_time((clamp_max(` +
 		`max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_available|k8s_statefulset_ready_pods|k8s_daemonset_ready_nodes}{SEL}) / ` +
 		`(max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}) > 0), 1))[STEP])`}
-	// A container's restart count is a gauge whose series is split when the reason of its last stop (a label) changes:
-	// the restarts in the window are, per container, the highest count it had less the lowest, whichever series had them.
+	// A container's restart count is a gauge whose series is split when the reason of its last stop (a label) changes: the
+	// restarts in the window are the steps up its count, its series taken together (restartsOver).
 	availabilityNotRunning = measureDef{id: "availability.ready", group: MeasureWorkload, expr: `max_over_time((count by (ikhnos_cluster_id, k8s_namespace_name, {W}) ((k8s_pod_phase{SEL} == 1) or (k8s_pod_phase{SEL} == 5)) or ` +
 		`0 * max by (ikhnos_cluster_id, k8s_namespace_name, {W}) ({M:k8s_deployment_desired|k8s_statefulset_desired_pods|k8s_daemonset_desired_scheduled_nodes}{SEL}))[WINDOW:30s])`}
 	availabilityRestarts = measureDef{id: "availability.restarts", group: MeasureWorkload, expr: `sum by (ikhnos_cluster_id, k8s_namespace_name, {W}) (` + restartsInWindow + `)`}
@@ -136,8 +136,8 @@ var (
 		`last_over_time(k8s_container_restarts{SEL, k8s_container_status_last_terminated_reason!=""}[5m]) and on (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_container_name) (` + restartsInWindow + ` > 0))`}
 )
 
-const restartsInWindow = `max by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, {W}, k8s_pod_name, k8s_container_name) (max_over_time(k8s_container_restarts{SEL}[WINDOW])) - ` +
-	`min by (ikhnos_cluster_id, k8s_cluster_name, k8s_namespace_name, {W}, k8s_pod_name, k8s_container_name) (min_over_time(k8s_container_restarts{SEL}[WINDOW]))`
+// restartsInWindow is each container's restarts in the availability window (restartsOver).
+var restartsInWindow = restartsOver("WINDOW")
 
 // availabilityWindow is the window of the availability figures: availability_window before the end of the read's window, or
 // the whole of it when that is longer; and the step of their points.

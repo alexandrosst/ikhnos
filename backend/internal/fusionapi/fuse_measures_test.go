@@ -421,3 +421,36 @@ func TestEveryMeasureReadsWhatItsDashboardPanelReads(t *testing.T) {
 		}
 	}
 }
+
+// A restart count is never read with increase(), nor as its highest less its lowest, by a measure or a dashboard: the first
+// would miss the restart that changes why the container last stopped (its series is new and one higher), the second count
+// a pod made again under the same name with its predecessor's restarts (restartsOver).
+func TestRestartsAreCountedAsTheStepsUpTheCount(t *testing.T) {
+	wrong := regexp.MustCompile(`(increase|rate|delta|max_over_time|min_over_time)\(k8s_container_restarts`)
+	var exprs []string
+	for _, d := range measureDefs {
+		exprs = append(exprs, d.id+": "+d.expr)
+	}
+	for _, d := range []measureDef{availabilityRestarts, availabilityReasons} {
+		exprs = append(exprs, d.id+": "+d.expr)
+	}
+	files, err := filepath.Glob("../chart/ikhnos-fusion/files/dashboards/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no dashboards: %v", err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exprs = append(exprs, filepath.Base(f)+": "+string(b))
+	}
+	for _, e := range exprs {
+		if m := wrong.FindString(e); m != "" {
+			t.Errorf("%s reads restarts with %s", strings.SplitN(e, ":", 2)[0], m)
+		}
+	}
+	if !strings.Contains(restartsOver("1h"), "max without (k8s_container_status_last_terminated_reason)") {
+		t.Errorf("restartsOver does not take a container's series together: %s", restartsOver("1h"))
+	}
+}

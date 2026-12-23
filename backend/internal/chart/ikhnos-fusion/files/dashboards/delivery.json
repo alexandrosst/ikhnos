@@ -346,7 +346,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "round(sum(increase(k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\", k8s_pod_name=~\"ikhnos-telemetry.*|.*regional-operator.*\"}[1h])))",
+          "expr": "round(sum(sum_over_time((clamp_min(max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\", k8s_pod_name=~\"ikhnos-telemetry.*|.*regional-operator.*\"}) - max without (k8s_container_status_last_terminated_reason) (k8s_container_restarts{ikhnos_cluster_id=~\"$cluster\", k8s_pod_name=~\"ikhnos-telemetry.*|.*regional-operator.*\"} offset 30s), 0))[1h:30s])))",
           "datasource": {
             "type": "prometheus",
             "uid": "fusion-metrics"
