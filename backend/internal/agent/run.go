@@ -528,6 +528,17 @@ func (r *runner) ensureCollector(tier int) error {
 	// The collector outlives individual streams, so it is tied to the agent's whole run, not to one connection: that keeps
 	// its watches across a reconnect and still ends them when the process is asked to stop.
 	cctx, cancel := context.WithCancel(r.root)
+	// The hashes that describe the workloads' pod templates are keyed by a secret that stays with the agent across its
+	// restarts (its private key, until the next renewal and restart), so that two readings either side of a restart can be
+	// compared. It never leaves the process.
+	r.mu.Lock()
+	id := r.id
+	r.mu.Unlock()
+	if id != nil && id.Key != nil {
+		if der, err := x509.MarshalECPrivateKey(id.Key); err == nil {
+			collect.SetRevisionKey(der)
+		}
+	}
 	c := collect.New(r.cfg.Kube, tier, r.cfg.APIHost)
 	c.SetScope(r.cfg.Scope)
 	c.SetNamespacedRBAC(r.cfg.RBACNamespaced)

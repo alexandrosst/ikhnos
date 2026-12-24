@@ -416,7 +416,7 @@ func names(ids []string, name func(string) string) string {
 	return strings.Join(out, ", ")
 }
 
-const restartedPart = "its pods were replaced by kubectl rollout restart"
+const restartedPart = "its pods were replaced by kubectl rollout restart, and nothing else in its pod template changed"
 
 // revisionChanges says what changed in a service's definition between two readings, other than its first image (which
 // is the service-image event) and its replicas (service-scaled). What every agent sends is compared as it is: the
@@ -456,42 +456,88 @@ func revisionChanges(p, s model.Service) []string {
 	if pt == nil || st == nil {
 		return parts
 	}
-	if st.RestartedAt != "" && st.RestartedAt != pt.RestartedAt {
+	gen := pt.Generation != 0 && st.Generation != 0 && pt.Generation != st.Generation
+	comparable := gen && pt.KeyID != "" && pt.KeyID == st.KeyID
+	var tmpl []string // what the hashes say changed
+	if comparable {
+		switch {
+		case pt.EnvNames != st.EnvNames && pt.EnvCount != st.EnvCount:
+			tmpl = append(tmpl, fmt.Sprintf("environment variables added or removed (%d → %d)", pt.EnvCount, st.EnvCount))
+		case pt.EnvNames != st.EnvNames:
+			tmpl = append(tmpl, fmt.Sprintf("environment variables replaced by others (%d)", st.EnvCount))
+		case pt.EnvValues != st.EnvValues:
+			tmpl = append(tmpl, "an environment variable's value or source changed")
+		}
+		if pt.ConfigSources != st.ConfigSources {
+			if pt.ConfigCount != st.ConfigCount {
+				tmpl = append(tmpl, fmt.Sprintf("the ConfigMaps and Secrets it reads changed (%d → %d)", pt.ConfigCount, st.ConfigCount))
+			} else {
+				tmpl = append(tmpl, fmt.Sprintf("the ConfigMaps and Secrets it reads changed (%d, not the same)", st.ConfigCount))
+			}
+		}
+		if pt.Annotations != st.Annotations {
+			tmpl = append(tmpl, "a pod-template annotation changed (Helm and similar tools change one when a config file the pods read changes)")
+		}
+		if pt.Other != st.Other {
+			tmpl = append(tmpl, "another part of its pod template changed (a command, a probe, a port, a volume, an init container or similar)")
+		}
+	}
+	// kubectl rollout restart sets its annotation to the time it is run, and changes nothing else. A restart is said only on
+	// that evidence: the annotation moved later and nothing else in the template did. Kubernetes keeps the earlier
+	// templates (in their ReplicaSets), and one brought back (a rollback, or the same change applied again) brings its own
+	// restart time with it, earlier than the one it replaces or none at all.
+	switch move := restartMove(pt.RestartedAt, st.RestartedAt); {
+	case move == 0:
+	case move < 0:
+		parts = append(parts, backPart)
+	case comparable && len(tmpl) == 0 && len(parts) == 0 && p.Image == s.Image && p.ImageDigest == s.ImageDigest:
 		parts = append(parts, restartedPart)
+	case !comparable:
+		parts = append(parts, "its pods were replaced: a kubectl rollout restart, or an earlier pod template brought back again")
 	}
-	if pt.Generation == 0 || st.Generation == 0 || pt.Generation == st.Generation || pt.KeyID == "" || st.KeyID == "" {
-		return parts
-	}
-	if pt.KeyID != st.KeyID {
-		// The agent restarted in between: its hashes are not comparable. Its generation still says the spec changed, and
-		// when nothing else does (not the replicas, the image or the parts above), say only that.
-		if len(parts) == 0 && p.Replicas == s.Replicas && p.Image == s.Image && p.ImageDigest == s.ImageDigest {
-			parts = append(parts, "its definition changed; its agent restarted in between, so which part cannot be told")
-		}
-		return parts
-	}
-	switch {
-	case pt.EnvNames != st.EnvNames && pt.EnvCount != st.EnvCount:
-		parts = append(parts, fmt.Sprintf("environment variables added or removed (%d → %d)", pt.EnvCount, st.EnvCount))
-	case pt.EnvNames != st.EnvNames:
-		parts = append(parts, fmt.Sprintf("environment variables replaced by others (%d)", st.EnvCount))
-	case pt.EnvValues != st.EnvValues:
-		parts = append(parts, "an environment variable's value or source changed")
-	}
-	if pt.ConfigSources != st.ConfigSources {
-		if pt.ConfigCount != st.ConfigCount {
-			parts = append(parts, fmt.Sprintf("the ConfigMaps and Secrets it reads changed (%d → %d)", pt.ConfigCount, st.ConfigCount))
+	parts = append(parts, tmpl...)
+	if gen && !comparable && p.Replicas == s.Replicas {
+		// Its spec changed (its generation moved, and not for its replicas), and the reading before cannot be compared with
+		// this one: say that what changed cannot be told, rather than nothing or a guess.
+		if len(parts) == 0 {
+			parts = append(parts, "its definition changed, and what changed cannot be told: "+uncomparable(pt, st))
 		} else {
-			parts = append(parts, fmt.Sprintf("the ConfigMaps and Secrets it reads changed (%d, not the same)", st.ConfigCount))
+			parts = append(parts, "what else changed in its pod template cannot be told: "+uncomparable(pt, st))
 		}
-	}
-	if pt.Annotations != st.Annotations {
-		parts = append(parts, "a pod-template annotation changed (Helm and similar tools change one when a config file the pods read changes)")
-	}
-	if pt.Other != st.Other {
-		parts = append(parts, "another part of its pod template changed (a command, a probe, a port, a volume, an init container or similar)")
 	}
 	return parts
+}
+
+// uncomparable is why two readings of a pod template cannot be compared: its hashes are keyed by the agent, and the
+// server's own record keeps none.
+func uncomparable(before, after *model.TemplateRevision) string {
+	if before.KeyID != "" && after.KeyID != "" {
+		return "its agent restarted with a new key in between"
+	}
+	return "the reading before is the server's own record (the server restarted), which keeps no details"
+}
+
+// backPart says the template went back to an earlier one.
+const backPart = "it went back to an earlier pod template (a rollback, or a definition applied again)"
+
+// restartMove says how the time kubectl rollout restart last set moved: 1 later (or set where none was), -1 earlier (or
+// taken away: an earlier template that had none), 0 not at all.
+func restartMove(before, after string) int {
+	if before == after {
+		return 0
+	}
+	if after == "" {
+		return -1
+	}
+	if before == "" {
+		return 1
+	}
+	a, errA := time.Parse(time.RFC3339, before)
+	b, errB := time.Parse(time.RFC3339, after)
+	if errA == nil && errB == nil && b.Before(a) {
+		return -1
+	}
+	return 1
 }
 
 func cpu(m int64) string {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -25,30 +26,62 @@ const revisionAnnotation = "ikhnos.internal/template-revision"
 // restartAnnotation is what `kubectl rollout restart` sets on a pod template to have its pods replaced.
 const restartAnnotation = "kubectl.kubernetes.io/restartedAt"
 
-// revisionKey keys the template hashes. It is made when the process starts and never leaves it: a hash of the names or
-// values of environment variables cannot then be tested against guessed ones, by the server or anyone reading it.
-var revisionKey, revisionKeyID = func() ([]byte, string) {
-	k := make([]byte, 32)
-	if _, err := rand.Read(k); err != nil {
+// revisionKey keys the template hashes, and revisionKeyID names it. The key never leaves the process: a hash of the names
+// or values of environment variables cannot then be tested against guessed ones, by the server or anyone reading it.
+// Hashes are comparable only under one key, so it is derived from a secret the agent keeps across restarts when it has
+// one (SetRevisionKey: its private key), and is random to the process until then.
+type revKey struct {
+	key []byte
+	id  string
+}
+
+var revisionKeyState atomic.Pointer[revKey]
+
+func newRevKey(secret []byte) *revKey {
+	m := hmac.New(sha256.New, secret)
+	m.Write([]byte("ikhnos template revision key"))
+	k := m.Sum(nil)
+	id := sha256.Sum256(append([]byte("ikhnos template key id\x00"), k...))
+	return &revKey{key: k, id: hex.EncodeToString(id[:4])}
+}
+
+func currentRevisionKey() *revKey {
+	if k := revisionKeyState.Load(); k != nil {
+		return k
+	}
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
 		panic(err) // crypto/rand does not fail on a supported platform
 	}
-	id := sha256.Sum256(append([]byte("ikhnos template key id\x00"), k...))
-	return k, hex.EncodeToString(id[:4])
-}()
+	revisionKeyState.CompareAndSwap(nil, newRevKey(secret))
+	return revisionKeyState.Load()
+}
+
+// SetRevisionKey derives the template hashes' key from secret, which must stay the same across the agent's restarts and
+// never be sent (the agent's private key). Only the first call counts, and only before a hash is made: within one process
+// the hashes stay comparable.
+func SetRevisionKey(secret []byte) {
+	if len(secret) > 0 {
+		revisionKeyState.CompareAndSwap(nil, newRevKey(secret))
+	}
+}
+
+// revisionKeyID names the key the hashes are made with.
+func revisionKeyID() string { return currentRevisionKey().id }
 
 func keyedHash(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return ""
 	}
-	m := hmac.New(sha256.New, revisionKey)
+	m := hmac.New(sha256.New, currentRevisionKey().key)
 	m.Write(b)
 	return hex.EncodeToString(m.Sum(nil)[:8])
 }
 
 // templateRevision describes t without carrying any of it. generation is the workload's metadata.generation.
 func templateRevision(t corev1.PodTemplateSpec, generation int64) *ikhnosv1.TemplateRevision {
-	r := &ikhnosv1.TemplateRevision{Generation: generation, KeyId: revisionKeyID}
+	r := &ikhnosv1.TemplateRevision{Generation: generation, KeyId: revisionKeyID()}
 
 	type envVar struct {
 		Container string

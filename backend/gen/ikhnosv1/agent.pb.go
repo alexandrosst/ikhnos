@@ -3390,8 +3390,9 @@ func (x *WorkloadFacts) GetRevision() *TemplateRevision {
 // TemplateRevision describes a workload's pod template without carrying any of it. Environment variables, the
 // ConfigMaps and Secrets it reads, its commands, probes and volumes are where credentials and internal names live,
 // so none of them is sent, not even a name: each part is a keyed hash, which tells the server only whether that part
-// changed. The key is random to the agent's process and never leaves it, so a hash cannot be tested against guessed
-// values; two hashes are comparable only under the same key_id (the agent did not restart in between).
+// changed. The key is derived from the agent's private key (random to the process until it has one) and never leaves
+// it, so a hash cannot be tested against guessed values; two hashes are comparable only under the same key_id (the agent
+// did not restart with a renewed key in between).
 type TemplateRevision struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The workload's metadata.generation: Kubernetes raises it on every change to the workload's spec (its pod template,

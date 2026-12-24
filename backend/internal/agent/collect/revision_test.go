@@ -152,10 +152,22 @@ func TestSnapshotSendsTheRevision(t *testing.T) {
 		if w.Name != "cart" {
 			continue
 		}
-		if w.Revision == nil || w.Revision.EnvCount != 1 || w.Revision.KeyId != revisionKeyID || w.Revision.EnvNames == "" {
+		if w.Revision == nil || w.Revision.EnvCount != 1 || w.Revision.KeyId != revisionKeyID() || w.Revision.EnvNames == "" {
 			t.Fatalf("cart's revision = %+v", w.Revision)
 		}
 		return
 	}
 	t.Fatal("no cart in the snapshot")
+}
+
+// The key is derived from the agent's secret when it is given one, before any hash: an agent restarted with the same
+// secret makes the same hashes.
+func TestTheRevisionKeyComesFromTheAgentsSecret(t *testing.T) {
+	a, b, c := newRevKey([]byte("secret one")), newRevKey([]byte("secret one")), newRevKey([]byte("secret two"))
+	if a.id != b.id || string(a.key) != string(b.key) || a.id == c.id {
+		t.Errorf("keys: %s %s %s", a.id, b.id, c.id)
+	}
+	if strings.Contains(a.id, "secret") || len(a.id) != 8 {
+		t.Errorf("key id %q", a.id)
+	}
 }

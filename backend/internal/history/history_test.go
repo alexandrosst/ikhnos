@@ -398,12 +398,35 @@ func TestARevisionSaysWhatChanged(t *testing.T) {
 		{"a hash alone", func(p, s *model.Service) { s.Template.Other, s.Template.EnvValues = "ot2", "ev2" }, ""},
 		{"the agent restarted", func(p, s *model.Service) { s.Template.KeyID, s.Template.Other = "k2", "ot2" }, ""},
 		{"the agent restarted while the spec changed", func(p, s *model.Service) { s.Template.KeyID, s.Template.Generation, s.Template.Other = "k2", 4, "ot2" },
-			"cart: its definition changed; its agent restarted in between, so which part cannot be told"},
+			"cart: its definition changed, and what changed cannot be told: its agent restarted with a new key in between"},
 		{"the agent restarted while it scaled", func(p, s *model.Service) { s.Template.KeyID, s.Template.Generation, s.Replicas = "k2", 4, 3 }, ""},
 		// A version read back from the graph keeps no hashes.
 		{"no hashes before", func(p, s *model.Service) {
 			p.Template.KeyID, p.Template.Other, s.Template.Generation, s.Template.Other = "", "", 4, "ot2"
-		}, ""},
+		}, "cart: its definition changed, and what changed cannot be told: the reading before is the server's own record (the server restarted), which keeps no details"},
+		// A rollout that brings back a template the cluster had before (a rollback, or the same change applied again) brings
+		// its own restart time: earlier, or none. It is no restart.
+		{"a rollback", func(p, s *model.Service) {
+			p.Template.RestartedAt, p.Template.EnvCount, p.Template.EnvNames = "2026-12-20T10:00:00Z", 10, "en10"
+			s.Template.Generation, s.Template.RestartedAt, s.Template.EnvCount, s.Template.EnvNames, s.Template.EnvValues = 4, "2026-12-20T09:00:00Z", 7, "en7", "ev7"
+		}, "cart: " + backPart + "; environment variables added or removed (10 → 7)"},
+		{"an earlier template that had no restart time", func(p, s *model.Service) {
+			p.Template.RestartedAt = "2026-12-20T10:00:00Z"
+			s.Template.Generation, s.Template.EnvValues = 4, "ev2"
+		}, "cart: " + backPart + "; an environment variable's value or source changed"},
+		// A later restart time with other changes is an earlier template brought back again (it was restarted then): what
+		// changed is said, and no restart.
+		{"a template brought back again", func(p, s *model.Service) {
+			p.Template.RestartedAt = "2026-12-20T09:00:00Z"
+			s.Template.Generation, s.Template.RestartedAt, s.Template.EnvCount, s.Template.EnvNames, s.Template.EnvValues = 4, "2026-12-20T10:00:00Z", 7, "en7", "ev7"
+		}, "cart: environment variables added or removed (4 → 7)"},
+		{"a restart time across an agent restart", func(p, s *model.Service) {
+			s.Template.Generation, s.Template.KeyID, s.Template.EnvNames, s.Template.RestartedAt = 4, "k2", "x", "2026-12-20T10:00:00Z"
+		}, "cart: its pods were replaced: a kubectl rollout restart, or an earlier pod template brought back again; " +
+			"what else changed in its pod template cannot be told: its agent restarted with a new key in between"},
+		// Scaled to zero: its generation moves for its replicas, and nothing of its template.
+		{"scaled to zero", func(p, s *model.Service) { s.Replicas, s.Template.Generation = 0, 4 }, ""},
+		{"scaled to zero across an agent restart", func(p, s *model.Service) { s.Replicas, s.Template.Generation, s.Template.KeyID = 0, 4, "k2" }, ""},
 		{"an agent that predates it", func(p, s *model.Service) { p.Template = nil; s.Template.Generation = 4 }, ""},
 		{"a rollout restart", func(p, s *model.Service) { s.Template.Generation, s.Template.RestartedAt = 4, "2026-12-20T10:00:00Z" }, "cart: " + restartedPart},
 	} {
